@@ -305,17 +305,25 @@ delivered. The proxy deadline and the API's own limits bound slow responses.
 `config.NormalizeDatabaseURL` accepts the DSN forms the Python services publish
 (`postgresql+asyncpg://`, `postgresql+psycopg://`, `postgresql+psycopg2://`),
 rewrites them to `postgres://`, and appends
-`default_transaction_read_only=on` (URL query or keyword DSN form). lib/pq
+`default_transaction_read_only=on` (URL query or keyword DSN form). pgx
 forwards unknown keys as startup runtime parameters, so every session on the
 pool rejects writes at the server even if a future handler contains a bug.
 `sslmode` is not forced: production deployments must supply it, and local
-PostgreSQL needs `?sslmode=disable` because lib/pq defaults to `require`.
+PostgreSQL needs `?sslmode=disable` because pgx defaults to `prefer` and a
+local server without TLS will otherwise negotiate a mode it cannot complete.
 
-`github.com/lib/pq` v1.10.9 is vendored under `apps/gateway-go/vendor`, so the
-build runs fully offline (`GOFLAGS=-mod=vendor GOPROXY=off`). The store only
-uses `database/sql`, so swapping in pgx's `stdlib` driver later is a driver
-import plus a small `Querier` implementation, not a rewrite. Vendored
-third-party code is covered by its own LICENSE.txt.
+`github.com/jackc/pgx/v5` (with its `stdlib` driver) is vendored under
+`apps/gateway-go/vendor`, so the build runs fully offline
+(`GOFLAGS=-mod=vendor GOPROXY=off`). The stores keep using `database/sql` and
+`sql.Open("pgx", dsn)`; the migration from `lib/pq` was a driver import, one
+`sql.Open` name, and the DSN comment above — no query changed. `go.mod` also
+declares the `go` directive this compiler targets, and
+`scripts/check-toolchain-pins.py` fails when the builder image's Go minor
+drifts from it.
+
+Vendored third-party code is covered by its own LICENSE.txt. `go.sum` is
+committed because `go mod vendor` needs it; the offline build itself only reads
+`vendor/`.
 
 ## The stats contract (stage 1)
 

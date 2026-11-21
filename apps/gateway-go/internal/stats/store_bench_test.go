@@ -24,7 +24,7 @@ func benchmarkFixture(b *testing.B) (context.Context, *sql.Tx) {
 	if raw == "" {
 		b.Skip("SOYMUTDB_GATEWAY_TEST_DATABASE_URL is not set")
 	}
-	db, err := sql.Open("postgres", libpqDSN(raw))
+	db, err := sql.Open("pgx", pgxDSN(raw))
 	if err != nil {
 		b.Fatalf("open: %v", err)
 	}
@@ -71,7 +71,7 @@ func BenchmarkHomepagePreparedStatements(b *testing.B) {
 }
 
 // BenchmarkHomepageUnpreparedStatements issues the same two statements through
-// QueryRowContext, which is what the store did before it prepared them: lib/pq
+// QueryRowContext, which is what the store did before it prepared them: pgx
 // parses and describes each statement in its own round trip and PostgreSQL
 // re-plans it on every execution.
 func BenchmarkHomepageUnpreparedStatements(b *testing.B) {

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/lib/pq"
+	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"soymutdb.local/gateway/internal/config"
 )
@@ -24,7 +24,7 @@ func TestHomepageAgainstPostgres(t *testing.T) {
 	if raw == "" {
 		t.Skip("SOYMUTDB_GATEWAY_TEST_DATABASE_URL is not set")
 	}
-	db, err := sql.Open("postgres", libpqDSN(raw))
+	db, err := sql.Open("pgx", pgxDSN(raw))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestHomepageAgainstPostgres(t *testing.T) {
 }
 
 // TestForcedSessionParametersReachServer proves the DSN normalisation is not
-// decoration: lib/pq forwards unknown keys as startup runtime parameters, so
+// decoration: pgx forwards unknown keys as startup runtime parameters, so
 // the read-only guarantee and the JIT setting arrive before any statement runs.
 func TestForcedSessionParametersReachServer(t *testing.T) {
 	raw := strings.TrimSpace(os.Getenv("SOYMUTDB_GATEWAY_TEST_DATABASE_URL"))
@@ -160,7 +160,7 @@ func TestForcedSessionParametersReachServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
-	db, err := sql.Open("postgres", dsn)
+	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -189,9 +189,9 @@ func assertCount(t testing.TB, name string, got, want int64) {
 	}
 }
 
-// libpqDSN strips the SQLAlchemy driver suffix without forcing read-only, so
+// pgxDSN strips the SQLAlchemy driver suffix without forcing read-only, so
 // the fixture can write inside its rolled-back transaction.
-func libpqDSN(raw string) string {
+func pgxDSN(raw string) string {
 	for _, prefix := range []string{
 		"postgresql+asyncpg://",
 		"postgresql+psycopg://",

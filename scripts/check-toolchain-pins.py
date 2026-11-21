@@ -37,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # The authoritative pins. Everything else is checked against these.
-EXPECTED_NODE = "26.13.0"
+EXPECTED_NODE = "26.13.1"
 EXPECTED_PNPM = "12.11.2"
 EXPECTED_PYTHON_MIN = (3, 15)
 
@@ -79,7 +79,7 @@ BUILD_ENV_DOCKERFILES = (
 
 # (dockerfile, tag the base image must use) for the frontend environment. It
 # starts from the Python image and installs Node from the official release
-# tarball, because `COPY --from=python:3.15` into a node:26.13.0 base cannot
+# tarball, because `COPY --from=python:3.15` into a node:26.13.1 base cannot
 # work: the two sit on different Debian generations and the copied interpreter
 # needs a glibc the older base does not have.
 FRONTEND_BUILD_ENV = ".cnb/env/Dockerfile.frontend"
@@ -91,8 +91,8 @@ FRONTEND_BUILD_ENV_BASE = "python:3.15"
 # fails when the two disagree, so a checksum can never be edited to fit a
 # tampered tarball without also editing this file and a reviewer seeing it.
 NODE_TARBALL_SHA256 = {
-    "x64": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997",
-    "arm64": "406fe3fbde1c054adff8b297c16fdb5af6659db327c1ac8acd46b56ef1af9a92",
+    "x64": "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
+    "arm64": "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd",
 }
 
 # Shared scripts that carry a SOYMUTDB_CI_*_VERSION default.
@@ -111,6 +111,21 @@ def _read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
 
+def _load_package(errors: list[str]) -> dict:
+    """Parse package.json, reporting a malformed file instead of raising.
+
+    Both pin checks read this file; a hand-edited trailing comma used to end the
+    run with a JSONDecodeError traceback and no indication of which pin failed.
+    """
+    try:
+        return json.loads(_read("package.json"))
+    except FileNotFoundError:
+        _fail(errors, "package.json is missing")
+    except json.JSONDecodeError as exc:
+        _fail(errors, f"package.json is not valid JSON: {exc}")
+    return {}
+
+
 def check_node(errors: list[str]) -> None:
     nvmrc = _read(".nvmrc").strip()
     node_version = _read(".node-version").strip()
@@ -127,7 +142,7 @@ def check_node(errors: list[str]) -> None:
 
 
 def check_pnpm(errors: list[str]) -> None:
-    package = json.loads(_read("package.json"))
+    package = _load_package(errors)
     package_manager = package.get("packageManager", "")
     if package_manager != f"pnpm@{EXPECTED_PNPM}":
         _fail(errors, f"package.json packageManager: {package_manager!r} != pnpm@{EXPECTED_PNPM}")
@@ -137,7 +152,7 @@ def check_pnpm(errors: list[str]) -> None:
 
 
 def check_node_engine(errors: list[str]) -> None:
-    package = json.loads(_read("package.json"))
+    package = _load_package(errors)
     engine = package.get("engines", {}).get("node", "")
     major = EXPECTED_NODE.split(".")[0]
     if f">={major}" not in engine or f"<{int(major) + 1}" not in engine:
@@ -169,6 +184,58 @@ def check_python(errors: list[str]) -> None:
                 f"{path.relative_to(ROOT)}: requires-python {requires!r} is below the "
                 f"CI runtime {minimum}",
             )
+
+
+def _go_version() -> str:
+    """The Go minor version apps/gateway-go/go.mod targets."""
+    go_mod = ROOT / "apps/gateway-go/go.mod"
+    if not go_mod.is_file():
+        return "?"
+    declared = re.search(r"^go (\d+\.\d+)", go_mod.read_text(encoding="utf-8"), re.MULTILINE)
+    return declared.group(1) if declared else "?"
+
+
+def check_go(errors: list[str]) -> None:
+    """The Go gateway must build on the toolchain its module declares.
+
+    Nothing checked Go before this, which is how the gateway's Dockerfile could
+    drift to a different minor version than ``go.mod`` without any gate noticing:
+    the image built, it just built on a compiler the module does not target.
+    """
+    go_mod = ROOT / "apps/gateway-go/go.mod"
+    dockerfile = ROOT / "apps/gateway-go/Dockerfile"
+    if not go_mod.is_file() or not dockerfile.is_file():
+        return
+
+    declared = re.search(r"^go (\d+\.\d+)", go_mod.read_text(encoding="utf-8"), re.MULTILINE)
+    if not declared:
+        _fail(errors, "apps/gateway-go/go.mod declares no `go` directive")
+        return
+    module_version = declared.group(1)
+
+    image = re.search(
+        r"^FROM golang:(\d+\.\d+\.\d+)-alpine(@sha256:[0-9a-f]{64})?",
+        dockerfile.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    if not image:
+        _fail(errors, "apps/gateway-go/Dockerfile: the builder must be golang:<x.y.z>-alpine")
+        return
+
+    builder_version = image.group(1)
+    builder_minor = ".".join(builder_version.split(".")[:2])
+    if builder_minor != module_version:
+        _fail(
+            errors,
+            f"apps/gateway-go/Dockerfile builds on Go {builder_version} but go.mod "
+            f"targets {module_version}",
+        )
+    if image.group(2) is None:
+        _fail(
+            errors,
+            "apps/gateway-go/Dockerfile: the golang builder image must be pinned by "
+            "@sha256 digest; a tag is a mutable pointer",
+        )
 
 
 def check_build_env_images(errors: list[str]) -> None:
@@ -229,7 +296,7 @@ def check_build_env_toolchain_tags(errors: list[str]) -> None:
 
     # The Node version must be the repository pin, not a second copy that can
     # drift from .nvmrc.
-    match = re.search(r"^ARG NODE_VERSION=(\S+)\s*$", text, re.M)
+    match = re.search(r"^ARG NODE_VERSION=(\S+)\s*$", text, re.MULTILINE)
     if not match:
         _fail(errors, f"{FRONTEND_BUILD_ENV}: no ARG NODE_VERSION default found")
     elif match.group(1) != EXPECTED_NODE:
@@ -244,7 +311,7 @@ def check_build_env_toolchain_tags(errors: list[str]) -> None:
     # a swapped pair would silently verify the wrong artifact on arm64.
     for arch, expected_sha in NODE_TARBALL_SHA256.items():
         variable = f"NODE_SHA256_{arch.upper()}"
-        match = re.search(rf"^ARG {variable}=(\S+)\s*$", text, re.M)
+        match = re.search(rf"^ARG {variable}=(\S+)\s*$", text, re.MULTILINE)
         if not match:
             _fail(errors, f"{FRONTEND_BUILD_ENV}: no ARG {variable} found")
             continue
@@ -282,7 +349,7 @@ def check_workflow_pins(errors: list[str]) -> None:
                 "corepack" in line and "pnpm@" in line
             ):
                 window = "\n".join(lines[index : index + 7])
-                inline = re.search(r"^\s*version:\s*([0-9][0-9.]*)\s*$", window, re.M)
+                inline = re.search(r"^\s*version:\s*([0-9][0-9.]*)\s*$", window, re.MULTILINE)
                 corepack = re.search(r"pnpm@([0-9][0-9.]*)", line)
                 found = inline.group(1) if inline else (corepack.group(1) if corepack else None)
                 if found is not None and found != EXPECTED_PNPM:
@@ -363,7 +430,7 @@ def check_cnb_pipeline_node_images(errors: list[str]) -> None:
             _fail(errors, f"missing CNB pipeline source: {path.name}")
             continue
         text = path.read_text(encoding="utf-8")
-        # Match a full semver only: prose like `` `node:26.13.0` `` in a comment
+        # Match a full semver only: prose like `` `node:26.13.1` `` in a comment
         # must not be scraped as an image tag with stray punctuation attached.
         for tag in sorted(set(re.findall(r"\bnode:(\d+\.\d+\.\d+)", text))):
             if tag != EXPECTED_NODE:
@@ -402,7 +469,7 @@ def check_runtime_dockerfiles(errors: list[str]) -> None:
         for found in sorted(set(re.findall(r"pnpm@([0-9]+\.[0-9]+\.[0-9]+)", text))):
             if found != EXPECTED_PNPM:
                 _fail(errors, f"{relative}: pnpm@{found} != pnpm@{EXPECTED_PNPM}")
-        match = re.search(r"^ARG PNPM_VERSION=(\S+)\s*$", text, re.M)
+        match = re.search(r"^ARG PNPM_VERSION=(\S+)\s*$", text, re.MULTILINE)
         if match and match.group(1) != EXPECTED_PNPM:
             _fail(
                 errors,
@@ -423,6 +490,7 @@ def main() -> int:
     check_node_engine(errors)
     check_pnpm(errors)
     check_python(errors)
+    check_go(errors)
     check_uv(errors)
     check_runtime_dockerfiles(errors)
     check_build_env_images(errors)
@@ -439,6 +507,7 @@ def main() -> int:
     else:
         print(
             f"toolchain pins OK (node {EXPECTED_NODE}, pnpm {EXPECTED_PNPM}, "
+            f"go {_go_version()}, "
             f"python >= {EXPECTED_PYTHON_MIN[0]}.{EXPECTED_PYTHON_MIN[1]}, "
             f"uv {EXPECTED_UV})"
         )

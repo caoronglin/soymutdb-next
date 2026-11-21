@@ -131,14 +131,16 @@ func parseUpstreamURL(raw string) (*url.URL, error) {
 }
 
 // NormalizeDatabaseURL accepts the DSN forms the Python services publish and
-// returns one that lib/pq can open, with read-only transactions forced on.
+// returns one that the pgx stdlib driver can open, with read-only
+// transactions forced on.
 func NormalizeDatabaseURL(raw string) (string, error) {
 	dsn := strings.TrimSpace(raw)
 	if dsn == "" {
 		return "", errors.New("SOYMUTDB_DATABASE_URL is required")
 	}
 
-	// SQLAlchemy URLs carry the driver in the scheme; lib/pq does not.
+	// SQLAlchemy URLs carry the driver in the scheme; pgx accepts a plain
+	// postgres:// URL.
 	for _, prefix := range []string{
 		"postgresql+asyncpg://",
 		"postgresql+psycopg://",

@@ -104,7 +104,7 @@ type ActiveRelease struct {
 }
 
 // Store prepares the read statements once at startup. Prepared statements are
-// a measured win with lib/pq (see internal/stats): without them every request
+// a measured win with pgx (see internal/stats): without them every request
 // pays a describe round trip and a fresh server-side plan.
 type Store struct {
 	// The admin-authored public content shares the connection and the

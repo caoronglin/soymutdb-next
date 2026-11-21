@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -62,6 +63,11 @@ type Server struct {
 	queryTimeout time.Duration
 	static       *static.Handler
 	proxy        *apiproxy.Proxy
+	// The limiter is shared with the proxy. The proxy applies it before dialing
+	// upstream (it must decide before holding a connection); the locally
+	// answered read routes have to apply the same budget themselves, because
+	// they never reach the proxy at all.
+	limiter      *ratelimit.Limiter
 	artifactPath string
 
 	// The fixed answers are rendered once. They are replayed on every health
@@ -72,6 +78,7 @@ type Server struct {
 	methodNotAllowedBody []byte
 	unavailableBody      []byte
 	notFoundBody         []byte
+	tooManyRequestsBody  []byte
 }
 
 // New builds the server, failing closed when the artifact or the proxy cannot
@@ -101,11 +108,13 @@ func New(cfg Config) (*Server, error) {
 		queryTimeout:         cfg.QueryTimeout,
 		static:               artifacts,
 		proxy:                proxy,
+		limiter:              cfg.RateLimit,
 		artifactPath:         filepath.Join(artifacts.Root(), "index.html"),
 		healthBody:           healthBody,
 		methodNotAllowedBody: methodNotAllowedBody,
 		unavailableBody:      unavailableBody,
 		notFoundBody:         notFoundBody,
+		tooManyRequestsBody:  tooManyRequestsBody,
 	}, nil
 }
 
@@ -117,29 +126,60 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/readyz", s.ready)
 	// The stats aggregate is answered here, not proxied: it is the route the
 	// parity contract compares byte for byte with the Python API.
-	mux.HandleFunc("/api/v1/stats/homepage", s.homepage)
+	mux.Handle("/api/v1/stats/homepage", s.limited(http.HandlerFunc(s.homepage)))
 	// Public assembly list: served from PostgreSQL here instead of spending a
 	// proxy hop on the Python API. Everything else under /api/ still forwards.
-	mux.HandleFunc("/api/v1/genes/assemblies", s.assemblies)
+	mux.Handle("/api/v1/genes/assemblies", s.limited(http.HandlerFunc(s.assemblies)))
 	// The chromosome list of one assembly. The assembly must belong to the
 	// published release; an unknown or out-of-scope assembly answers 404, so
 	// the route never discloses an unpublished row.
-	mux.HandleFunc("/api/v1/genes/assemblies/", s.assemblyChromosomes)
-	mux.HandleFunc("/api/v1/releases/active", s.activeRelease)
+	mux.Handle("/api/v1/genes/assemblies/", s.limited(http.HandlerFunc(s.assemblyChromosomes)))
+	mux.Handle("/api/v1/releases/active", s.limited(http.HandlerFunc(s.activeRelease)))
 	// Published news, newest first. The /content/ route keeps the plain-array
 	// shape; /api/v1/news answers the paginated envelope, so the two routes
 	// have separate handlers.
-	mux.HandleFunc("/api/v1/content/news", s.news)
-	mux.HandleFunc("/api/v1/news", s.newsPage)
+	mux.Handle("/api/v1/content/news", s.limited(http.HandlerFunc(s.news)))
+	mux.Handle("/api/v1/news", s.limited(http.HandlerFunc(s.newsPage)))
 	// Admin-authored public content: publications, static pages, downloadable
 	// files and the track-category list.
-	mux.HandleFunc("/api/v1/content/publications", s.publications)
-	mux.HandleFunc("/api/v1/content/pages", s.staticPages)
-	mux.HandleFunc("/api/v1/content/downloads", s.downloadFiles)
-	mux.HandleFunc("/api/v1/tracks/categories", s.trackCategories)
+	mux.Handle("/api/v1/content/publications", s.limited(http.HandlerFunc(s.publications)))
+	mux.Handle("/api/v1/content/pages", s.limited(http.HandlerFunc(s.staticPages)))
+	mux.Handle("/api/v1/content/downloads", s.limited(http.HandlerFunc(s.downloadFiles)))
+	mux.Handle("/api/v1/tracks/categories", s.limited(http.HandlerFunc(s.trackCategories)))
 	mux.Handle("/api/", s.proxy)
 	mux.Handle("/", s.static)
 	return compress.WithGzip(mux)
+}
+
+// limited applies the shared per-client budget to a locally answered route.
+//
+// The proxy already enforces it before dialing upstream; these handlers never
+// reach the proxy, so without this they were the one unmetered path through the
+// gateway — including the aggregate that scans variant facts.
+func (s *Server) limited(next http.Handler) http.Handler {
+	if s.limiter == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		allowed, retryAfter := s.limiter.Allow(clientIP(r))
+		if !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds()+0.5)))
+			writeBody(w, http.StatusTooManyRequests, s.tooManyRequestsBody)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// clientIP is the TCP peer, and it is also the rate-limit key, so the two uses
+// of "client" cannot disagree. A proxy-aware variant waits for TRUSTED_PROXIES:
+// honouring X-Forwarded-For before that would let any caller pick its own bucket.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -505,4 +545,5 @@ var (
 	methodNotAllowedBody = []byte(`{"detail":"Method Not Allowed"}` + "\n")
 	unavailableBody      = []byte(`{"detail":"Homepage statistics are unavailable"}` + "\n")
 	notFoundBody         = []byte(`{"detail":"Not Found"}` + "\n")
+	tooManyRequestsBody  = []byte(`{"detail":"Too Many Requests"}` + "\n")
 )

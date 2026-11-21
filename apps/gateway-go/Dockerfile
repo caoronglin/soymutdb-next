@@ -18,7 +18,7 @@
 # GATEWAY_IMAGE_REF has to be produced out-of-band. See docs/dev/go-gateway.md.
 # =============================================================================
 
-FROM golang:1.24.4-alpine AS build
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 
 WORKDIR /src
 ENV GOFLAGS=-mod=vendor \

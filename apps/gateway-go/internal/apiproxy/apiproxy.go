@@ -140,6 +140,16 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A stream must not inherit the request deadline: the SSE progress feed is
+	// designed to stay open for the length of a job, and an export download may
+	// legitimately take longer than the aggregate timeout. Both are bounded
+	// elsewhere — the transport's ResponseHeaderTimeout still fails a silent
+	// upstream, and the API's own limits bound the work — so the only thing the
+	// blanket deadline did here was cut a healthy stream at thirty seconds.
+	if isStreamingRequest(r) {
+		p.reverse.ServeHTTP(w, r)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), p.timeout)
 	defer cancel()
 	p.reverse.ServeHTTP(w, r.WithContext(ctx))
@@ -241,4 +251,27 @@ func clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// streamingPaths are the routes whose response is produced incrementally over a
+// period the request deadline cannot know.
+var streamingPaths = []string{
+	"/api/v1/jobs/stream",
+	"/api/v1/jobs/events",
+	"/api/v1/blast/jobs/", // results are paged in; the job may still be running
+}
+
+// isStreamingRequest reports whether this response is a stream rather than one
+// document. The Accept header is the caller's own declaration, so it is checked
+// first; the path list covers clients that do not set it.
+func isStreamingRequest(r *http.Request) bool {
+	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		return true
+	}
+	for _, prefix := range streamingPaths {
+		if strings.HasPrefix(r.URL.Path, prefix) {
+			return true
+		}
+	}
+	return false
 }

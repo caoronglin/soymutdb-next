@@ -383,7 +383,7 @@ func TestProxiedResponsesAreStreamed(t *testing.T) {
 	}
 }
 
-func TestRateLimitOnlyAppliesToTheProxiedAPI(t *testing.T) {
+func TestRateLimitCoversEveryAPIAnswerButNoStaticAsset(t *testing.T) {
 	limiter, err := ratelimit.New(5, 1, 8)
 	if err != nil {
 		t.Fatalf("limiter: %v", err)
@@ -970,3 +970,35 @@ func TestContentRoutesRejectWrites(t *testing.T) {
 }
 
 func strPtr(value string) *string { return &value }
+
+// A locally answered /api route must spend the same per-client budget the proxy
+// enforces. Before this, the ten read routes were the one unmetered path through
+// the gateway — including the aggregate that scans variant facts.
+func TestLocalAPIRoutesAreRateLimited(t *testing.T) {
+	limiter, err := ratelimit.New(1, 1, 16) // one request per second, burst 1
+	if err != nil {
+		t.Fatalf("limiter: %v", err)
+	}
+	reads := &fakeReadSource{items: []readmodel.Assembly{
+		{ID: "1", Name: "Gmax_880_v6.0", Species: "Glycine max", Version: "v6.0"},
+	}}
+	handler := newTestHandler(t, testServerOptions{reads: reads, limiter: limiter})
+
+	first := httptest.NewRecorder()
+	handler.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/v1/genes/assemblies", nil))
+	if first.Code != http.StatusOK {
+		t.Fatalf("first request: status = %d, want 200", first.Code)
+	}
+
+	second := httptest.NewRecorder()
+	handler.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "/api/v1/genes/assemblies", nil))
+	if second.Code != http.StatusTooManyRequests {
+		t.Fatalf("second request: status = %d, want 429; body %s", second.Code, second.Body.String())
+	}
+	if second.Header().Get("Retry-After") == "" {
+		t.Fatal("a 429 must tell the client when to retry")
+	}
+	if reads.calls != 1 {
+		t.Fatalf("a rejected request must not reach the store (calls = %d)", reads.calls)
+	}
+}
