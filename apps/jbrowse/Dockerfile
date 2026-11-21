@@ -2,7 +2,7 @@
 # =====================================================================
 # SoyMutDB JBrowse standalone app — reproducible multi-stage build
 # =====================================================================
-FROM node:26.13.0-alpine AS base
+FROM node:26.13.1-alpine AS base
 # Node 25+ ships no corepack, and this image is on the Node 26 pin, so pnpm is
 # installed with the bundled npm at the same reviewed version.
 RUN npm install --global --no-fund --no-audit pnpm@12.11.2 && pnpm --version
@@ -49,7 +49,7 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \
 RUN pnpm --filter @soymutdb/jbrowse build
 
 # ---- runtime stage: nginx serves the generated static assets ----------
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.30.7-alpine AS runtime
 RUN apk upgrade --no-cache
 COPY --from=build /app/apps/jbrowse/dist /usr/share/nginx/html
 COPY apps/jbrowse/nginx.conf /etc/nginx/conf.d/default.conf

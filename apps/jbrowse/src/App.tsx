@@ -1,3 +1,4 @@
+import * as React from "react";
 import {
     lazy,
     Suspense,
@@ -140,9 +141,31 @@ function JBrowseApp() {
 
     // Embedded mode: the portal appends ?portalOrigin=<origin> when loading us
     // in an iframe. Without it we stay fully standalone (default behaviour).
-    const isEmbedded = Boolean(initialParams.portalOrigin);
+    //
+    // The URL cannot be the only record of it. The replace-state effect below
+    // rewrites the query string on every locus change, and `buildDeepLink`
+    // deliberately does not emit portalOrigin (the address bar is copyable), so
+    // a reload or a bridge retry would boot standalone and post its messages to
+    // its own origin — a bridge that could never reach the portal again. The
+    // origin is kept in sessionStorage for exactly that window.
+    const embedded = React.useMemo(() => {
+        if (initialParams.portalOrigin) {
+            try {
+                window.sessionStorage.setItem("soymutdb.portalOrigin", initialParams.portalOrigin);
+            } catch {
+                // Storage unavailable: fall back to the URL value for this load.
+            }
+            return initialParams.portalOrigin;
+        }
+        try {
+            return window.sessionStorage.getItem("soymutdb.portalOrigin") ?? undefined;
+        } catch {
+            return undefined;
+        }
+    }, [initialParams.portalOrigin]);
+    const isEmbedded = Boolean(embedded);
     const parentOrigin =
-        initialParams.portalOrigin ?? (typeof window !== "undefined" ? window.location.origin : "*");
+        embedded ?? (typeof window !== "undefined" ? window.location.origin : "*");
 
     const [currentLocus, setCurrentLocus] = useState<string | undefined>(
         initialParams.locus,

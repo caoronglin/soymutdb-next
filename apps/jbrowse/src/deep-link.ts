@@ -118,7 +118,10 @@ export function buildDeepLink(
     }
     if (params.highlight) search.set("highlight", params.highlight);
 
-    // portalOrigin is intentionally never emitted in share/restore URLs.
+    // portalOrigin is intentionally never emitted in share/restore URLs: the
+    // address bar is copyable, and a recipient of that link is standalone. The
+    // embedded frame keeps its bridge target in sessionStorage instead (see
+    // App.tsx), which survives a reload without leaking into the URL.
 
     const query = search.toString();
     return query ? `${baseUrl}?${query}` : baseUrl;

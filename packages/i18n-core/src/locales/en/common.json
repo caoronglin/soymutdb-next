@@ -391,7 +391,8 @@
     },
     "entryPoints": "Gene data entry points",
     "openLocusView": "Locus view (±{{flank}} kb)",
-    "releaseLabel": "Release"
+    "releaseLabel": "Release",
+    "notMeasured": "Not measured"
   },
   "variants": {
     "title": "Variant Search",

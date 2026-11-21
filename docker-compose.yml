@@ -99,8 +99,8 @@ services:
   # API workers, Celery concurrency, pool size, or overflow must update this
   # calculation. Introduce PgBouncer before sustained horizontal scaling.
   postgres:
-    profiles: [ "core" ]
-    image: postgres:18.6-alpine
+    profiles: ["core"]
+    image: postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
     # pg_stat_statements must be preloaded before the extension can collect.
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=all", "-c", "pg_stat_statements.max=10000"]
     environment:
@@ -117,7 +117,7 @@ services:
       # anonymous container layer, so a recreate loses the release.
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U soymutdb -d soymutdb" ]
+      test: ["CMD-SHELL", "pg_isready -U soymutdb -d soymutdb"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -127,8 +127,8 @@ services:
   # 缓存 Redis（redis-cache 角色）：allkeys-lru 允许驱逐，仅服务 API 缓存/
   # 限流/会话；Celery 绝不使用本实例（防止消息被驱逐丢失）。
   redis:
-    profiles: [ "core" ]
-    image: redis:7.4-alpine
+    profiles: ["core"]
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: >
       redis-server --appendonly yes --maxmemory ${REDIS_CACHE_MAXMEMORY:-512mb} --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     ports:
@@ -136,7 +136,7 @@ services:
     volumes:
       - redisdata:/data
     healthcheck:
-      test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}", "ping" ]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -146,8 +146,8 @@ services:
   # 开 AOF 持久化；broker 用 DB 0、result 用 DB 1。仅发布 localhost:6380
   # 供 conda 混合部署使用。
   redis-celery:
-    profiles: [ "core" ]
-    image: redis:7.4-alpine
+    profiles: ["core"]
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: >
       redis-server --appendonly yes --maxmemory ${REDIS_CELERY_MAXMEMORY:-512mb} --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     volumes:
@@ -156,14 +156,14 @@ services:
     ports:
       - "127.0.0.1:6380:6379"
     healthcheck:
-      test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}", "ping" ]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
 
   minio:
-    profiles: [ "core" ]
+    profiles: ["core"]
     # Docker Hub's `minio/minio` repository returns 404, so this topology uses
     # the official upstream image published on quay.io. The pinned release tag
     # was verified by the primary agent against the quay.io registry: HEAD HTTP
@@ -189,7 +189,7 @@ services:
       local-data-proxy:
         aliases: ["minio-local"]
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -197,7 +197,7 @@ services:
     restart: unless-stopped
 
   minio-init:
-    profiles: [ "core" ]
+    profiles: ["core"]
     # Docker Hub no longer hosts `minio/mc`, so this one-shot job uses the
     # official upstream client published on quay.io. The pinned release tag was
     # verified by the primary agent against the quay.io registry: HEAD HTTP 200
@@ -219,7 +219,7 @@ services:
   # 因此 migrate 必须注入与 api 相同的完整 SOYMUTDB_* 环境。
   # ------------------------------------------------------------------
   migrate:
-    profiles: [ "core" ]
+    profiles: ["core"]
     # 独立镜像：与 api/worker 一样使用 digest 引用（见 deploy/.env.example）。
     # 此前复用 API_IMAGE_REF，导致"迁移步骤"绑定在 API 的 tag 上，而 api 服务
     # 已经切到 release digest——一次只更新 digest 的发布会让 Docker 继续跑上
@@ -231,7 +231,7 @@ services:
     environment:
       <<: *app-env
       SOYMUTDB_DATABASE_URL: postgresql+asyncpg://soymutdb:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/soymutdb
-    command: [ "alembic", "upgrade", "head" ]
+    command: ["alembic", "upgrade", "head"]
     restart: "no"
 
   # ------------------------------------------------------------------
@@ -239,7 +239,7 @@ services:
   # ------------------------------------------------------------------
   api:
     <<: *app-runtime
-    profiles: [ "core" ]
+    profiles: ["core"]
     # 生产：CI 发布的 digest 引用，缺失即拒绝启动。
     # 本地：scripts/compose-local.sh 加载后置的 docker-compose.local.yml，改用普通
     # 变量 `API_IMAGE`（默认本地 tag）。
@@ -279,7 +279,7 @@ services:
         aliases: ["api-tunnel"]
     healthcheck:
       # Liveness（readiness 由发布脚本轮询 /api/v1/health/ready）
-      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/api/v1/health/live', timeout=5)" ]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/api/v1/health/live', timeout=5)"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -300,7 +300,7 @@ services:
   # ------------------------------------------------------------------
   worker-default:
     <<: *app-runtime
-    profiles: [ "core" ]
+    profiles: ["core"]
     image: ${WORKER_IMAGE_REF:?WORKER_IMAGE_REF is required as image@sha256 - see deploy/.env.example}
     depends_on:
       postgres:
@@ -321,7 +321,7 @@ services:
     expose:
       - "9808"
     healthcheck:
-      test: [ "CMD-SHELL", "celery -A soymutdb_worker.main:celery_app inspect ping -d worker-default@$$HOSTNAME || exit 1" ]
+      test: ["CMD-SHELL", "celery -A soymutdb_worker.main:celery_app inspect ping -d worker-default@$$HOSTNAME || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -334,7 +334,7 @@ services:
 
   worker-blast:
     <<: *app-runtime
-    profiles: [ "blast" ]
+    profiles: ["blast"]
     image: ${WORKER_IMAGE_REF:?WORKER_IMAGE_REF is required as image@sha256 - see deploy/.env.example}
     depends_on:
       postgres:
@@ -355,7 +355,7 @@ services:
     expose:
       - "9808"
     healthcheck:
-      test: [ "CMD-SHELL", "celery -A soymutdb_worker.main:celery_app inspect ping -d worker-blast@$$HOSTNAME || exit 1" ]
+      test: ["CMD-SHELL", "celery -A soymutdb_worker.main:celery_app inspect ping -d worker-blast@$$HOSTNAME || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -368,7 +368,7 @@ services:
 
   worker-ingest:
     <<: *app-runtime
-    profiles: [ "core" ]
+    profiles: ["core"]
     image: ${WORKER_IMAGE_REF:?WORKER_IMAGE_REF is required as image@sha256 - see deploy/.env.example}
     depends_on:
       postgres:
@@ -389,7 +389,7 @@ services:
     expose:
       - "9808"
     healthcheck:
-      test: [ "CMD-SHELL", "celery -A soymutdb_worker.main:celery_app inspect ping -d worker-ingest@$$HOSTNAME || exit 1" ]
+      test: ["CMD-SHELL", "celery -A soymutdb_worker.main:celery_app inspect ping -d worker-ingest@$$HOSTNAME || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -402,7 +402,7 @@ services:
 
   worker-analyses:
     <<: *app-runtime
-    profiles: [ "analyses" ]
+    profiles: ["analyses"]
     image: ${WORKER_IMAGE_REF:?WORKER_IMAGE_REF is required as image@sha256 - see deploy/.env.example}
     depends_on:
       postgres:
@@ -424,7 +424,7 @@ services:
     expose:
       - "9808"
     healthcheck:
-      test: [ "CMD-SHELL", "celery -A soymutdb_worker.main:celery_app inspect ping -d worker-analyses@$$HOSTNAME || exit 1" ]
+      test: ["CMD-SHELL", "celery -A soymutdb_worker.main:celery_app inspect ping -d worker-analyses@$$HOSTNAME || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -437,7 +437,7 @@ services:
 
   beat:
     <<: *app-runtime
-    profiles: [ "core" ]
+    profiles: ["core"]
     image: ${WORKER_IMAGE_REF:?WORKER_IMAGE_REF is required as image@sha256 - see deploy/.env.example}
     depends_on:
       redis-celery:
@@ -454,7 +454,7 @@ services:
     expose:
       - "9808"
     healthcheck:
-      test: [ "CMD-SHELL", "test -f /tmp/celerybeat-schedule || exit 1" ]
+      test: ["CMD-SHELL", "test -f /tmp/celerybeat-schedule || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -475,7 +475,7 @@ services:
   # ------------------------------------------------------------------
   mcp-server:
     <<: *app-runtime
-    profiles: [ "mcp" ]
+    profiles: ["mcp"]
     image: ${MCP_IMAGE_REF:?MCP_IMAGE_REF is required as image@sha256 - see deploy/.env.example}
     depends_on:
       api:
@@ -490,9 +490,9 @@ services:
       default:
       local-mcp-proxy:
         aliases: ["mcp-local"]
-    command: [ "python", "-m", "mcp_server.server", "--host", "0.0.0.0", "--port", "9000" ]
+    command: ["python", "-m", "mcp_server.server", "--host", "0.0.0.0", "--port", "9000"]
     healthcheck:
-      test: [ "CMD", "python", "-c", "import json, os, urllib.request; payload = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2024-11-05', 'capabilities': {}, 'clientInfo': {'name': 'healthcheck', 'version': '1'}}}).encode(); request = urllib.request.Request('http://localhost:9000/mcp', method='POST', data=payload, headers={'Authorization': 'Bearer ' + os.environ['SOYMUTDB_MCP_API_TOKEN'], 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'}); response = urllib.request.urlopen(request, timeout=3); assert 200 <= response.status < 300" ]
+      test: ["CMD", "python", "-c", "import json, os, urllib.request; payload = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2024-11-05', 'capabilities': {}, 'clientInfo': {'name': 'healthcheck', 'version': '1'}}}).encode(); request = urllib.request.Request('http://localhost:9000/mcp', method='POST', data=payload, headers={'Authorization': 'Bearer ' + os.environ['SOYMUTDB_MCP_API_TOKEN'], 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'}); response = urllib.request.urlopen(request, timeout=3); assert 200 <= response.status < 300"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -507,12 +507,12 @@ services:
   # static hosting, so this profile binds to loopback and is enabled only when
   # an operator explicitly selects it.
   jbrowse:
-    profiles: [ "jbrowse" ]
+    profiles: ["jbrowse"]
     image: ${JBROWSE_IMAGE_REF:?JBROWSE_IMAGE_REF is required as image@sha256 - see deploy/.env.example}
     ports:
       - "${JBROWSE_BIND_ADDRESS:-127.0.0.1}:${JBROWSE_PORT:-8082}:80"
     healthcheck:
-      test: [ "CMD-SHELL", "wget --spider -q http://localhost/ || exit 1" ]
+      test: ["CMD-SHELL", "wget --spider -q http://localhost/ || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -527,8 +527,8 @@ services:
   # 502/504，直到 Cloudflare 域名层接管。
   # ------------------------------------------------------------------
   nginx:
-    profiles: [ "core" ]
-    image: nginx:1.27-alpine
+    profiles: ["core"]
+    image: nginx:1.30.7-alpine@sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
     depends_on:
       api:
         condition: service_healthy
@@ -546,13 +546,25 @@ services:
       - local-data-proxy
       - local-mcp-proxy
     healthcheck:
-      test: [ "CMD", "wget", "--spider", "-q", "http://localhost:80/health" ]
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:80/health"]
       interval: 15s
       timeout: 5s
       retries: 3
     restart: unless-stopped
 
   # ------------------------------------------------------------------
+  # NOTE ON IMAGE PINS
+  # Every image above that this repository could resolve is pinned by digest.
+  # Three are still tag-only because the registry refused the read from the
+  # build host: quay.io/minio/minio and quay.io/minio/mc answer 401 to an
+  # anonymous pull, and oliver006/redis-exporter:v1.60.0 answers "denied" while
+  # other Docker Hub repositories resolve. They must be pinned before a
+  # production cutover; a tag is a mutable pointer.
+  #
+  # To finish this, run where those registries are reachable:
+  #   docker pull <image> && docker inspect --format '{{.RepoDigests}}' <image>
+  # and append the result as `@sha256:…` to the tag below.
+
   # Go gateway — serving layer for the admin console (opt-in, phase A).
   #
   # An ADDITIONAL front door, not a replacement: the nginx service above stays
@@ -578,7 +590,7 @@ services:
   # ------------------------------------------------------------------
   gateway:
     <<: *app-runtime
-    profiles: [ "gateway" ]
+    profiles: ["gateway"]
     image: ${GATEWAY_IMAGE_REF:?GATEWAY_IMAGE_REF is required as image@sha256 - build it from apps/gateway-go/Dockerfile, see docs/dev/go-gateway.md}
     depends_on:
       api:
@@ -616,7 +628,7 @@ services:
       # /readyz, not /healthz: this front door is healthy only when the artifact
       # is mounted and the upstream answers. busybox wget comes from the alpine
       # base of apps/gateway-go/Dockerfile.
-      test: [ "CMD", "wget", "--spider", "-q", "http://localhost:18020/readyz" ]
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:18020/readyz"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -637,7 +649,7 @@ services:
   # Start explicitly with: docker compose --profile cloudflare-tunnel up -d
   # ------------------------------------------------------------------
   tunnel-origin:
-    image: nginx:1.27-alpine
+    image: nginx:1.30.7-alpine@sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
     profiles:
       - "cloudflare-tunnel"
     depends_on:
@@ -645,8 +657,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
-    entrypoint: [ "nginx" ]
-    command: [ "-g", "daemon off;" ]
+    entrypoint: ["nginx"]
+    command: ["-g", "daemon off;"]
     user: "101:101"
     expose:
       - "8081"
@@ -664,7 +676,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: [ "CMD-SHELL", "wget --spider -q http://localhost:8081/health || exit 1" ]
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:8081/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -672,7 +684,7 @@ services:
     restart: unless-stopped
 
   cloudflared:
-    image: cloudflare/cloudflared:2025.2.1
+    image: cloudflare/cloudflared:2025.2.1@sha256:03737f27c38ecfb257a55664953cac510727cf27052c51ddb7c8ff1a2b9969e1
     profiles:
       - "cloudflare-tunnel"
     depends_on:
@@ -711,8 +723,8 @@ services:
   # PostgreSQL exporter：凭据与 api/migrate 同源（SOYMUTDB_DATABASE_URL 同款
   # 用户名/密码/库名，仅 host 指向 postgres 服务名）。
   postgres-exporter:
-    profiles: [ "core" ]
-    image: prometheuscommunity/postgres-exporter:v0.15.0
+    profiles: ["core"]
+    image: prometheuscommunity/postgres-exporter:v0.15.0@sha256:386b12d19eab2a37d7cd8ca8b4c7491cc7a830d9581f49af6c98a393da9605e6
     environment:
       DATA_SOURCE_NAME: "postgresql://soymutdb:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/soymutdb?sslmode=disable"
     expose:
@@ -721,7 +733,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:9187/ || exit 1" ]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9187/ || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -730,7 +742,7 @@ services:
   # Redis exporter：单实例抓取缓存 redis 与 celery broker/result 双实例
   # （REDIS_ADDR 逗号分隔；两实例共用同一密码）。指标带 redis_instance 标签。
   redis-exporter:
-    profiles: [ "core" ]
+    profiles: ["core"]
     image: oliver006/redis-exporter:v1.60.0
     environment:
       REDIS_ADDR: "redis://redis:6379,redis://redis-celery:6379"
@@ -743,7 +755,7 @@ services:
       redis-celery:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:9121/ || exit 1" ]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9121/ || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -752,8 +764,8 @@ services:
   # node-exporter：宿主磁盘/CPU/内存监控（磁盘 >85% 告警依赖）。
   # 只读挂载宿主根文件系统到 /host，经 --path.rootfs 报告 host 指标。
   node-exporter:
-    profiles: [ "core" ]
-    image: prom/node-exporter:v1.8.2
+    profiles: ["core"]
+    image: prom/node-exporter:v1.8.2@sha256:4032c6d5bfd752342c3e631c2f1de93ba6b86c41db6b167b9a35372c139e7706
     command:
       - "--path.rootfs=/host"
       - "--collector.textfile.directory=/textfile"
@@ -763,7 +775,7 @@ services:
     expose:
       - "9100"
     healthcheck:
-      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:9100/metrics || exit 1" ]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9100/metrics || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -773,9 +785,9 @@ services:
   # unless ALERTMANAGER_WEBHOOK_URL_FILE points to a non-empty HTTPS URL file;
   # the URL is mounted as a Docker secret and never committed to the repository.
   alertmanager:
-    profiles: [ "core" ]
-    image: prom/alertmanager:v0.28.1
-    entrypoint: [ "/bin/sh", "/etc/alertmanager/start-alertmanager.sh" ]
+    profiles: ["core"]
+    image: prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
+    entrypoint: ["/bin/sh", "/etc/alertmanager/start-alertmanager.sh"]
     command:
       - "--config.file=/etc/alertmanager/alertmanager.yml"
       - "--storage.path=/alertmanager"
@@ -789,7 +801,7 @@ services:
     expose:
       - "9093"
     healthcheck:
-      test: [ "CMD-SHELL", "wget --spider -q http://localhost:9093/-/healthy || exit 1" ]
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:9093/-/healthy || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -797,8 +809,8 @@ services:
     restart: unless-stopped
 
   prometheus:
-    profiles: [ "core" ]
-    image: prom/prometheus:v3.0.0
+    profiles: ["core"]
+    image: prom/prometheus:v3.0.0@sha256:3b9b2a15d376334da8c286d995777d3b9315aa666d2311170ada6059a517b74f
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
@@ -811,15 +823,15 @@ services:
       - "--storage.tsdb.retention.time=30d"
       - "--web.enable-lifecycle"
     healthcheck:
-      test: [ "CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy" ]
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
       interval: 15s
       timeout: 5s
       retries: 3
     restart: unless-stopped
 
   grafana:
-    profiles: [ "core" ]
-    image: grafana/grafana:11.4.0
+    profiles: ["core"]
+    image: grafana/grafana:11.4.0@sha256:d8ea37798ccc41061a62ab080f2676dda6bf7815558499f901bdb0f533a456fb
     ports:
       - "127.0.0.1:3000:3000"
     environment:
@@ -833,7 +845,7 @@ services:
     depends_on:
       - prometheus
     healthcheck:
-      test: [ "CMD-SHELL", "wget --spider -q http://localhost:3000/api/health || exit 1" ]
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/api/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3

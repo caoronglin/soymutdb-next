@@ -38,7 +38,7 @@
         "--per-rule-ignores",
         "DEP001=clickhouse_connect",
         "--package-module-name-map",
-        "argon2-cffi=argon2,PyJWT=jwt",
+        "argon2-cffi=argon2,PyJWT=jwt,biopython=Bio",
         "--json-output",
         "{output_dir}/deptry-api.json"
       ],

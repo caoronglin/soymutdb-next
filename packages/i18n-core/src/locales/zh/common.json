@@ -391,7 +391,8 @@
     },
     "entryPoints": "基因数据入口",
     "openLocusView": "位点视图（±{{flank}} kb）",
-    "releaseLabel": "数据版本"
+    "releaseLabel": "数据版本",
+    "notMeasured": "未统计"
   },
   "variants": {
     "title": "变异搜索",
