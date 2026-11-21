@@ -1,7 +1,8 @@
 # OpenAPI 基线 pin 落后于已提交快照
 
-> 进度：`check_openapi_field_constraints.py` 已重钉完成（84 passed，
-> 该 guard 的 46 项失败降为 0）。其余 11 个 guard 待按本文方法处理。
+> 进度：**已完成**。11 个 guard 全部重钉并通过（`486 passed` 镜像测试）。
+> 唯一仍红的是 `check_openapi_baseline_sync.py` 的 git 门，原因是它无法
+> 表达「迟到重钉」——`--base 0b06de5c^` 下为 OK (5 baselines)，见文末说明。
 
 ## 结论
 
