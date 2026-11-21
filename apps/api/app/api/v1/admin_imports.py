@@ -5,22 +5,24 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.database import get_db
-from ...core.exceptions import NotFoundError, ValidationError
+from ...core.exceptions import NotFoundError, ServiceUnavailableError, ValidationError
 from ...core.features import IMPORT_TYPE_FEATURES, FeatureFlagService
 from ...core.security import require_admin_roles
+from ...core.task_contract import IMPORT_ADAPTER_TASK
 from ...core.task_dispatch import get_celery_client
-from ...models.auth import User
+from ...models.auth import AuditLog, User
 from ...models.import_task import ImportTask, ImportTaskStatus
+from ...models.outbox import OutboxEvent
 from ...schemas.data_publishing import (
     ImportCreateRequest,
     MultipartCompleteRequest,
     MultipartStartRequest,
 )
-from ...services.outbox_service import create_import_command
+from ...services.outbox_service import create_import_command, enqueue_task_event
 from ...services.presign import (
     CompletedPart,
     complete_multipart_upload,
@@ -93,7 +95,9 @@ async def list_imports(
     """Paginated list of import tasks with optional filters (administrator-only)."""
     _require_admin(current_user)
 
-    conditions = []
+    # `ilike`/`==` both yield ColumnElement, not the narrower
+    # BinaryExpression that an empty list literal would infer.
+    conditions: list[ColumnElement[bool]] = []
     if search:
         pattern = f"%{search}%"
         conditions.append(ImportTask.filename.ilike(pattern))
@@ -352,6 +356,10 @@ async def delete_import(
 # ---------------------------------------------------------------------------
 
 
+#: A retry is only meaningful for a task that stopped without succeeding.
+RETRYABLE_IMPORT_STATUSES = frozenset({ImportTaskStatus.FAILED.value})
+
+
 @router.post("/{import_id}/retry")
 async def retry_import(
     import_id: int,
@@ -367,13 +375,96 @@ async def retry_import(
     if task is None:
         raise NotFoundError(f"Import task {import_id} not found")
 
-    task.status = ImportTaskStatus.QUEUED.value
-    task.error_message = None
-    task.completed_at = None
-    task.progress = 0
-    task.processed_records = 0
+    # Only a task that actually stopped may be retried. Resetting a running task
+    # would report a queue position while a worker is still writing its rows, and
+    # resetting a completed one would silently discard its result.
+    if task.status not in RETRYABLE_IMPORT_STATUSES:
+        raise ValidationError(
+            f"Import task {import_id} is {task.status!r}; only "
+            f"{sorted(RETRYABLE_IMPORT_STATUSES)} can be retried",
+            details={
+                "code": "import_not_retryable",
+                "status": task.status,
+                "retryable": sorted(RETRYABLE_IMPORT_STATUSES),
+            },
+        )
 
+    # Recover the arguments the original command carried. `ImportTask` does not
+    # store assembly/module_key/checksum, and a module_tsv retry without its
+    # module_key would fail on arrival — queueing a job that must fail is the
+    # same lie as queueing nothing.
+    original = await db.scalar(
+        select(OutboxEvent)
+        .where(
+            OutboxEvent.aggregate_type == "import_task",
+            OutboxEvent.aggregate_id == str(import_id),
+            OutboxEvent.event_type == "import_requested",
+        )
+        .order_by(OutboxEvent.created_at.desc())
+        .limit(1)
+    )
+    kwargs: dict = {}
+    if original is not None and isinstance(original.payload, dict):
+        raw = original.payload.get("kwargs")
+        if isinstance(raw, dict):
+            kwargs = dict(raw)
+
+    refusal = None
+    if task.data_set_id is None:
+        refusal = "missing_data_set"
+    elif not kwargs:
+        refusal = "missing_original_command"
+
+    if refusal is not None:
+        db.add(
+            AuditLog(
+                user_id=current_user.id,
+                action="import_retry_refused",
+                resource_type="import_task",
+                resource_id=str(import_id),
+                new_value={"reason": refusal},
+            )
+        )
+        await db.commit()
+        raise ServiceUnavailableError(
+            "This import cannot be retried: its original command is not "
+            "recoverable, so no worker task can be rebuilt for it",
+            details={"code": "import_retry_unrecoverable", "reason": refusal},
+        )
+
+    kwargs["import_task_id"] = task.id
+    kwargs["data_set_id"] = task.data_set_id
+
+    # A retry is a new outbox command, not a direct broker call: the dispatcher
+    # owns delivery and retries, so a broker outage leaves the request durable
+    # instead of failing an admin action.
+    await enqueue_task_event(
+        db,
+        event_type="import_retry_requested",
+        aggregate_type="import_task",
+        aggregate_id=str(task.id),
+        task_name=IMPORT_ADAPTER_TASK,
+        kwargs=kwargs,
+    )
+
+    task.status = ImportTaskStatus.QUEUED
+    task.retry_count = (task.retry_count or 0) + 1
+    task.error_message = None
+    task.error_detail = None
+    task.completed_at = None
+
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            action="import_retried",
+            resource_type="import_task",
+            resource_id=str(import_id),
+            new_value={
+                "retry_count": task.retry_count,
+                "task_name": IMPORT_ADAPTER_TASK,
+            },
+        )
+    )
     await db.commit()
     await db.refresh(task)
-
     return _task_to_dict(task)

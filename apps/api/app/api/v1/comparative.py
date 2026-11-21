@@ -65,6 +65,21 @@ async def list_families(
     )
 
 
+@router.get("/families/compare", response_model=MemberComparisonResponse)
+async def compare_families(
+    response: Response,
+    left: int = Query(..., gt=0, description="Family id on the left side."),
+    right: int = Query(..., gt=0, description="Family id on the right side."),
+    db: AsyncSession = Depends(get_db),
+    release_context: ReleaseContext = Depends(get_release_context),
+    assembly_id: int | None = Query(default=None),
+) -> MemberComparisonResponse:
+    """Compare two families: shared members, and the members unique to each."""
+    _private(response)
+    return await service.compare_families(
+        db, left, right, release_context=release_context, assembly_id=assembly_id
+    )
+
 @router.get("/families/{family_id}", response_model=FamilyDetailResponse)
 async def get_family(
     family_id: int,
@@ -84,21 +99,6 @@ async def get_family(
         db, family_id, release_context=release_context, assembly_id=assembly_id
     )
 
-
-@router.get("/families/compare", response_model=MemberComparisonResponse)
-async def compare_families(
-    response: Response,
-    left: int = Query(..., gt=0, description="Family id on the left side."),
-    right: int = Query(..., gt=0, description="Family id on the right side."),
-    db: AsyncSession = Depends(get_db),
-    release_context: ReleaseContext = Depends(get_release_context),
-    assembly_id: int | None = Query(default=None),
-) -> MemberComparisonResponse:
-    """Compare two families: shared members, and the members unique to each."""
-    _private(response)
-    return await service.compare_families(
-        db, left, right, release_context=release_context, assembly_id=assembly_id
-    )
 
 
 @router.get("/genes/{gene_id}/orthologs", response_model=OrthologResponse)

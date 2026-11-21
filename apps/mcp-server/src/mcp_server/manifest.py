@@ -36,7 +36,7 @@ AUTH: dict[str, str] = {
     "idor": (
         "blast_submit returns a random submitter_token bound to the job id "
         "in the MCP server's process-local ownership registry; "
-        "blast_job_status / analyses_query require that token and refuse "
+        "blast_job_status requires that token and refuses "
         "cross-token reads (fail closed: unbound jobs are refused)."
     ),
 }
@@ -198,7 +198,7 @@ TOOLS: list[dict[str, object]] = [
             "database_id": "int",
             "submitted_at": "datetime (ISO string)",
             "submitter_token": "str — ownership proof for blast_job_status / "
-            "analyses_query; keep private",
+            "keep private",
             "poll": "str ('blast_job_status')",
         },
     },
@@ -228,32 +228,6 @@ TOOLS: list[dict[str, object]] = [
             "completed_at": "datetime (ISO string) | None",
             "error_message": "str | None",
             "result_url": "str | None",
-        },
-    },
-    {
-        "name": "analyses_query",
-        "type": "write",
-        "description": (
-            "Query analysis job status / results (ownership-checked)."
-        ),
-        "endpoint": "GET /api/v1/analyses/{job_id}",
-        "status": "implemented",
-        "auth": "bearer (SOYMUTDB_MCP_API_TOKEN)",
-        "rate_limit": "global 60/min per client",
-        "inputs": {
-            "job_id": "str, required — job handle",
-            "submitter_token": "str, required — token returned by "
-            "blast_submit; cross-token reads are refused (forbidden)",
-        },
-        "outputs": {
-            "job_id": "str",
-            "analysis_type": "str ('fastp' | 'scanpy')",
-            "status": "str ('pending' | 'queued' | 'running' | 'succeeded' "
-            "| 'failed' | ...)",
-            "error_message": "str | None",
-            "result": "dict | None — worker-written summary when done",
-            "created_at": "datetime (ISO string)",
-            "updated_at": "datetime (ISO string)",
         },
     },
 ]

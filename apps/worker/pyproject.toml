@@ -59,6 +59,10 @@ dev = [
     "pydantic-settings>=2.6.0",
     "ruff>=0.8.0",
     "mypy>=1.13.0",
+    # The PostgreSQL integration tests import this to start a throwaway server;
+    # without the declaration the import only worked where the api extra
+    # happened to be installed, and the checker saw an unresolved module.
+    "testcontainers[postgres]>=4.8.0",
 ]
 # Optional desktop notification channel (D2): OS-native notifications via
 # plyer, gated at runtime by SOYMUTDB_DESKTOP_NOTIFY=true.  Not required for

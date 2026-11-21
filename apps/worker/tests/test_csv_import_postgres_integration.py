@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, func, select, text
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from soymutdb_worker.tables import data_sets, expression_data, gene_homologs
@@ -67,22 +67,25 @@ def postgres_engine() -> Iterator[object]:
             .render_as_string(hide_password=False)
         )
         _upgrade_test_database(external_url)
-        engine = create_engine(sync_url)
+        engine: Engine | None = create_engine(sync_url)
         try:
             yield engine
         finally:
-            engine.dispose()
+            if engine is not None:
+                engine.dispose()
         return
 
     try:
-        from testcontainers.community.postgres import PostgresContainer
+        from testcontainers.community.postgres import (  # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+            PostgresContainer,
+        )
     except ImportError as exc:
         pytest.fail(
             "testcontainers-postgres is required when "
             f"{POSTGRES_INTEGRATION_ENV}=1: {exc}"
         )
 
-    container = PostgresContainer("postgres:18.6-alpine")
+    container = PostgresContainer("postgres:18.7-alpine")
     engine = None
     try:
         container.start()

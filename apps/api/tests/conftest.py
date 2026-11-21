@@ -12,21 +12,21 @@ Fixes vs. quartz reference:
 
 from __future__ import annotations
 
-import asyncio
+import importlib.util
 import os
-import uuid
-from typing import AsyncGenerator
+from collections.abc import AsyncGenerator
+from typing import cast
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from starlette.types import ExceptionHandler
 
 # Set test environment variables BEFORE importing app modules
 os.environ.setdefault("SOYMUTDB_DATABASE_URL", "")
@@ -36,15 +36,16 @@ os.environ.setdefault("SOYMUTDB_REFRESH_TOKEN_EXPIRE_DAYS", "1")
 
 from app.core.database import get_db  # noqa: E402
 from app.core.security import RoleName  # noqa: E402
-from app.models.base import Base  # noqa: E402
-from app.models.auth import Role  # noqa: E402
 from app.models import *  # noqa: E402,F401,F403
+from app.models.auth import Role  # noqa: E402
+from app.models.base import Base  # noqa: E402
 
 # Try to import testcontainers; skip tests if unavailable
 try:
-    from testcontainers.postgres import PostgresContainer
-
-    HAS_TESTCONTAINERS = True
+    # `find_spec` answers the availability question without binding a name the
+    # fixture later re-imports (a module-level import here would be flagged as
+    # unused, and keeping two bindings invites them to drift).
+    HAS_TESTCONTAINERS = importlib.util.find_spec("testcontainers.postgres") is not None
 except ImportError:
     HAS_TESTCONTAINERS = False
 
@@ -100,7 +101,9 @@ def postgres_container():
             "to use an explicit PostgreSQL test database"
         )
 
-    with PostgresContainer("postgres:18.6-alpine") as pg:
+    from testcontainers.postgres import PostgresContainer  # bound after the guard above
+
+    with PostgresContainer("postgres:18.7-alpine") as pg:
         # Build asyncpg URL from the container's JDBC-style URL
         host = pg.get_container_host_ip()
         port = pg.get_exposed_port(5432)
@@ -146,7 +149,7 @@ async def test_engine(postgres_container: str):
 
 
 @pytest_asyncio.fixture
-async def db_connection(test_engine) -> AsyncGenerator[AsyncConnection, None]:
+async def db_connection(test_engine) -> AsyncGenerator[AsyncConnection]:
     """Function-scoped connection holding one outer transaction per test."""
     async with test_engine.connect() as connection:
         outer_transaction = await connection.begin()
@@ -155,7 +158,7 @@ async def db_connection(test_engine) -> AsyncGenerator[AsyncConnection, None]:
 
 
 @pytest_asyncio.fixture
-async def db_session(db_connection) -> AsyncGenerator[AsyncSession, None]:
+async def db_session(db_connection) -> AsyncGenerator[AsyncSession]:
     """Create a test session whose commits stay inside an outer transaction."""
     session_factory = async_sessionmaker(
         bind=db_connection,
@@ -182,7 +185,8 @@ async def app(db_connection):
     must be awaited sequentially — asyncpg rejects concurrent operations
     on one connection.
     """
-    from fastapi import FastAPI
+    from fastapi import FastAPI, HTTPException
+    from fastapi.exceptions import RequestValidationError
 
     from app.api.v1.router import api_router
     from app.core.exceptions import (
@@ -192,17 +196,19 @@ async def app(db_connection):
         unhandled_exception_handler,
         validation_exception_handler,
     )
-    from fastapi.exceptions import RequestValidationError
-    from fastapi import HTTPException
 
     application = FastAPI(title="SoyMutDB Test API")
     application.include_router(api_router, prefix="/api/v1")
 
     # Register exception handlers
-    application.add_exception_handler(SoyMutDBError, soy_mut_db_exception_handler)
-    application.add_exception_handler(HTTPException, http_exception_handler)
     application.add_exception_handler(
-        RequestValidationError, validation_exception_handler
+        SoyMutDBError, cast(ExceptionHandler, soy_mut_db_exception_handler)
+    )
+    application.add_exception_handler(
+        HTTPException, cast(ExceptionHandler, http_exception_handler)
+    )
+    application.add_exception_handler(
+        RequestValidationError, cast(ExceptionHandler, validation_exception_handler)
     )
     application.add_exception_handler(Exception, unhandled_exception_handler)
 
@@ -215,7 +221,7 @@ async def app(db_connection):
         join_transaction_mode="create_savepoint",
     )
 
-    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
+    async def override_get_db() -> AsyncGenerator[AsyncSession]:
         async with session_factory() as session:
             yield session
 
@@ -227,7 +233,7 @@ async def app(db_connection):
 
 
 @pytest_asyncio.fixture
-async def client(app) -> AsyncGenerator[AsyncClient, None]:
+async def client(app) -> AsyncGenerator[AsyncClient]:
     """Create an async HTTP client for testing API endpoints."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:

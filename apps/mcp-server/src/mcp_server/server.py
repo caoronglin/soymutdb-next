@@ -14,7 +14,7 @@ to the internal SoyMutDB REST API (apps/api) via httpx:
 
 Write-path IDOR protection (oracle R4): ``blast_submit`` generates a random
 ``submitter_token`` and binds it to the job id in an in-memory ownership
-registry; ``blast_job_status`` / ``analyses_query`` require that token and
+registry; ``blast_job_status`` requires that token and
 reject any caller that does not present the binding (``forbidden``).  The
 registry is process-local — see README for the multi-process (Redis) note.
 
@@ -46,8 +46,9 @@ from typing import Any
 import httpx
 from fastmcp import Context, FastMCP
 from fastmcp.server.auth import AccessToken, AuthProvider
+from fastmcp.server.dependencies import get_access_token
 
-from .manifest import MANIFEST
+from .manifest import MANIFEST, SERVER_NAME
 from .ratelimit import GLOBAL_LIMITER, SUBMIT_LIMITER
 
 # ---------------------------------------------------------------------------
@@ -55,7 +56,22 @@ from .ratelimit import GLOBAL_LIMITER, SUBMIT_LIMITER
 # ---------------------------------------------------------------------------
 
 API_BASE: str = os.environ.get("SOYMUTDB_API_BASE", "http://localhost:8010").rstrip("/")
+#: The MCP server's own credential when it calls the API. Never handed to a
+#: client: an inbound bearer that equalled this would let any caller replay it
+#: straight at the API and borrow whatever scope the service identity holds.
 API_TOKEN: str = os.environ.get("SOYMUTDB_MCP_API_TOKEN", "")
+
+#: What a *client* presents to this server. Falls back to `API_TOKEN` so a
+#: single-token deployment keeps working, but setting it separates the two
+#: credentials: revoking MCP access then costs one value instead of rotating the
+#: API service token, and the client value is useless against the API itself.
+CLIENT_TOKEN: str = os.environ.get("SOYMUTDB_MCP_CLIENT_TOKEN", "")
+
+#: What a client must present to reach a write tool. Falls back to
+#: `CLIENT_TOKEN`, which is the historical single-token behaviour; set it apart
+#: to make "read-only caller" a fact the server can enforce rather than a
+#: promise in the docs.
+WRITE_TOKEN: str = os.environ.get("SOYMUTDB_MCP_WRITE_TOKEN", "")
 
 #: Per-request HTTP timeout (seconds).
 HTTP_TIMEOUT = 30.0
@@ -67,15 +83,47 @@ logger = logging.getLogger("mcp.audit")
 _JOB_OWNERSHIP: dict[str, str] = {}
 
 
+def _client_token() -> str:
+    """The inbound read credential; the API token when nothing else is set."""
+    return CLIENT_TOKEN or API_TOKEN
+
+
+def _write_token() -> str:
+    """The inbound write credential; the read credential unless set apart."""
+    return WRITE_TOKEN or _client_token()
+
+
+def _scopes_for(authorization: str | None) -> list[str] | None:
+    """Scopes for an inbound bearer, or None when it is not a valid credential.
+
+    A write credential may also read — BLAST submits have to be polled — but a
+    read credential may never write.
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    presented = authorization[len("Bearer ") :]
+    write_token = _write_token()
+    if write_token and presented == write_token:
+        return ["read", "write"]
+    client_token = _client_token()
+    if client_token and presented == client_token:
+        return ["read"]
+    return None
+
+
 def _authenticate_request(authorization: str | None) -> bool:
-    return bool(API_TOKEN) and authorization == f"Bearer {API_TOKEN}"
+    return _scopes_for(authorization) is not None
 
 
 class _McpTokenAuth(AuthProvider):
     async def verify_token(self, token: str) -> AccessToken | None:
-        if not _authenticate_request(f"Bearer {token}"):
+        scopes = _scopes_for(f"Bearer {token}")
+        if scopes is None:
             return None
-        return AccessToken(token=token, client_id="soymutdb", scopes=[])
+        # `scopes` is the one place a write tool can learn that this caller may
+        # write; an empty list here used to mean every authenticated caller was
+        # indistinguishable.
+        return AccessToken(token=token, client_id="soymutdb", scopes=scopes)
 
 
 # ---------------------------------------------------------------------------
@@ -255,6 +303,30 @@ def _enforce_rate_limit(ctx: Context | None, *, submit_quota: bool = False) -> N
             raise RateLimitedError(retry_after)
 
 
+def _write_scope_error() -> dict[str, Any] | None:
+    """Refuse a write tool when the caller's credential cannot write.
+
+    Only enforced when the operator separated the credentials: with the default
+    single token (`WRITE_TOKEN is CLIENT_TOKEN`) every authenticated caller is a
+    writer by definition, and inventing a distinction the deployment does not
+    make would only break existing installations. Once
+    `SOYMUTDB_MCP_WRITE_TOKEN` is set apart, the scopes assigned in
+    `_McpTokenAuth.verify_token` are the fact this check reads.
+    """
+    if _write_token() == _client_token():
+        return None
+    access_token = get_access_token()
+    if access_token is not None and "write" in (access_token.scopes or []):
+        return None
+    return {
+        "error": "forbidden",
+        "message": (
+            "this tool needs a write credential; present "
+            "SOYMUTDB_MCP_WRITE_TOKEN instead of the read token"
+        ),
+    }
+
+
 def _rate_limit_error(
     ctx: Context | None, *, submit_quota: bool = False
 ) -> dict[str, Any] | None:
@@ -328,12 +400,12 @@ def _check_ownership(job_id: str, submitter_token: str) -> dict[str, Any] | None
 # ---------------------------------------------------------------------------
 
 mcp = FastMCP(
-    MANIFEST["server"],
+    SERVER_NAME,
     instructions=(
         "SoyMutDB knowledge assistant. Read tools query the public API; "
         "write tools require the configured service token. BLAST "
         "submissions are asynchronous: blast_submit returns a "
-        "submitter_token, and blast_job_status / analyses_query poll the "
+        "submitter_token, and blast_job_status polls that job under it. "
         "job (the token is the ownership proof - keep it private)."
     ),
     version=str(MANIFEST["version"]),
@@ -549,7 +621,7 @@ async def seqfetch(
         "Submit a BLAST job (write). NCBI BLAST+ is the default engine; "
         "pass engine='diamond' explicitly for DIAMOND. Asynchronous: returns a job handle "
         "plus a submitter_token that proves ownership for later polls "
-        "(blast_job_status / analyses_query). Requires the write bearer "
+        "(blast_job_status). Requires the write bearer "
         "token; quota 10 submissions/hour/client."
     ),
 )
@@ -563,6 +635,9 @@ async def blast_submit(
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     """POST {API_BASE}/api/v1/blast/jobs → {job_id, status, submitter_token}."""
+    scope_err = _write_scope_error()
+    if scope_err is not None:
+        return scope_err
     rate_err = _rate_limit_error(ctx, submit_quota=True)
     if rate_err is not None:
         return rate_err
@@ -635,39 +710,16 @@ async def blast_job_status(
     }
 
 
-@mcp.tool(
-    name="analyses_query",
-    description=(
-        "Query analysis job status / results (write-category). Pass the "
-        "submitter_token returned by blast_submit; jobs cannot be read "
-        "across submitter tokens (IDOR protection)."
-    ),
-)
-async def analyses_query(
-    job_id: str, submitter_token: str, ctx: Context | None = None
-) -> dict[str, Any]:
-    """GET {API_BASE}/api/v1/analyses/{job_id} (ownership-checked)."""
-    rate_err = _rate_limit_error(ctx)
-    if rate_err is not None:
-        return rate_err
-    denied = _check_ownership(job_id, submitter_token)
-    if denied is not None:
-        return denied
-    data = await _safe_call(
-        _api_request("GET", f"/api/v1/analyses/{job_id}")
-    )
-    if _is_error(data):
-        return data
-    return {
-        "job_id": data.get("job_id"),
-        "analysis_type": data.get("analysis_type"),
-        "status": data.get("status"),
-        "error_message": data.get("error_message"),
-        "result": data.get("result"),
-        "created_at": data.get("created_at"),
-        "updated_at": data.get("updated_at"),
-    }
-
+# `analyses_query` was removed here. It required a `submitter_token` that only
+# `blast_submit` ever issues, while the job id it polls belongs to an analysis
+# submitted through the web console — so the ownership check could never pass and
+# the tool answered `forbidden` every time. The public analysis pages are gone
+# (ADR-0013) and no MCP tool submits an analysis, so there was no caller that
+# could have used it. A tool that can only fail is worse than an absent one: it
+# costs a round trip and teaches the model the capability exists.
+#
+# If analysis jobs return to the MCP surface, the entry point is a submit tool
+# that registers ownership, not a poller without one.
 
 # ---------------------------------------------------------------------------
 # Entrypoint
@@ -680,7 +732,14 @@ def main() -> None:
         prog="soymutdb-mcp",
         description="SoyMutDB MCP server (Streamable HTTP).",
     )
-    parser.add_argument("--host", default="0.0.0.0", help="bind address")
+    # Loopback by default: a developer running this locally should not expose
+    # the service to their network by accident. The container image passes
+    # `--host 0.0.0.0`, which is the deliberate opt-in for that environment.
+    parser.add_argument(
+        "--host",
+        default=os.environ.get("SOYMUTDB_MCP_HOST", "127.0.0.1"),
+        help="bind address (the container image sets 0.0.0.0 explicitly)",
+    )
     parser.add_argument("--port", type=int, default=9000, help="bind port")
     args = parser.parse_args()
     mcp.run(transport="streamable-http", host=args.host, port=args.port)

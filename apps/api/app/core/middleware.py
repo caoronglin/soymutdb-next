@@ -31,6 +31,16 @@ _UUID_RE = re.compile(
 _NUMERIC_RE = re.compile(r"^\d+$")
 _TOKEN_RE = re.compile(r"^[0-9a-zA-Z]{16,}$")
 
+# Biological identifiers are not UUIDs and are not all-numeric. A gene accession
+# (`Glyma.01G000100.Wm82.a6.v1`), a mutant public id (`SOYTE1M00001`) and a
+# variant id (`soy_001`) each carry a digit but are otherwise ordinary text, so
+# the rules above let them through and every record minted a new `endpoint`
+# label — the series count grew with the size of the database. A segment that
+# mixes a digit with a separator, or that is long enough to be an opaque id, is
+# a record, not a route: route words (`genes`, `variants`, `search`) carry no
+# digit, and version prefixes (`v1`) are too short to match.
+_RECORD_SEGMENT_RE = re.compile(r"^(?=.*\d)(?:.*[._-].*|.{8,})$")
+
 
 def normalize_metrics_path(path: str) -> str:
     """Return a low-cardinality label-safe version of ``path``."""
@@ -43,6 +53,8 @@ def normalize_metrics_path(path: str) -> str:
             normalized.append("{id}")
         elif _TOKEN_RE.fullmatch(part):
             normalized.append("{token}")
+        elif _RECORD_SEGMENT_RE.fullmatch(part):
+            normalized.append("{id}")
         else:
             normalized.append(part)
     return "/" + "/".join(normalized)

@@ -41,6 +41,14 @@ COPY --from=builder /app/src /app/src
 
 WORKDIR /app
 
+# Run as an unprivileged user. The server needs no write access to its own
+# image and nothing it holds requires root, so a compromised process would
+# otherwise own the container. The uid is fixed so a compose `user:` override
+# and the volume ownership stay predictable.
+RUN adduser --system --uid 10001 --no-create-home --group mcp \
+    && chown -R 10001:10001 /app
+USER 10001:10001
+
 # Streamable HTTP endpoint.
 EXPOSE 9000
 

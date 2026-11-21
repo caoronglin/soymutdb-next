@@ -67,7 +67,7 @@ celery -A soymutdb_worker.main worker --loglevel=info
         "docker-compose.yml": """
 services:
   postgres:
-    image: postgres:18.6-alpine
+    image: postgres:18.7-alpine
   api:
     build:
       dockerfile: infra/docker/Dockerfile.api
@@ -168,7 +168,7 @@ def test_rl_collects_static_facts_and_redacts_sensitive_values(tmp_path: rl_Path
     assert rl_report["rl_facts"]["rl_requirements"]["rl_api"]["rl_requires_python"] == ">=3.14"
     assert rl_report["rl_facts"]["rl_requirements"]["rl_worker"]["rl_requires_python"] == ">=3.13"
     assert rl_report["rl_facts"]["rl_node"]["rl_node_requirement"] == ">=20.0.0"
-    assert rl_report["rl_facts"]["rl_compose"]["rl_postgresql_image"] == "postgres:18.6-alpine"
+    assert rl_report["rl_facts"]["rl_compose"]["rl_postgresql_image"] == "postgres:18.7-alpine"
     assert rl_report["rl_facts"]["rl_api_asyncpg"]["rl_present"] is True
     assert (
         rl_report["rl_facts"]["rl_config"]["rl_database_url_default"]["rl_classification"]

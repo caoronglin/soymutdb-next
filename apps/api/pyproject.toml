@@ -39,7 +39,12 @@ dependencies = [
     "biopython==1.88",
     "httpx>=0.28.0",
     "email-validator>=2.2.0",
-    "opentelemetry-api>=1.28.0",
+    # GHSA-mf5v-w3w3-f6cg is fixed in 1.45.2; the floor was 1.28.0.
+    "opentelemetry-api>=1.45.2",
+    # dnspython arrives transitively (email validation). GHSA-vvf4-9x63-8xvv is
+    # fixed in 2.9.2, so the constraint is raised here rather than accepting the
+    # advisory: an unexempted high finding fails the audit gate.
+    "dnspython>=2.9.2",
     "opentelemetry-instrumentation-fastapi>=0.49b0",
     "prometheus-client>=0.21.0",
     "openpyxl>=3.1.0",

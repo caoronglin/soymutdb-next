@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import resource
 import shutil
 import subprocess
 import tempfile
@@ -206,6 +207,20 @@ def _fail(db, artifact_id: str, reason: str) -> None:
     )
 
 
+#: Ceilings for one allowlisted comparative tool run. They are per-process and
+#: inherited by the exec, so a runaway tool cannot exhaust the worker host before
+#: its own timeout fires.
+_TOOL_MEMORY_LIMIT = 4 * 1024 * 1024 * 1024
+_TOOL_OUTPUT_LIMIT = 512 * 1024 * 1024
+
+
+def _bounded_exec() -> None:
+    """Apply resource ceilings in the child between fork and exec."""
+    resource.setrlimit(resource.RLIMIT_AS, (_TOOL_MEMORY_LIMIT, _TOOL_MEMORY_LIMIT))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (_TOOL_OUTPUT_LIMIT, _TOOL_OUTPUT_LIMIT))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
 def _run(command: list[str], *, workdir: Path) -> str:
     """Execute one allowlisted tool and return its output text."""
     if shutil.which(command[0]) is None:
@@ -216,6 +231,7 @@ def _run(command: list[str], *, workdir: Path) -> str:
         capture_output=True,
         text=True,
         timeout=1800,
+        preexec_fn=_bounded_exec,
         check=False,
     )
     if completed.returncode != 0:

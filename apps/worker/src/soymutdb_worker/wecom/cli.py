@@ -108,9 +108,18 @@ class WecomCli:
         Checked with ``shutil.which`` rather than a subprocess so a missing CLI
         costs a stat instead of a fork.
         """
-        if os.path.sep in self._binary:
-            return self._binary if os.access(self._binary, os.X_OK) else None
-        return shutil.which(self._binary)
+        # A malformed path or an unreadable location is "the CLI is not usable",
+        # which is what this function reports. Letting `os.access`/`which` raise
+        # turned an operator's typo into a task failure instead of a notice.
+        binary = self._binary
+        if not isinstance(binary, str) or not binary:
+            return None
+        try:
+            if os.path.sep in binary:
+                return binary if os.access(binary, os.X_OK) else None
+            return shutil.which(binary)
+        except OSError:
+            return None
 
     def is_installed(self) -> bool:
         return self.resolve_binary() is not None
@@ -142,6 +151,10 @@ class WecomCli:
             env["WECOM_CLI_CONFIG_DIR"] = self._config_dir
 
         try:
+            # rlimit-exempt: an authenticated HTTP CLI bounded by `self._timeout`.
+            # It performs no local CPU work and writes no output file, so the
+            # filesize/address-space ceilings the scientific tools need would
+            # only add a failure mode.
             completed = subprocess.run(  # noqa: S603 - fixed binary, no shell
                 [binary, *args],
                 capture_output=True,
