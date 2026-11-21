@@ -68,3 +68,48 @@ doc = json.loads(pathlib.Path("packages/api-client/openapi.json").read_text())
 - 不要为了让 guard 变绿而删断言或放宽阈值。
 - 不要只重钉其中一个 guard：其余 11 个会各自继续红，且掩盖真实回归。
 - 重钉必须与"这次 schema 增长是预期的"这一结论一起评审；本次已核实为纯新增。
+
+## 约束：`check_openapi_baseline_sync.py` 的 git 门无法表达「迟到重钉」
+
+该 guard 有一条 git 侧判据：**pin 只能与制品在同一个提交里移动**。实测它现在报：
+
+```
+_ERROR_RESPONSE_BASELINE moved but none of [openapi.json] changed between
+e484d28 and 96c09da
+```
+
+这是它在**如实报警**，不是缺陷：制品其实是在更早的 `0b06de5c` 移动的，
+只是当时没带 pin。现有判据没有「制品先动、pin 后补」这种情形。
+
+所以修法只有两种：
+
+1. **一次明确记录的基线重置**（推荐）：在一个提交里同时触碰
+   `openapi.json`（哪怕只是重新导出、字节不变也会改变 blob）与 pin，
+   在提交信息里写明「补 0b06de5c 的迟到重钉」。但这会让该提交看起来
+   "改了制品"，需要评审者知道真相。
+2. 放宽 git 门以接受跨提交的 pin 追赶——**不推荐**：那正是这条门存在的理由。
+
+在做出选择之前，`baseline_sync` 应当保持红，不要为了让整批变绿而绕过它。
+
+## 另一处盲区：bio-core 台账没有反向检查
+
+`scripts/check_bio_core_openapi_fields.py` 目前 **PASS**，但它只做**单向**校验：
+遍历 `ENDPOINTS` 台账，逐条核对路由存在、响应模型字段与内核绑定键一致。
+它**不检查**"有路由但没进台账"这种情况——全文件没有
+`unledgered` / `served without a ledger row` 之类的反向判据。
+
+后果：6 条已上线的路由不在台账里，guard 仍然是绿的：
+
+```
+tools/sequence/convert          tools/sequence/melting-temp
+tools/sequence/multiple-alignment  tools/sequence/protein-properties
+tools/sequence/restriction-sites   tools/sequence/tree
+```
+
+**为什么不能简单补 6 行**：台账的模型是「Pydantic 响应模型 + Rust kernel binding
+（`bindings.rs` 里的 `fn`）+ body shaping」。这 6 条由 **Biopython 引擎**
+（`app/services/bio_python_engine.py`）支撑，根本没有对应的 `bindings.rs` 条目，
+硬塞进台账会让 `kernel_binding_body()` 找不到函数而报错。
+
+所以补这个盲区是**台账模型扩展**（新增一种 "python engine" 绑定类型），
+不是加 6 行数据。在扩展之前，反向检查不能直接开启，否则会立刻红。
