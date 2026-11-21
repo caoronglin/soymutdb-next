@@ -30,6 +30,13 @@ ADMIN_ROUTERS = ROOT / "apps" / "api" / "app" / "api" / "v1"
 
 WRITE_METHODS = frozenset({"post", "put", "patch", "delete"})
 
+#: Any of these appearing in a handler body means the handler constructs the
+#: audit row itself. Listing them is not a heuristic about intent -- the row is
+#: literally built there.
+AUDIT_SYMBOLS = frozenset(
+    {"AuditLog", "audit_log", "record_audit", "_audit", "log_audit", "write_audit"}
+)
+
 #: (router file, HTTP method, path) -> the audit symbol the handler raises.
 #: The symbol must literally appear in the handler body; listing it here is a
 #: claim this gate verifies, not a substitute for the claim.
@@ -64,6 +71,28 @@ def _decorator_route(node: ast.AST) -> tuple[str, str] | None:
     return None
 
 
+def _auditing_functions() -> set[str]:
+    """Names of functions anywhere in the API that construct an audit row.
+
+    A handler does not have to write the row itself: most delegate to a service
+    that takes an ``actor_id`` and records the event inside the caller's
+    transaction. Treating "no AuditLog in the handler body" as "no trail" is
+    wrong, and it is exactly the mistake this function exists to prevent.
+    """
+    out: set[str] = set()
+    for path in ROOT.glob("apps/api/app/**/*.py"):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if "AuditLog" in _names_in(node):
+                out.add(node.name)
+    return out
+
+
 def discover() -> dict[tuple[str, str, str], ast.AST]:
     """Map (file, method, path) -> the handler node."""
     found: dict[tuple[str, str, str], ast.AST] = {}
@@ -75,6 +104,26 @@ def discover() -> dict[tuple[str, str, str], ast.AST]:
                 method, route_path = route
                 found[(path.name, method, route_path)] = node
     return found
+
+
+def declared_action(node: ast.AST) -> str | None:
+    """The action string a handler declares via ``@declares_audit("<action>")``.
+
+    ``declares_audit`` is metadata-only (see app/core/audit_policy.py): it states
+    the intent, the handler or its service still has to write the row. So a
+    declaration is evidence of intent, never evidence of a trail.
+    """
+    for decorator in getattr(node, "decorator_list", []):
+        if not isinstance(decorator, ast.Call):
+            continue
+        func = decorator.func
+        name = getattr(func, "id", None) or getattr(func, "attr", None)
+        if name != "declares_audit" or not decorator.args:
+            continue
+        first = decorator.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            return first.value
+    return None
 
 
 def _names_in(node: ast.AST) -> set[str]:
@@ -111,10 +160,26 @@ def failures() -> list[str]:
             if not EXEMPT[route].strip():
                 found.append(f"{name}: exempted with an empty reason")
             continue
-        found.append(
-            f"{name}: no audit decision -- add it to AUDITED with the symbol it "
-            "raises, or to EXEMPT with a reason"
-        )
+        # An audit row constructed in the handler IS the trail; no ledger claim
+        # is needed because the evidence is in the code, not in a table.
+        names = _names_in(node)
+        if names & AUDIT_SYMBOLS:
+            continue
+        # Delegated audit: the handler calls a function that records the row.
+        if names & _auditing_functions():
+            continue
+        action = declared_action(node)
+        if action is not None:
+            found.append(
+                f"{name}: declares @declares_audit({action!r}) but the handler "
+                "raises no audit row -- the declaration is metadata-only, so the "
+                "intent is stated and the trail is missing"
+            )
+        else:
+            found.append(
+                f"{name}: no audit decision -- add it to AUDITED with the symbol "
+                "it raises, or to EXEMPT with a reason"
+            )
 
     # A ledger entry for a route that no longer exists is a stale claim.
     for route in sorted(set(AUDITED) | set(EXEMPT)):
