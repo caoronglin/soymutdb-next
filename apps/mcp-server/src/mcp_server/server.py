@@ -755,7 +755,20 @@ def main() -> None:
         help="bind address (the container image sets 0.0.0.0 explicitly)",
     )
     parser.add_argument("--port", type=int, default=9000, help="bind port")
+    # stdio is the transport an editor-spawned MCP client speaks: the process
+    # reads requests on stdin and writes responses on stdout, with no socket at
+    # all. streamable-http stays the default because the container deployment
+    # reaches the server over the network.
+    parser.add_argument(
+        "--transport",
+        choices=("streamable-http", "stdio"),
+        default=os.environ.get("SOYMUTDB_MCP_TRANSPORT", "streamable-http"),
+        help="MCP transport (stdio ignores --host/--port)",
+    )
     args = parser.parse_args()
+    if args.transport == "stdio":
+        mcp.run(transport="stdio")
+        return
     mcp.run(transport="streamable-http", host=args.host, port=args.port)
 
 

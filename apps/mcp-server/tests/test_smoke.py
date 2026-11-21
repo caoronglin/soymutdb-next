@@ -172,3 +172,30 @@ class TestCredentialSeparation:
         self._configure(monkeypatch, api="svc-token", client="read-token", write="")
         # write falls back to client, so a single-credential deployment writes.
         assert server._write_scope_error() is None
+
+
+class TestTransportSelection:
+    """Both transports the contract names must be reachable from the CLI."""
+
+    def test_stdio_is_selected_and_skips_the_socket(self, monkeypatch):
+        from mcp_server import server
+
+        calls: list[dict] = []
+        monkeypatch.setattr(server.mcp, "run", lambda **kw: calls.append(kw))
+        monkeypatch.setattr("sys.argv", ["soymutdb-mcp", "--transport", "stdio"])
+
+        server.main()
+
+        assert calls == [{"transport": "stdio"}], calls
+
+    def test_streamable_http_remains_the_default(self, monkeypatch):
+        from mcp_server import server
+
+        calls: list[dict] = []
+        monkeypatch.setattr(server.mcp, "run", lambda **kw: calls.append(kw))
+        monkeypatch.setattr("sys.argv", ["soymutdb-mcp", "--port", "9123"])
+
+        server.main()
+
+        assert calls and calls[0]["transport"] == "streamable-http", calls
+        assert calls[0]["port"] == 9123
