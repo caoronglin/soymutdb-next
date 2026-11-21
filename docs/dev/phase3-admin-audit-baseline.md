@@ -99,3 +99,26 @@
 1. 逐条定性上面 50 条。
 2. 台账填满后接 CI。
 3. 反向检查已经生效：新加的写接口无法不被发现。
+
+## 另一项：Release 生命周期闭环的覆盖现状
+
+契约要求「Release 创建→校验→发布→回滚 E2E 闭环」。实测现状：
+
+| 环节 | 现有覆盖 |
+| --- | --- |
+| 创建 | `admin.py::POST /releases` 处理器（服务层无 `create_release`） |
+| 校验 | `test_release_service.py::test_validate_release_*`（2 项） |
+| 就绪 | `test_ready_requires_jbrowse_blast_download_api_smoke`（真实 `db_session`） |
+| 发布 | `test_publish_changes_pointer_and_audit_atomically`（fake DB） |
+| 回滚 | `test_rollback_requires_reason_and_restores_previous_pointer`（fake DB） |
+
+**每一步都有测试，但没有一条测试把四步串起来跑**。这是真实缺口，不是口径问题。
+
+为什么没有直接补一个：在 fake DB 上把四步串起来，测到的是那个替身的状态机，
+而不是 PostgreSQL 里的真实事务、指针更新与审计原子性——那正是这类闭环要证明的东西。
+有意义的一条闭环必须在真实库上建 Release + Assembly + 数据集（含 ready 状态）+
+活跃指针，成本高于本例的收益，且与 `test_ready_*` 的既有夹具重叠。
+
+**下一步**：在真实 `db_session` 上建一条闭环测试，断言
+「发布后公开 API 看到新版本 → 回滚后指针与可见数据都回到旧版本」，
+而不只是断言服务函数的返回值。这条测试应放进 phase3 的验收清单。
