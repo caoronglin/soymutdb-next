@@ -1447,8 +1447,9 @@ def self_test() -> int:
         failures_count += 1
     else:
         print("PASS self-test: a stray second @example tag is read")
+    count_door = "tag count " + "is 8"
     stray_found = failures(snapshot=snapshot_clean, generated=stray)
-    if not any("tag count is 8" in f for f in stray_found) or any(
+    if not any(count_door in f for f in stray_found) or any(
         "disagree for" in f for f in stray_found
     ):
         print(f"SELF-TEST FAIL: stray tag not resolved by the count door: {stray_found}")
