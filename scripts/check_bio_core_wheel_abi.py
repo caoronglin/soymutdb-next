@@ -107,7 +107,7 @@ def filename_failures(name: str, arch: str) -> list[str]:
     except ValueError as exc:
         return [str(exc)]
     failures: list[str] = []
-    if fields["name"].lower().replace("-", "_") != DIST:
+    if (fields.get("name") or "").lower().replace("-", "_") != DIST:
         failures.append(f"wrong distribution: {fields['name']!r}, expected {DIST!r}")
     for key in ("python", "abi"):
         if fields[key] != CPYTHON_TAG:
@@ -232,20 +232,18 @@ def cargo_outside_crate(command_line: str) -> bool:
     # run-there guard, not a change of directory, and a rule that rejected it
     # would push people away from failing loudly.
     command_line = re.sub(r"^(?:if|elif|while|until)\s+!?\s*", "", command_line.strip())
-    tokens = [t for t in re.split(r"[\s;&|()]+", command_line) if t]
-    for index, token in enumerate(tokens):
-        if token != "cargo":
+    words = [w for w in re.split(r"[\s;&|()]+", command_line) if w]
+    for index, word in enumerate(words):
+        if word != "cargo":
             continue
-        head = tokens[:index]
+        head = words[:index]
         if head[-1:] == ["-v"]:  # `command -v cargo`: a probe, not a run
             continue
         # `cd <dir> && cargo ...` is the one allowed shape: exactly one `cd`,
         # immediately before. A second `cd` (`cd "$C" && cd . && cargo ...`)
         # lands cargo somewhere nobody pinned, so it stays a failure.
         cd_only = head.count("cd") == 1 and head[-1:] != ["&&"]
-        if head and head[0] == "cd" and cd_only:
-            return False
-        return True
+        return not (head and head[0] == "cd" and cd_only)
     return False
 
 
@@ -388,7 +386,7 @@ def source_failures() -> list[str]:
         for line_no, line in enumerate(scanner_text.splitlines(), start=1):
             stripped = line.strip()
             # `step "..."` is a progress message; it never runs anything.
-            if stripped.startswith("#") or stripped.startswith("step ") or pins_channel:
+            if stripped.startswith(("#", "step ")) or pins_channel:
                 continue
             if cargo_outside_crate(stripped):
                 failures.append(
@@ -467,8 +465,7 @@ def source_failures() -> list[str]:
     # reached a file. The failure branch has to print the evidence.
     if scanner_path.is_file():
         inner = scanner_path.read_text(encoding="utf-8")
-        if "cargo deny check" in inner:
-            if 'cargo-deny.txt" >&2' not in inner:
+        if 'cargo deny check' in inner and 'cargo-deny.txt" >&2' not in inner:
                 failures.append(
                     "verify-bio-core-supply-chain.sh hides the cargo deny failure path: "
                     "it must echo cargo-deny.txt to stderr instead of exiting silently"
@@ -485,25 +482,25 @@ def source_failures() -> list[str]:
     else:
         text = deny_cfg.read_text(encoding="utf-8")
         try:
-            policy = tomllib.loads(text)
+            deny_policy = tomllib.loads(text)
         except tomllib.TOMLDecodeError as exc:
             failures.append(f"deny.toml is not valid TOML: {exc}")
-            policy = {}
+            deny_policy = {}
         if "allow = [" not in text or '"MIT"' not in text:
             failures.append("deny.toml no longer carries an explicit license allowlist")
-        if policy.get("sources", {}).get("unknown-registry") != "deny":
+        if deny_policy.get("sources", {}).get("unknown-registry") != "deny":
             failures.append("deny.toml must reject unknown crate registries")
         # A git source is a second, unreviewed provenance path. `unknown-git =
         # "deny"` is a parsed lint level, not a substring: "allow" flips it to
         # a silent pass while the byte-string check above stays green.
-        if policy.get("sources", {}).get("unknown-git") != "deny":
+        if deny_policy.get("sources", {}).get("unknown-git") != "deny":
             failures.append("deny.toml must reject unknown git sources")
         # The three advisory IDs this graph cannot fix are ignored BY ID. A
         # scope spelling is a blanket in one direction or the other: measured
         # with cargo-deny 0.18.9, `transitive` still fails them (their direct
         # dependent is `bio`, not this crate) and `workspace` silences every
         # unmaintained crate reached through a direct dependency.
-        advisories = policy.get("advisories", {})
+        advisories = deny_policy.get("advisories", {})
         if advisories.get("unmaintained") != "all":
             failures.append(
                 'deny.toml must keep unmaintained = "all" and ignore the three '
@@ -516,7 +513,7 @@ def source_failures() -> list[str]:
             failures.append("deny.toml must keep yanked crates a hard failure")
         # Duplicates are named, not blanket-allowed: `multiple-versions = "allow"`
         # would let a new duplicate major version in behind an old decision.
-        bans = policy.get("bans", {})
+        bans = deny_policy.get("bans", {})
         if bans.get("multiple-versions") != "deny":
             failures.append(
                 "deny.toml must deny new duplicate versions; a blanket "
@@ -553,7 +550,11 @@ def source_failures() -> list[str]:
         if not isinstance(skip, list):
             failures.append("deny.toml must name the duplicate versions it accepts in `skip`")
         elif expected is not None:
-            named = {entry.get("crate") for entry in skip if isinstance(entry, dict)}
+            named: set[str] = {
+                str(entry["crate"])
+                for entry in skip
+                if isinstance(entry, dict) and entry.get("crate") is not None
+            }
             if named != expected:
                 missing = sorted(expected - named)
                 extra = sorted(named - expected)
@@ -564,7 +565,7 @@ def source_failures() -> list[str]:
         # BSL-1.0 is granted to exactly ryu 1.0.23, whose dual declaration
         # ("Apache-2.0 OR BSL-1.0") was reviewed. `crate = "ryu"` without a
         # version would carry that decision onto every future ryu release.
-        exceptions = policy.get("licenses", {}).get("exceptions")
+        exceptions = deny_policy.get("licenses", {}).get("exceptions")
         bsl = [
             entry for entry in (exceptions if isinstance(exceptions, list) else [])
             if isinstance(entry, dict) and "BSL-1.0" in (entry.get("allow") or [])

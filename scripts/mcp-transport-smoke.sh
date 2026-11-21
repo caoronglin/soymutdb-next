@@ -86,7 +86,7 @@ NGINX
 docker run -d --network "${NETWORK}" --name "${PROXY_CONTAINER}" \
   -p "127.0.0.1:${PORT}:80" \
   -v "${PROXY_CONFIG}:/etc/nginx/nginx.conf:ro" \
-  nginx:1.27-alpine >/dev/null
+  nginx:1.30.7-alpine >/dev/null
 
 PAYLOAD='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
 BASE="http://127.0.0.1:${PORT}/mcp"

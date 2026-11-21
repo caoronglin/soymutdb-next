@@ -6,11 +6,10 @@ import tempfile
 from pathlib import Path
 
 import yaml
-
 from compose_loader import load_compose
 
 ROOT = Path(__file__).resolve().parents[1]
-NODE_VERSION = "26.13.0"
+NODE_VERSION = "26.13.1"
 PNPM_VERSION = "12.11.2"
 PROFILES = {"core", "jbrowse", "blast", "analyses", "mcp", "cloudflare-tunnel", "gateway"}
 UPGRADE = ROOT / "deploy/scripts/upgrade.sh"
@@ -244,7 +243,7 @@ def test_acceptance_contracts_stage_inherits_the_dual_toolchain_image() -> None:
     )
     next(st for st in mutated_record["stages"] if st["name"] == "Delivery contracts")[
         "image"
-    ] = "node:26.13.0"
+    ] = "node:26.13.1"
     assert _acceptance_contracts_stage_image_error(
         {"$": {"web_trigger_acceptance": [mutated_record]}}
     ) is not None
@@ -689,7 +688,7 @@ def _run_data_layer(
         poll_log.write_text("", encoding="utf-8")
         harness = tmp_path / "harness.sh"
         harness.write_text(
-            f"set -uo pipefail\n"
+            "set -uo pipefail\n"
             "export SOYMUTDB_DEV_MODE=full\n"
             "export SOYMUTDB_DEV_INSTALL=0\n"
             "export SOYMUTDB_DEV_DATA_LAYER=on\n"
@@ -986,7 +985,6 @@ def test_ci_merges_only_validated_platform_packages() -> None:
 
 def test_ci_checksums_all_platform_package_metadata_before_upload() -> None:
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    docker_job = _workflow_job(workflow, "docker-build")
     verification = (ROOT / "scripts/build-release-image.sh").read_text(encoding="utf-8")
     export_step = verification[verification.index("Export validated runtime images") :]
     checksum_command = export_step[export_step.index("sha256sum") :]

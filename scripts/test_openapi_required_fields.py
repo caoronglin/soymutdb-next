@@ -203,9 +203,9 @@ def _retype_client_tuple() -> str:
 def test_the_tuple_keywords_have_their_own_literal() -> None:
     """Not folded into the required digest: the two surfaces stay separable."""
     assert guard._VALUE_DIGEST != guard._REQUIRED_FIELD_DIGEST
-    assert guard._EXPECTED_VALUE_ROWS == len(
+    assert len(
         guard.value_rows(json.loads(_SNAPSHOT))
-    )
+    ) == guard._EXPECTED_VALUE_ROWS
     assert sum(guard._EXPECTED_VALUE_BY_KEYWORD.values()) == (
         guard._EXPECTED_VALUE_ROWS
     )
@@ -379,15 +379,15 @@ def test_the_two_ref_literals_are_independent() -> None:
     assert guard._SCHEMA_REF_DIGEST != guard._VALUE_DIGEST
     assert guard._CLIENT_SCHEMA_REF_DIGEST != guard._SCHEMA_REF_DIGEST
     document = json.loads(_SNAPSHOT)
-    assert guard._EXPECTED_SCHEMA_REF_ROWS == len(
+    assert len(
         guard.schema_ref_rows(document)
-    )
-    assert guard._EXPECTED_CLIENT_SCHEMA_REF_ROWS == len(
+    ) == guard._EXPECTED_SCHEMA_REF_ROWS
+    assert len(
         guard.client_schema_ref_rows(_GENERATED)
-    )
+    ) == guard._EXPECTED_CLIENT_SCHEMA_REF_ROWS
     rows_ = guard.schema_ref_rows(document)
-    assert guard._EXPECTED_SCHEMA_REF_OWNERS == len({r[0] for r in rows_})
-    assert guard._EXPECTED_SCHEMA_REF_TARGETS == len({r[2] for r in rows_})
+    assert len({r[0] for r in rows_}) == guard._EXPECTED_SCHEMA_REF_OWNERS
+    assert len({r[2] for r in rows_}) == guard._EXPECTED_SCHEMA_REF_TARGETS
 
 
 def test_a_coordinated_ref_swap_is_rejected() -> None:
@@ -479,12 +479,12 @@ def test_the_ref_digests_are_independent_literals() -> None:
         assert len(assigned) == 1, name
         value = ast.literal_eval(assigned[0].value)
         assert isinstance(value, str) and len(value) == 64, name
-    assert guard._SCHEMA_REF_DIGEST == guard._schema_ref_digest(
+    assert guard._schema_ref_digest(
         guard.schema_ref_rows(json.loads(_SNAPSHOT))
-    )
-    assert guard._CLIENT_SCHEMA_REF_DIGEST == guard._client_schema_ref_digest(
+    ) == guard._SCHEMA_REF_DIGEST
+    assert guard._client_schema_ref_digest(
         guard.client_schema_ref_rows(_GENERATED)
-    )
+    ) == guard._CLIENT_SCHEMA_REF_DIGEST
 
 
 def test_the_ref_count_doors_are_load_bearing() -> None:
@@ -521,9 +521,9 @@ def test_schema_type_digest_is_independent_and_load_bearing() -> None:
     source = (ROOT / "scripts" / guard.SELF).read_text(encoding="utf-8")
     assert "_SCHEMA_TYPE_DIGEST = (" in source
     assert "_SCHEMA_TYPE_DIGEST = _schema_type_digest" not in source
-    assert guard._SCHEMA_TYPE_DIGEST == guard._schema_type_digest(
+    assert guard._schema_type_digest(
         guard.schema_type_rows(json.loads(_SNAPSHOT))
-    )
+    ) == guard._SCHEMA_TYPE_DIGEST
     drift = guard.failures(
         snapshot=_SNAPSHOT,
         generated=_GENERATED,
@@ -536,9 +536,9 @@ def test_client_type_digest_is_independent_and_load_bearing() -> None:
     source = (ROOT / "scripts" / guard.SELF).read_text(encoding="utf-8")
     assert "_CLIENT_PROPERTY_TYPE_DIGEST = (" in source
     assert "_CLIENT_PROPERTY_TYPE_DIGEST = _client_property_type_digest" not in source
-    assert guard._CLIENT_PROPERTY_TYPE_DIGEST == guard._client_property_type_digest(
+    assert guard._client_property_type_digest(
         guard.client_property_types(_GENERATED)
-    )
+    ) == guard._CLIENT_PROPERTY_TYPE_DIGEST
     drift = guard.failures(
         snapshot=_SNAPSHOT,
         generated=_GENERATED,
@@ -656,8 +656,8 @@ def test_type_named_property_rows_are_pinned() -> None:
         "ValidationError/properties/type",
         "ValidationErrorResponse/$defs/FieldError/properties/type",
     ], named
-    assert guard._EXPECTED_SCHEMA_TYPE_ROWS == len(rows) == 3156
-    assert guard._SCHEMA_TYPE_DIGEST == guard._schema_type_digest(rows)
+    assert guard._EXPECTED_SCHEMA_TYPE_ROWS == len(rows) == 3270
+    assert guard._schema_type_digest(rows) == guard._SCHEMA_TYPE_DIGEST
 
     target = document["components"]["schemas"]["FieldError"]["properties"]["type"]
     assert target["type"] == "string"

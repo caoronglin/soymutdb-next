@@ -43,9 +43,9 @@
 - 前端静态站点以 Pages 为主；可选 `jbrowse` profile 提供 loopback 自托管 JBrowse。nginx 仍仅反代 API / MinIO / MCP，既有 `web/admin/jbrowse` 占位上游不自动切换到可选容器。
 - `cloudflare-tunnel` 是可选 profile：`cloudflared` 不接入默认业务网络，只能经 `tunnel-origin` 到达 API 与公开 MinIO bucket；管理 API、MCP、监控与数据存储均不暴露。
 - 数据存储镜像全部固定版本（无 `:latest`）。
-- PostgreSQL 镜像 pin 为 `postgres:18.6-alpine`（compose / preview / `with-postgres-service.sh` /
-  testcontainers 基线一致）。升级路径是 **18.4 → 18.6**：官方 `library/postgres` **没有 18.5 标签**
-  （查询 `name=18.5` 返回 0 个结果），所以这不是一次单步小版本升级，评审与回滚都要按跨版本对待。
+- PostgreSQL 镜像 pin 为 `postgres:18.7-alpine`（compose / preview / `with-postgres-service.sh` /
+  testcontainers 基线一致）。升级路径是 **18.4 → 18.6 → 18.7**：官方 `library/postgres` **没有 18.5 标签**
+  （查询 `name=18.5` 返回 0 个结果），所以早期这一跳不是单步小版本升级，评审与回滚都要按跨版本对待。
   本文只记录 pin 已更新，**不表示镜像已构建、已扫描或已在任何环境切换**。
 
 ---
@@ -66,7 +66,7 @@ flowchart LR
 
     subgraph HOST["自管服务器（docker compose 项目）"]
         subgraph EDGE["入口层"]
-            NGX["nginx:1.27-alpine<br/>宿主 8080"]
+            NGX["nginx:1.30.7-alpine<br/>宿主 8080"]
         end
 
         subgraph APP["应用层"]
@@ -80,7 +80,7 @@ flowchart LR
         end
 
         subgraph DATA["数据层"]
-            PG[("postgres:18.6-alpine<br/>5432")]
+            PG[("postgres:18.7-alpine<br/>5432")]
             RC[("redis（缓存）<br/>allkeys-lru 可驱逐")]
             RCB[("redis-celery（broker/result）<br/>noeviction + AOF")]
             MINIO[("minio<br/>9001 S3 API / 9002 控制台")]

@@ -112,15 +112,15 @@ SNAPSHOT = ROOT / "packages" / "api-client" / "openapi.json"
 GENERATED = ROOT / "packages" / "api-client" / "src" / "generated" / "openapi.d.ts"
 SELF = Path(__file__).name
 
-_SCHEMAS_REGION = re.compile(r"^    schemas: \{\n(?P<body>.*?)^    \};$", re.M | re.S)
+_SCHEMAS_REGION = re.compile(r"^    schemas: \{\n(?P<body>.*?)^    \};$", re.MULTILINE | re.DOTALL)
 _COMPONENT_BLOCK = re.compile(
     r"^        (?P<name>[A-Za-z_][A-Za-z0-9_]*): \{\n(?P<body>.*?)^        \};$",
-    re.M | re.S,
+    re.MULTILINE | re.DOTALL,
 )
 _PROPERTY_DECL = re.compile(
     r"^            (?P<field>[A-Za-z_][A-Za-z0-9_]*)\??\s*:\s*"
     r"(?P<type>.*?);",
-    re.M | re.S,
+    re.MULTILINE | re.DOTALL,
 )
 
 # Reviewed, hand-written fixed point on the whole published required surface.
@@ -135,10 +135,10 @@ _PROPERTY_DECL = re.compile(
 # SiteNavigationResponse and SiteProfileResponse, which carry 32 new required
 # rows across 9 new component schemas (1076/282 -> 1108/291).
 _REQUIRED_FIELD_DIGEST = (
-    "384fd46d43038203967f88ecd9ad1887ad7dee2cb44f2bd708ec32c8f0c7fb12"
+    "eb6255a4d4a07a85e99164670652b85e4d193910532cb2fc663b6364e85525f5"
 )
-_EXPECTED_REQUIRED_ROWS = 1108
-_EXPECTED_SCHEMAS = 291
+_EXPECTED_REQUIRED_ROWS = 1167
+_EXPECTED_SCHEMAS = 305
 
 # Reviewed, hand-written fixed point on the published positional/cardinality
 # surface. sha256 of "\n".join(["soymutdb-tuple-and-map-bounds/v1"] +
@@ -194,20 +194,20 @@ _EXPECTED_BY_SCHEMA_TOP: dict[str, int] = {}  # filled by _by_schema_top() below
 # re-pinning only the snapshot side cannot silence the client door, and a
 # co-revert that makes both halves agree still moves both digests.
 _SCHEMA_REF_DIGEST = (
-    "897c87832972107478532976aad8c93a7d2689fb5844908aa436be114d32b83f"
+    "cac445dd681265608d9d58d4f1650d09080c37030c3aa2c65a1a3e6d97c05178"
 )
-_EXPECTED_SCHEMA_REF_ROWS = 234
-_EXPECTED_SCHEMA_REF_OWNERS = 150
-_EXPECTED_SCHEMA_REF_TARGETS = 145
+_EXPECTED_SCHEMA_REF_ROWS = 241
+_EXPECTED_SCHEMA_REF_OWNERS = 156
+_EXPECTED_SCHEMA_REF_TARGETS = 146
 
 # The generated half is pinned by a *second* independent literal, not derived
 # from the snapshot under guard. sha256 of the canonical sorted
 # ``(owner, target, occurrence index)`` rows of the client's
 # ``components["schemas"]["..."]`` lines. Read from nowhere.
 _CLIENT_SCHEMA_REF_DIGEST = (
-    "e7ea768f2b7b9f321a164d2a7871c4f104b4010a0831268d3ce838d23877ee94"
+    "ae3c873e40c4a72fe12f4b4dd85c487ca5d92bc5a9d4750da3785ea79baac5f9"
 )
-_EXPECTED_CLIENT_SCHEMA_REF_ROWS = 234
+_EXPECTED_CLIENT_SCHEMA_REF_ROWS = 241
 
 
 # Independent fixed point on the published scalar ``type`` assignment of every
@@ -239,22 +239,22 @@ _EXPECTED_CLIENT_SCHEMA_REF_ROWS = 234
 # literal re-pinned stayed entirely green. They are published values, not
 # keywords.
 _SCHEMA_TYPE_DIGEST = (
-    "9d8df3a9049a1b6c29279b9e38845540be0fa5ab09967b015a884aa2fcedaa46"
+    "2911c15aa485d8deb761e4de06adba8838920c68d5aaeb07813eb4ec8847e7f2"
 )
-_EXPECTED_SCHEMA_TYPE_ROWS = 3156
+_EXPECTED_SCHEMA_TYPE_ROWS = 3270
 _EXPECTED_SCHEMA_TYPE_BY_TYPE: dict[str, int] = {
-    "array": 166,
-    "boolean": 122,
-    "integer": 477,
-    "null": 656,
-    "number": 53,
-    "object": 420,
-    "string": 1262,
+    "array": 183,
+    "boolean": 127,
+    "integer": 494,
+    "null": 663,
+    "number": 67,
+    "object": 435,
+    "string": 1301,
 }
 _CLIENT_PROPERTY_TYPE_DIGEST = (
-    "520cde4325bc799c8fb4b0d9955122353f34f140538b775f521d98d78fa35307"
+    "1b70613a3eae42eddee499e246bf4aa3a2db509316690a9f25a53c527f9ac962"
 )
-_EXPECTED_CLIENT_PROPERTY_ROWS = 2147
+_EXPECTED_CLIENT_PROPERTY_ROWS = 2225
 
 
 def rows(document: dict[str, Any]) -> list[tuple[str, str]]:
@@ -343,9 +343,9 @@ def _by_schema_top(rows_: list[tuple[str, str]]) -> dict[str, int]:
 # inline object types are read as part of the snapshot's own rows instead.
 _COMPONENT_BLOCK = re.compile(
     r"^        (?P<name>[A-Za-z_][A-Za-z0-9_]*): \{\n(?P<body>.*?)^        \};$",
-    re.M | re.S,
+    re.MULTILINE | re.DOTALL,
 )
-_OPTIONAL_PROP = re.compile(r"^            (?P<name>[A-Za-z_][A-Za-z0-9_]*)\?:", re.M)
+_OPTIONAL_PROP = re.compile(r"^            (?P<name>[A-Za-z_][A-Za-z0-9_]*)\?:", re.MULTILINE)
 
 # A ``prefixItems`` array is rendered as a bracketed positional tuple, one
 # indentation level below the property name. This shape alone is a tuple: an
@@ -354,7 +354,7 @@ _TUPLE_PROP = re.compile(
     r"^            (?P<name>[A-Za-z_][A-Za-z0-9_]*)\??: \[\n"
     r"(?P<members>(?:                [^\n]*\n)+?)"
     r"            \];$",
-    re.M,
+    re.MULTILINE,
 )
 
 
@@ -480,13 +480,13 @@ def client_schema_ref_rows(generated: str) -> list[tuple[str, str, str, str]]:
         len(lines),
     )
     block = "".join(lines[:close])
-    defs = list(re.finditer(r"^        ([A-Za-z_][A-Za-z0-9_]*): \{$", block, re.M))
+    defs = list(re.finditer(r"^        ([A-Za-z_][A-Za-z0-9_]*): \{$", block, re.MULTILINE))
     # One property line may name the target: "field?: components[...][...];",
     # "[key: string]: components[...][...];", or a union "T | null;".
     ref_line = re.compile(
         r'^[ \t]+(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*)|'
         r'\[key: string\])\??:[^\n;]*?components\["schemas"\]\["([^"]+)"\]',
-        re.M,
+        re.MULTILINE,
     )
     out: list[tuple[str, str, str, str]] = []
     for i, match in enumerate(defs):
@@ -931,7 +931,11 @@ def self_test() -> int:
         print(f"SELF-TEST FAIL: clean tree drifts: {clean}")
         return 1
 
-    document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    try:
+        document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"SELF-TEST SETUP FAIL: {SNAPSHOT.name} is not valid JSON: {exc}")
+        return 1
     generated = GENERATED.read_text(encoding="utf-8")
     cases: dict[str, tuple[str, str]] = {}
     target = "AdminPluginResponse"
@@ -1261,7 +1265,10 @@ def self_test() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    summary = (__doc__ or "").strip().splitlines()
+    parser = argparse.ArgumentParser(
+        description=summary[0] if summary else "openapi contract guard"
+    )
     parser.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.self_test:

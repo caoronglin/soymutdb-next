@@ -209,10 +209,11 @@ the registry advisory feed did **not** report them on 2026-10-24. That is a
 change in what the feed reported, not evidence that the packages are safe: a
 package the audit does not mention has only not been reported, and a package
 the audit does mention may still be unreachable in this repository.
-`security/advisory-acceptances.json` still carries the `braces` entry, and that
-file's own policy fails an acceptance which no longer matches a reported
-finding, so the entry needs its own review. Both packages are outside this
-batch's write scope.
+`security/advisory-acceptances.json` no longer carries a `braces` entry: the
+acceptance list is empty, so the current policy is enforced with no exemptions.
+That file's own policy fails an acceptance which no longer matches a reported
+finding, so removing the last entry is the intended steady state rather than a
+gap — every high/critical finding now fails the gate until it is fixed.
 
 `pnpm audit` exits non-zero on this tree because of the `vite` high finding.
 The exit code is a finding count, not an execution result: this batch was
@@ -536,3 +537,25 @@ create its store-operation lock directory there; point `PNPM_HOME` and
 `XDG_RUNTIME_DIR` at the workspace-local directories that earlier successful
 runs already use (`.ph/` for the store, `.ph/run/` for the runtime locks)
 rather than disabling any policy.
+
+### 未决：GHSA-rp65-9cf3-cjxr（`nth-check` < 2.0.1）
+
+`pnpm audit` 报 1 条高危：`nth-check@1.0.2`，经由
+`svgo-browser@1.3.8 → css-select@2.1.0 → nth-check@1.0.2`。这是**构建期**
+SVG 优化链，不进入任何发布产物。
+
+已实测两条"显然的"修法都不是修法：
+
+- `overrides: nth-check: 2.1.1` 让锁文件里的 `nth-check@1.0.2` 归零，但
+  `nth-check@2` 导出的是 `{ parse, compile, generate, sequence }` 对象，
+  而 `css-select@2.1.0` 把它当函数调用（`nthCheck(rule)`）——构建期会直接抛
+  `TypeError`。实测 `require('nth-check')` 返回对象，非可调用。
+- 升级 `svgo-browser`：registry 上最新就是 1.3.8，即当前版本，无更新路径。
+- 把 `css-select` 提到 4.x 同样不兼容：4.x 导出 `selectAll`/`selectOne`，
+  而 `svgo-browser@1.3.x` 调用的是 2.x 的 `cssSelect(selector, node)`。
+
+因此这是一个**需要责任人签批的例外**，不是可以用 override 消掉的缺陷。
+签批需要 `security/advisory-acceptances.json` 里一条带 approver、日期、
+可达性论证与到期日的条目；本仓库当前该列表为空（0 条），也就是默认
+"未豁免即失败"。在有人签批之前，`dependency-governance` 的 `pnpm-audit`
+阶段会保持失败——这是预期行为，不应被绕过。

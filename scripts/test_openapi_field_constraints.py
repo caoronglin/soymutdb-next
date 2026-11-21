@@ -116,11 +116,11 @@ def test_coordinated_default_retype_is_rejected() -> None:
 def test_default_values_are_pinned_by_the_literal() -> None:
     """``default`` is in the pinned vocabulary, not a decorative keyword."""
     assert "default" in guard._KEYS
-    assert guard._EXPECTED_BY_KEY["default"] == 925
+    assert guard._EXPECTED_BY_KEY["default"] == 945
     document = json.loads(guard.SNAPSHOT.read_text(encoding="utf-8"))
     defaults = [(path, key, value) for path, key, value in guard.rows(document)
                 if key == "default"]
-    assert len(defaults) == 925
+    assert len(defaults) == 945
 
 
 def test_the_default_named_property_is_a_schema_not_a_keyword() -> None:
@@ -547,7 +547,7 @@ def test_generated_default_values_match_the_independent_literal() -> None:
     """924 named (component, field, value) rows; one bare tag is positional."""
     gen = _generated_defaults()
     rows_ = guard.default_tag_values(gen)
-    assert len(rows_) == guard._EXPECTED_DEFAULT_TAGS == 924
+    assert len(rows_) == guard._EXPECTED_DEFAULT_TAGS == 940
     assert all(name and field for name, field, _ in rows_)
     assert guard._default_tag_value_digest(rows_) == guard._DEFAULT_TAG_VALUE_DIGEST
     bare = [(c, f) for c, f, v in rows_ if v == ""]

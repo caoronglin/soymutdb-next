@@ -137,13 +137,13 @@ METHODS = frozenset(
 # Regenerate with _digest() after an intentional contract change and update in
 # the same commit, with a reason.
 _RESPONSE_SURFACE_DIGEST = (
-    "67f3d20034606393dd2cb7f9e60d30e266eb8a85e1dd1a202eb96c01033168ab"
+    "145b1de7227e7d7fe451b2148148b771fda844549a178e12059bf531dbcb1b5a"
 )
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: 3 GET /site/*
 # and 5 /admin/data-views operations add 24 response entries (808 -> 832) and
 # move the operation count 268 -> 276.
-_EXPECTED_RESPONSE_ENTRIES = 832
-_EXPECTED_OPERATION_COUNT = 276
+_EXPECTED_RESPONSE_ENTRIES = 853
+_EXPECTED_OPERATION_COUNT = 283
 
 # Second independent fixed point, on the GENERATED half. Every literal above
 # walks the snapshot; the three-way agreement below compares the two halves to
@@ -158,9 +158,9 @@ _EXPECTED_OPERATION_COUNT = 276
 # reviewed regenerate, in the same commit as both artifacts and both literals,
 # with a reason.
 _CLIENT_RESPONSE_SURFACE_DIGEST = (
-    "3b6556a84cf79c35745048fbc880493c9d5225bf239d612dca52e10cdfdc380a"
+    "fc14ef6e5353072c38a03e31b4585900814c26fe6737b6b2aa9bafe7267706b9"
 )
-_EXPECTED_CLIENT_RESPONSE_ENTRIES = 832
+_EXPECTED_CLIENT_RESPONSE_ENTRIES = 853
 
 # Independent fixed point for the operation-level ``summary`` prose. sha256 of
 # "\n".join(["soymutdb-operation-summary/v1"] +
@@ -168,9 +168,9 @@ _EXPECTED_CLIENT_RESPONSE_ENTRIES = 832
 # _summary_digest() after an intentional, reviewed contract change and update
 # in the same commit as the two artifacts, with a reason.
 _OPERATION_SUMMARY_DIGEST = (
-    "1b3c3f807399996f6751c4c52496215ae12ec1352e7187b9a404a6a8b6f864a6"
+    "26b9eb5e75a6c673dceb3668ed1ac31e44803189daba53542d7986daa40c29a6"
 )
-_EXPECTED_SUMMARY_OPERATIONS = 276
+_EXPECTED_SUMMARY_OPERATIONS = 283
 
 # Independent fixed point for the request-body surface. ``openapi-typescript``
 # renders ``requestBody.required: true`` as ``requestBody: {`` and a missing
@@ -188,9 +188,9 @@ _EXPECTED_SUMMARY_OPERATIONS = 276
 # ``absent`` / ``true`` / ``false``. Read from nowhere; re-pin in the same
 # commit as an intentional contract change, with a reason.
 _REQUEST_BODY_SURFACE_DIGEST = (
-    "f992228b1c42b73331ba82ac9364c07c4d0be1fc91f43ed8ae91a10790aa3ce1"
+    "c2f36104e8bee1643152f4902064ab4035d7951c3415825094f441205876a051"
 )
-_EXPECTED_REQUEST_BODY_BEARING_OPERATIONS = 89
+_EXPECTED_REQUEST_BODY_BEARING_OPERATIONS = 95
 
 # Independent fixed point for declared response headers. ``openapi-typescript``
 # renders a response's ``headers`` entry as a named property in that status's
@@ -216,12 +216,12 @@ _EXPECTED_RESPONSE_HEADERS = 1
 # Hand-written, NOT derived from either artifact under guard. A regenerate
 # that reorders two statuses must re-pin BOTH in the same commit, with a reason.
 _RESPONSE_STATUS_ORDER_DIGEST = (
-    "bcf889d83813cf7145849d788bdb5b43698d2d70ae2d680a9fd9afc41059514e"
+    "fd5205336c5a70b2221dae79d54eb06e93529c23c9ec0e1aa43d6a77a329bb2b"
 )
 _CLIENT_RESPONSE_STATUS_ORDER_DIGEST = (
-    "75a2ff8ecb8a04a698190b6c88cdc8051548f61a9d678faf61d8e7a2e8f53f69"
+    "88d56518c5eac36623580b0ac9b2fff1268ac1fd98bf7a5850a6eb06f4e812df"
 )
-_EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 832
+_EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 853
 
 # Independent fixed point on the DECLARATION ORDER of the generated ``operations``
 # interface symbols (276 ``export interface operations`` blocks). Every digest
@@ -239,9 +239,9 @@ _EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 832
 #   "index|symbol" rows IN DECLARATION ORDER), read from nowhere; re-pin in the
 # same commit as an intentional, reviewed regenerate, with a reason.
 _OPERATION_SYMBOL_ORDER_DIGEST = (
-    "8b172d2c4c8325b2eb4f13307582fcca525087c62a293d4fdc4c710cbcfa2947"
+    "d12fbd98a950cc550e06d6b81af86bec1cfa55b8c5d2f058b4cd7fd3bf60dccf"
 )
-_EXPECTED_OPERATION_SYMBOLS = 276
+_EXPECTED_OPERATION_SYMBOLS = 283
 
 # The generated ``paths`` interface maps (METHOD, path) -> operations["symbol"].
 PATH_LINE = re.compile(r'^    "(/[^"]*)": \{$')
@@ -1396,7 +1396,7 @@ def self_test() -> int:
     # up to the next status key. Moving them together keeps each description
     # beside its own code -- exactly what a regenerate emits.
     rstart = order_block.find("        responses: {")
-    closer = re.search(r"^        \};$", order_block[rstart:], re.M)
+    closer = re.search(r"^        \};$", order_block[rstart:], re.MULTILINE)
     assert closer is not None
     rend = rstart + closer.start()
     prefix = order_block[: rstart + len("        responses: {\n")]
@@ -1582,7 +1582,10 @@ def self_test() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    summary = (__doc__ or "").strip().splitlines()
+    parser = argparse.ArgumentParser(
+        description=summary[0] if summary else "openapi response surface guard"
+    )
     parser.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.self_test:

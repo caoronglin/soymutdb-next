@@ -38,3 +38,27 @@ Consequences:
 * if a CMS-style page composer is wanted later, it should be designed against the
   Vue portal's needs and re-introduce its own authoring surface, not restored
   from the React implementation.
+
+## Status amendment — 2026-11-20: the retirement is not complete
+
+This ADR's decision stands, but the code still contradicts part of it, and the
+drift had been invisible because each half looked deliberate on its own. Measured
+on the current tree:
+
+| Surface | This ADR says | The tree actually has |
+| --- | --- | --- |
+| `apps/admin` navigation | the page-builder route is gone | `/page-builder` is still in the sidebar (`components/admin-sidebar.tsx`) |
+| `apps/web` renderer | the portal no longer composes a page from components | `routes/index.tsx` still mounts `PageDefinitionRenderer` |
+| `apps/api` widgets | the widget routes are gone | `app/widgets/router.py` still serves eight `/admin/widgets*` endpoints, mounted from `app/main.py` |
+
+Until one direction is chosen and implemented, a reader of this ADR cannot tell
+whether the composer is retired or merely undocumented, and the portal can render
+a page the admin console still lets an operator author. That is the split this
+amendment records rather than hides.
+
+**Decision required (not taken here):** either finish the retirement — remove the
+sidebar entry, the renderer mount and the widget router, with the stored
+`page_definitions` rows kept per the paragraph above — or amend this ADR to
+"controlled retention" and state what the composer is still for. Removing working
+code without that call would be a product decision made by an engineering
+convenience, which is exactly what this ADR was written to prevent.
