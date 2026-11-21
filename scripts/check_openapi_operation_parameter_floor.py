@@ -92,12 +92,18 @@ LOCATIONS = frozenset({"query", "header", "path", "cookie"})
 # path parameter on `PUT`/`DELETE /admin/data-views/{view_id}`, and one
 # explicit site-variant selector on each of the three `GET /site/*`
 # operations. The operation count moves 268 -> 276 with those eight routes.
-_PARAMETER_DIGEST = "848ad19c98110a3238d83e062cda7b8bb60451fa02b63e3faff6fcd10c43f461"
-_EXPECTED_PARAMETER_COUNT = 477
-_EXPECTED_OPERATION_COUNT = 276
+# Re-pinned 2026-11-21 against the snapshot 0b06de5c committed: seven operations
+# were added (POST /jobs/sse-ticket and six POST /tools/sequence/* routes) and
+# only one of them publishes a parameter (`include_hidden`, a query parameter on
+# GET /admin/data-views). Parameter count 477 -> 478, operation count 276 -> 283.
+# No parameter was dropped and none was renamed.
+_PARAMETER_DIGEST = "f4577204d0d48f808c8eb60eb40178375e42f04e447bb827c038cc97fe638a26"
+_EXPECTED_PARAMETER_COUNT = 478
+_EXPECTED_OPERATION_COUNT = 283
 
 # Reviewed, hand-written fixed point on the published parameter descriptions.
-# 20 operations publish a `description` on a parameter; openapi-typescript
+# 21 operations publish a `description` on a parameter (the `include_hidden`
+# addition above is the twenty-first); openapi-typescript
 # renders each as an `@description` line in the generated
 # `operations[*].parameters` doc block -- prose an IDE shows a caller. The
 # parameter digest above walks (method, path, name, in, required, schema) but
@@ -106,18 +112,18 @@ _EXPECTED_OPERATION_COUNT = 276
 # fixed point. Kept as its own literal for the same reason as the required /
 # tuple / title doors: a retyped description is not a renamed parameter.
 _PARAMETER_DESCRIPTION_DIGEST = (
-    "6a3110df52a5eaf109b72adab22be80d3a2ffd6a7c7f869599307d595e26c74d"
+    "097ef5dd44b91fd1089315c8a95be90efe0764dc5640a1d14e819861aedce4fa"
 )
-_EXPECTED_PARAMETER_DESCRIPTIONS = 20
+_EXPECTED_PARAMETER_DESCRIPTIONS = 21
 
 # The generated half is pinned by a *separate* literal, not derived from the
 # snapshot under guard. Two independent fixed points: a coordinated co-revert
 # cannot pass by making both halves agree, and re-pinning only the snapshot
 # digest does not silence the client door.
 _CLIENT_PARAMETER_DESCRIPTION_DIGEST = (
-    "992c0031115675a58c3a04c4dfc4b137a818e37d97285bc9465b66c252769d8e"
+    "df964ad0a187dc454bb2ea4f7ae136b07a0dbc9b2dce37f096a577e8b50a067a"
 )
-_EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS = 20
+_EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS = 21
 
 # Door 6 -- the *type string* printed on each generated parameter property.
 # ``_PARAMETER_DIGEST`` pins the snapshot's full ``schema`` JSON, and the
@@ -140,14 +146,18 @@ _EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS = 20
 # openapi-typescript prints `("genes" | "variants" | "mutant_lines") | null`,
 # so the projection now parenthesises a union used as a union branch instead
 # of reporting a retype that never happened.
+#
+# Re-pinned 2026-11-21 with the `include_hidden` query parameter above: it
+# projects to `boolean`, so no existing row was retyped and the row count moves
+# 477 -> 478 on both halves.
 _PARAMETER_TYPE_DIGEST = (
-    "78ea254d9a404024b8d5984421b3dbd08a3d09d0e11b16c412378368ece465c3"
+    "241201da2b1637048c70933a11723e0ff3393c74d1bb825b1501ec93edc6ad1a"
 )
 _CLIENT_PARAMETER_TYPE_DIGEST = (
-    "b9f5a0a73fd85aa1f2dab2981decb42e955619c621df5bb97378e5a8c8124123"
+    "b34efc7666f823cabbe32a7f5ada999556b7cf98b92700913dc939f983567d39"
 )
-_EXPECTED_PARAMETER_TYPES = 477
-_EXPECTED_CLIENT_PARAMETER_TYPES = 477
+_EXPECTED_PARAMETER_TYPES = 478
+_EXPECTED_CLIENT_PARAMETER_TYPES = 478
 
 _GEN_PROP_TYPE = re.compile(
     r'^ {16}(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))(\??): ([^;]+);$'

@@ -164,10 +164,10 @@ GENERATED = ROOT / "packages" / "api-client" / "src" / "generated" / "openapi.d.
 #   component-schema node. Regenerate with _digest() after an intentional
 #   prose change and update in the same commit, with a reason.
 _SCHEMA_DESCRIPTION_DIGEST = (
-    "e618886efcd825fdcf99cea204bb6760a802a46dfc679ca1be8762f447843d0f"
+    "1d05c75208d345323962029ca5e272f3ceaff5a4b0f35f2443d202b3251ff114"
 )
-_EXPECTED_ROWS = 264
-_EXPECTED_SCHEMAS = 176
+_EXPECTED_ROWS = 267
+_EXPECTED_SCHEMAS = 177
 
 # openapi-typescript emits one JSDoc description that is not in the snapshot.
 # Pinned explicitly so a future generator change to this line is a reviewed
@@ -184,21 +184,21 @@ _SYNTHETIC_CLIENT_DESCRIPTION = (
 # _digest_client_description_sequence() after an intentional, reviewed prose
 # change, in the same commit as both artifacts, with a reason.
 _CLIENT_DESCRIPTION_SEQUENCE_DIGEST = (
-    "25cee55b5b2f3ead1f568f798a4f95e0c75d6671e85fa70916c24329981d8eeb"
+    "a32bc57003a690066baf4b2e315a854f8979dd72a27596c5a0a49e5901a41a62"
 )
-_EXPECTED_CLIENT_DESCRIPTION_LINES = 265
+_EXPECTED_CLIENT_DESCRIPTION_LINES = 268
 
 # Reviewed, hand-written fixed point on the whole published title surface.
 # sha256 of "\n".join(["soymutdb-schema-titles/v1"] +
 #   sorted(f"{path}|{title}")) over every string `title` on a component-schema
 #   node. Regenerate with _digest_title() after an intentional prose change.
 _SCHEMA_TITLE_DIGEST = (
-    "e8fd99a2ffffcbcb4a170ff6096805be16211f2b6e1106e12d5ff1e31d1ffd89"
+    "4aa48cc74740268c4428ac93d725dd3e1ec842413103af16b457d2ebd8e414d5"
 )
-_EXPECTED_TITLE_ROWS = 2401
-_EXPECTED_TITLE_SCHEMAS = 373
+_EXPECTED_TITLE_ROWS = 2491
+_EXPECTED_TITLE_SCHEMAS = 387
 
-# Of the 1275 multi-line JSDoc blocks client_titles() reads, exactly one has
+# Of the 1298 multi-line JSDoc blocks client_titles() reads, exactly one has
 # "Title" as its first prose line. The seven published "Title" rows are on
 # single-line JSDoc blocks, which this reader does not collect; that line is
 # pinned here so a generator change is a reviewed edit, not a silent extra row.
@@ -211,9 +211,9 @@ _SYNTHETIC_CLIENT_TITLE = "Title"
 # *snapshot under guard* would be self-referential -- a co-revert of both
 # halves would agree with itself and pass.
 _CLIENT_TITLE_DIGEST = (
-    "cdea88ab5f8d855f28b6ec163ef44031ea4e494c27474aa2196fe36e8dae3e79"
+    "13979a0044c8ee8c0e74f68803ac80a7c645900ce32d21e32e76605f30554db8"
 )
-_EXPECTED_CLIENT_TITLE_LINES = 1275
+_EXPECTED_CLIENT_TITLE_LINES = 1298
 
 _COMPONENT_SCHEMAS = re.compile(
     r"^    schemas: \{\n(?P<body>.*?)^    \};$", re.M | re.S
@@ -327,9 +327,9 @@ def _digest_client_title(lines: list[str]) -> str:
 # over the definition names IN INSERTION ORDER, read from nowhere, so both
 # rotations move it and a one-sided edit cannot hide behind a re-pinned count.
 _COMPONENT_DEFINITION_ORDER_DIGEST = (
-    "2f9994c734237a47a70215040565e435e85f0e8a9ddb9d1d3a6e4d5989ae2285"
+    "e25fa5db10ce1cc844c03d46e2be7b128b5cb1c1de56d00f014444421a06638b"
 )
-_EXPECTED_COMPONENT_DEFINITIONS = 373
+_EXPECTED_COMPONENT_DEFINITIONS = 387
 
 
 def component_definition_order(document: dict[str, Any]) -> list[str]:
@@ -355,9 +355,16 @@ def _digest_component_definition_order(names: list[str]) -> str:
 _SCHEMA_BLOCK = re.compile(
     r"^        (?P<name>\w+): \{\n(?P<body>.*?)^        \};$", re.M | re.S
 )
+# A documented direct field of a component block: the JSDoc block and the
+# declaration line under it. The declaration carries the same quoted-name
+# alternative ``_PROPERTY_DECL`` does, because the generator quotes a property
+# whose name is a TypeScript reserved word (``"abstract": string | null;`` --
+# packages/api-client/scripts/quote_reserved_properties.py). Without it the
+# ``/**`` block above such a field is swallowed by the next unquoted match and
+# its title is attributed to the wrong field.
 _FIELD_DOC = re.compile(
     r"^            /\*\*(?P<doc>.*?)\*/\n"
-    r"^            (?P<field>[A-Za-z_][A-Za-z0-9_]*)\??:",
+    r'^            (?:"(?P<quoted>[^"]+)"|(?P<field>[A-Za-z_][A-Za-z0-9_]*))\??:',
     re.M | re.S,
 )
 
@@ -366,9 +373,9 @@ _FIELD_DOC = re.compile(
 # rows. regenerate with _digest_client_title_rows() after an intentional
 # prose change, in the same commit as both artifacts.
 _CLIENT_TITLE_ROWS_DIGEST = (
-    "2b1a47b882f733cd1664fa529843c3f3c9027e888ff1f31a62c489fb4ef08a39"
+    "0c98670f93d37dda10427b5e594f152249cb8e1200cfaafe8e957e9ad855d27f"
 )
-_EXPECTED_CLIENT_TITLE_ROWS = 2015
+_EXPECTED_CLIENT_TITLE_ROWS = 2091
 
 # Reviewed, hand-written fixed point on component-property declaration order.
 # sha256 of "\n".join(["soymutdb-component-property-order/v1"] +
@@ -377,10 +384,10 @@ _EXPECTED_CLIENT_TITLE_ROWS = 2015
 # nowhere -- regenerate with _digest_property_order() after an intentional,
 # reviewed reorder, in the same commit as both artifacts, with a reason.
 _PROPERTY_ORDER_DIGEST = (
-    "ea589f1449f52e5b26f9e8d406b24768f65c08a7715cb41b47bb9b65e65bff7e"
+    "fd252bfa953a3e054084d679f27de6be368b341157797c676cb9bc512a721add"
 )
-_EXPECTED_PROPERTY_ORDER_ROWS = 2147
-_EXPECTED_PROPERTY_ORDER_SCHEMAS = 345
+_EXPECTED_PROPERTY_ORDER_ROWS = 2229
+_EXPECTED_PROPERTY_ORDER_SCHEMAS = 359
 
 # Second independent fixed point: the generated component blocks' own
 # (component, index, field) rows, in document order. A coordinated co-revert
@@ -388,9 +395,9 @@ _EXPECTED_PROPERTY_ORDER_SCHEMAS = 345
 # it, and comparing the client against the snapshot under guard would be
 # self-referential on exactly that shape.
 _CLIENT_PROPERTY_ORDER_DIGEST = (
-    "04ba824fc701412ea162354bd48e6512dce8b58bbc75f11709fe6f56ad4c8c39"
+    "368e9119d338b139485115ceccfc5f50bc8fb5bc843984ac58f26710f79de6ee"
 )
-_EXPECTED_CLIENT_PROPERTY_ORDER_ROWS = 2147
+_EXPECTED_CLIENT_PROPERTY_ORDER_ROWS = 2229
 
 # A direct property declaration in a generated component block, at the one
 # indentation level the generator uses for top-level component fields. Nested
@@ -411,13 +418,11 @@ _PROPERTY_DECL = re.compile(
 # _digest_client_title_sequence() after an intentional, reviewed reorder, in
 # the same commit as both artifacts, with a reason.
 _CLIENT_TITLE_SEQUENCE_DIGEST = (
-    "f8489042ac15c4fbf3d764ab74c1bca133301b257b4e9fcff74b6b1a4f71f443"
+    "f484c215598288a0f94fc731ff0228360cc03e43e9d1a008c8d198d6992e3ef3"
 )
 _ORDER_SNAPSHOT_TITLE_SEQUENCE_DIGEST = (
-    "a23bbc6462cf4b919c99cc59c8fb6dc342ce286fd52331932c5c5f520d1613fb"
+    "32cc8f69d482b0e51d5fa20edc3fe63922a8bd16021c1b718ed7b2ec1385c98f"
 )
-_EXPECTED_CLIENT_TITLE_LINES = 1275
-
 
 def _first_plain_line(doc: str) -> str | None:
     for line in doc.splitlines():
@@ -441,7 +446,7 @@ def client_title_rows(generated: str) -> list[tuple[str, str, str]]:
         for field in _FIELD_DOC.finditer(schema.group("body")):
             title = _first_plain_line(field.group("doc"))
             if title is not None:
-                out.append((name, field.group("field"), title))
+                out.append((name, field.group("quoted") or field.group("field"), title))
     return out
 
 
@@ -504,10 +509,10 @@ def _digest_client_property_order(rows_: list[tuple[str, str, str]]) -> str:
 # _digest_client_continuations() after an intentional, reviewed prose change,
 # in the same commit as both artifacts, with a reason.
 _CLIENT_DESCRIPTION_CONTINUATION_DIGEST = (
-    "399de3dfbd8359ecb0449f8a9346b795951ebf2f48a731136b99b82213b9aadc"
+    "50d7876613fb2b16cef5cdfbd82feeda66ad094366246918607993574c4b2579"
 )
-_EXPECTED_CLIENT_CONTINUATION_ROWS = 209
-_EXPECTED_CLIENT_CONTINUATION_NODES = 51
+_EXPECTED_CLIENT_CONTINUATION_ROWS = 212
+_EXPECTED_CLIENT_CONTINUATION_NODES = 52
 
 _CONTINUATION_LINE = re.compile(r"^\s*\*\s{4,}(\S.*)$")
 _COMPONENT_NAME = re.compile(r"^        (\w+): \{$")
@@ -1087,7 +1092,10 @@ def failures(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    summary = (__doc__ or "").strip().splitlines()
+    parser = argparse.ArgumentParser(
+        description=summary[0] if summary else "openapi schema descriptions guard"
+    )
     parser.parse_args()
     problems = failures()
     if problems:

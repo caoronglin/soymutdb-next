@@ -145,7 +145,12 @@ METHODS = frozenset(
 # and the multi-view workspace added five `/admin/data-views` operations
 # (sources, list, create, update, delete), all tagged as reviewed above. No
 # existing operation changed tags.
-_OPERATION_TAG_DIGEST = "d991b226764675b56c4ba5bf96c75303b00aca15f780e8f84a836aa57d9746b8"
+#
+# Re-pinned 2026-11-21 against the snapshot 0b06de5c committed: seven operations
+# were added -- `POST /jobs/sse-ticket` (tag `jobs`) and six
+# `POST /tools/sequence/*` routes (tag `tools`) -- so the assignment set moves
+# 276 -> 283 rows. No operation was removed and none was retagged.
+_OPERATION_TAG_DIGEST = "93ab9d9ca051ce97e081867a586ee777b66b8599c36f74fd76ab5f47f9f68022"
 
 # Independent fixed point for the per-operation tag ORDER. The digest above
 # sorts tags inside each row, so swapping two tags on one operation (same
@@ -154,10 +159,14 @@ _OPERATION_TAG_DIGEST = "d991b226764675b56c4ba5bf96c75303b00aca15f780e8f84a836aa
 # that sequence is client-visible. This literal reads (METHOD, path, index,
 # tag) in document order from nowhere; re-pin in the same commit as a reviewed
 # reorder, with a reason.
+#
+# Re-pinned 2026-11-21 with the seven added operations above: each carries
+# exactly one tag, so the row count moves 278 -> 285. No existing operation's
+# tag sequence changed.
 _OPERATION_TAG_ORDER_DIGEST = (
-    "792f77e8c63d90c4b90a0aa1ebbfea783b3e7c5768bb9a82d73e854f37f4ad10"
+    "b6b33f44a334d052c499d329863c3c4d48d9fc297b325828cf0803a122ec661b"
 )
-_EXPECTED_OPERATION_TAG_ROWS = 278
+_EXPECTED_OPERATION_TAG_ROWS = 285
 
 
 def _operation_tag_rows(document: dict[str, Any]) -> list[tuple[str, str, str]]:

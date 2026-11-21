@@ -55,6 +55,7 @@ Each branch is mutation-tested in-file. Run directly or collect with pytest:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -93,7 +94,37 @@ ENVELOPE_BODY = '"application/json": components["schemas"]["ErrorResponse"];'
 # 268 -> 276 (2026-11-09, site-control + multi-view): the three GET /site/*
 # operations and five /admin/data-views operations each declare a 422 and a 500
 # carrying ValidationErrorResponse. 409 and 429 are unchanged.
-_ERROR_RESPONSE_BASELINE = {"409": 3, "422": 276, "429": 1, "500": 276}
+# 276 -> 283 (2026-11-20, gene-detail contract move): the seven operations that
+# commit added each declare a 422 and a 500 carrying ValidationErrorResponse.
+# 409 and 429 are unchanged.
+_ERROR_RESPONSE_BASELINE = {"409": 3, "422": 283, "429": 1, "500": 283}
+
+# Every handler the runtime registers, as (exception class, handler symbol). The
+# door below requires *both* symbols per registration, in this order.
+HANDLER_REGISTRATIONS = (
+    ("SoyMutDBError", "soy_mut_db_exception_handler"),
+    ("HTTPException", "http_exception_handler"),
+    ("RequestValidationError", "validation_exception_handler"),
+    ("Exception", "unhandled_exception_handler"),
+)
+
+
+def _registers(main: str, error_class: str, handler: str) -> bool:
+    """Whether ``main`` registers ``handler`` for ``error_class``.
+
+    The optional ``cast(ExceptionHandler, ...)`` group is NOT slack: ``main.py``
+    wraps the narrowed handlers in that cast because Starlette types a handler's
+    second parameter as *any* ``Exception`` while ours narrow to the class it is
+    registered for. Matching only the unwrapped call left all three narrowed
+    registrations blind once that cast landed, so the group exists to see
+    through the typing fix -- do not delete it, and do not widen it past one
+    ``cast(<type>, `` prefix: both symbols are still required, in order.
+    """
+    pattern = (
+        rf"add_exception_handler\(\s*{error_class}\s*,\s*"
+        rf"(?:cast\([^,]+,\s*)?{handler}\s*[,)]"
+    )
+    return re.search(pattern, main, re.DOTALL) is not None
 
 
 def _error_code_counts(document: dict) -> dict[str, int]:
@@ -225,14 +256,9 @@ def failures(document: dict, generated: str, main: str, smoke: str) -> list[str]
     # actually be defined in the document.
     if 'setdefault("422"' in main:
         found.append("main.py still uses setdefault for the 422 response")
-    for handler in (
-        "SoyMutDBError, soy_mut_db_exception_handler",
-        "HTTPException, http_exception_handler",
-        "RequestValidationError, validation_exception_handler",
-        "Exception, unhandled_exception_handler",
-    ):
-        if f"add_exception_handler({handler})" not in main:
-            found.append(f"main.py no longer registers {handler}")
+    for error_class, handler in HANDLER_REGISTRATIONS:
+        if not _registers(main, error_class, handler):
+            found.append(f"main.py no longer registers {error_class}, {handler}")
     if "ValidationErrorResponse" not in main or "ErrorResponse" not in main:
         found.append("main.py no longer references both error schemas")
     schemas = document.get("components", {}).get("schemas", {})
@@ -336,13 +362,34 @@ def test_setdefault_regression_is_rejected() -> None:
 
 def test_dropping_any_handler_registration_is_rejected() -> None:
     document, generated, main, smoke = _load()
+    # The committed spelling: main.py wraps the narrowed handlers in a cast, so
+    # the ablation has to remove the cast form. Removing the old unwrapped
+    # spelling would delete a string the file no longer contains.
     dropped = main.replace(
-        "app.add_exception_handler(HTTPException, http_exception_handler)",
+        "app.add_exception_handler(HTTPException, "
+        "cast(ExceptionHandler, http_exception_handler))",
         "",
         1,
     )
     assert dropped != main
-    assert any("no longer registers HTTPException" in f
+    assert any("no longer registers HTTPException, http_exception_handler" in f
+               for f in failures(document, generated, dropped, smoke))
+
+
+def test_dropping_a_multiline_handler_registration_is_rejected() -> None:
+    document, generated, main, smoke = _load()
+    # RequestValidationError is registered over three lines; the door must see
+    # it as one registration, and must fail when that whole span is removed.
+    dropped = main.replace(
+        "app.add_exception_handler(\n"
+        "        RequestValidationError, "
+        "cast(ExceptionHandler, validation_exception_handler)\n"
+        "    )\n",
+        "",
+        1,
+    )
+    assert dropped != main
+    assert any("no longer registers RequestValidationError" in f
                for f in failures(document, generated, dropped, smoke))
 
 

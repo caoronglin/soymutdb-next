@@ -257,8 +257,8 @@ def request_bodies(document: dict) -> dict[str, int]:
 # over the same rows and would move, but it is re-pinned in the same reviewed
 # act as the counts, which is precisely the escape hatch this gate closes.
 _BODY_PAIR_SET = {
-    "rows": 833,
-    "digest": "7eae6e24dec34b9eb32a5f508b1162f81a54c38b98386b44468fb0f2381bed3f",
+    "rows": 860,
+    "digest": "adc975324422b5d5648dec017dbeab39255fff9d2d6145fc654288304a79a092",
 }
 
 

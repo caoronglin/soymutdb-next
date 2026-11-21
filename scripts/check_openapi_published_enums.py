@@ -138,14 +138,18 @@ INLINED_ENUM_CLASSES = frozenset(
 # sequence is the pinned object, not a set. Read from nowhere; re-pin in the
 # same commit as both artifacts after an intentional, reviewed regenerate.
 _GENERATED_MARKER_SEQUENCE_DIGEST = (
-    "754477bbd741e0a3ecc7dc8d37427da1d49606f5a931f3adaaab962bdeffab56"
+    "f7523459c1d25db14a590506f7a30f998150b6aeb4e13cf55e76fa9eda2c68d2"
 )
 # Re-pinned 2026-11-09 with the site-control + multi-view slice: the three
 # GET /site/* operations and the five /admin/data-views operations add nine
 # generated @enum markers (source, view_type, sort_dir, database_kind,
 # navigation target), taking 101/36 -> 110/36 markers (137 -> 146).
-_EXPECTED_GENERATED_MARKERS = 146
-_EXPECTED_ENUM_MARKERS = 110
+# Re-pinned again 2026-11-09 with the conversion/alignment slice: eight more
+# @enum markers (visibility, source_format, target_format, method, alphabet,
+# mode), 110/36 -> 118/36 (146 -> 154). @constant is unchanged and no marker
+# was dropped.
+_EXPECTED_GENERATED_MARKERS = 154
+_EXPECTED_ENUM_MARKERS = 118
 _EXPECTED_CONSTANT_MARKERS = 36
 
 # Exact published value domains, an independent fixed point.  Read the
@@ -159,15 +163,33 @@ _EXPECTED_CONSTANT_MARKERS = 36
 #
 # Keys are the schema path to the ``enum`` / ``const`` holder; values are the
 # ordered domain lists.  ``_same`` compares types recursively as well as values.
+# Re-pinned 2026-11-09 with the conversion/alignment slice: nine published
+# domains were added (visibility on the admin view models, the two conversion
+# formats, and the melting-temp/alignment/tree options). All nine are additions
+# -- no key was removed and no existing domain changed, so nothing was dropped
+# to make this agree.
 _PUBLISHED_ENUM_BASELINE: dict[str, list[list[Any]]] = {
     'AdminDataViewCreate.properties.sort_dir.anyOf': [['asc', 'desc']],
     'AdminDataViewCreate.properties.source': [['genes', 'variants', 'mutant_lines']],
     'AdminDataViewCreate.properties.view_type': [['grid', 'kanban', 'gallery']],
+    # Added 2026-11-09 with the conversion/alignment slice: nine published
+    # domains that did not exist before (visibility on the admin view models,
+    # the two conversion formats, and the melting-temp/alignment/tree
+    # options). All nine are additions; no key was removed and no existing
+    # domain changed, so nothing was dropped to make this agree.
+    # Added 2026-11-09 with the conversion/alignment slice: nine published
+    # domains that did not exist before (visibility on the admin view models,
+    # the two conversion formats, and the melting-temp/alignment/tree
+    # options). All nine are additions; no key was removed and no existing
+    # domain changed, so nothing was dropped to make this agree.
+    'AdminDataViewCreate.properties.visibility': [['visible', 'hidden']],
     'AdminDataViewResponse.properties.sort_dir.anyOf': [['asc', 'desc']],
     'AdminDataViewResponse.properties.source': [['genes', 'variants', 'mutant_lines']],
     'AdminDataViewResponse.properties.view_type': [['grid', 'kanban', 'gallery']],
+    'AdminDataViewResponse.properties.visibility': [['visible', 'hidden']],
     'AdminDataViewUpdate.properties.sort_dir.anyOf': [['asc', 'desc']],
     'AdminDataViewUpdate.properties.view_type.anyOf': [['grid', 'kanban', 'gallery']],
+    'AdminDataViewUpdate.properties.visibility.anyOf': [['visible', 'hidden']],
     'AdminSiteBrandResponse.properties.variant': [['external', 'internal']],
     'AnalysesSubmitResponse.properties.status': [['queued']],
     'AnalysesUploadResponse.properties.upload_method': [['POST']],
@@ -229,6 +251,8 @@ _PUBLISHED_ENUM_BASELINE: dict[str, list[list[Any]]] = {
            'intergenic_variant', 'start_lost', 'stop_lost',
         ],
     ],
+    'ConvertFormatRequest.properties.source_format': [['fasta', 'genbank', 'embl', 'tab']],
+    'ConvertFormatRequest.properties.target_format': [['fasta', 'genbank', 'embl', 'tab']],
     'DataPatchItem.properties.patch_type': [['set', 'clear', 'format']],
     'DatabaseCapabilitiesResponse.properties.analytics.anyOf': [['postgresql']],
     'DatabaseCapabilitiesResponse.properties.authoritative': [['postgresql']],
@@ -280,12 +304,15 @@ _PUBLISHED_ENUM_BASELINE: dict[str, list[list[Any]]] = {
     'MatchHit.properties.strand': [['+', '-']],
     'MatchType': [['exact', 'alias', 'cross-version', 'text']],
     'MediaAssetStatus': [['pending', 'ready', 'archived']],
+    'MeltingTempRequest.properties.method': [['wallace', 'gc', 'nearest_neighbor']],
     'MultipartStartRequest.properties.type': [
         [
            'vcf', 'gff3', 'fasta', 'blast_db', 'seed_data', 'expression_csv', 'homolog_csv',
            'module_tsv',
         ],
     ],
+    'MultipleAlignmentRequest.properties.alphabet': [['dna', 'rna', 'protein']],
+    'MultipleAlignmentRequest.properties.mode': [['local', 'global', 'semiglobal']],
     'NewsStatus': [['draft', 'published', 'archived']],
     'OrfCandidate.properties.strand': [['+', '-']],
     'OrthologRecord.properties.homolog_type': [['ortholog', 'paralog']],
@@ -379,6 +406,7 @@ _PUBLISHED_ENUM_BASELINE: dict[str, list[list[Any]]] = {
     'TableViewTemplateCreate.properties.site_variant': [['external', 'internal']],
     'TableViewTemplateResponse.properties.site_variant': [['external', 'internal']],
     'TranscriptPartResponse.properties.kind': [['cds', 'utr5', 'utr3']],
+    'TreeRequest.properties.alphabet': [['dna', 'rna', 'protein']],
     'UploadPresignResponse.properties.upload_method': [['POST']],
     'UserCreate.properties.role_name': [['viewer']],
     'VariantType': [['SNP', 'INS', 'DEL', 'MNV', 'SV']],

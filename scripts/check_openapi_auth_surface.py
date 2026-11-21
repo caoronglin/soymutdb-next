@@ -148,6 +148,7 @@ NON_ADMIN_PROTECTED = frozenset({
     ("/api/v1/gwas/uploads", "post"),
     ("/api/v1/gwas/{job_id}", "get"),
     ("/api/v1/gwas/{job_id}/results", "get"),
+    ("/api/v1/jobs/sse-ticket", "post"),
     ("/api/v1/notifications", "get"),
     ("/api/v1/notifications/read", "post"),
     ("/api/v1/notifications/unread-count", "get"),
@@ -174,7 +175,7 @@ NON_ADMIN_PROTECTED = frozenset({
     ("/api/v1/variants/export/{export_id}/manifest", "get"),
     ("/api/v1/widget/{name}", "get"),
 })
-# pinned count: 50 non-admin protected, checked below
+# pinned count: 51 non-admin protected, checked below
 
 _LITERAL_FLOOR_LINE = re.compile(
     r"^NON_ADMIN_PROTECTED = frozenset\(\{$", re.MULTILINE
@@ -189,22 +190,28 @@ _LITERAL_FLOOR_LINE = re.compile(
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: three GET
 # /site/* operations are anonymous and five /admin/data-views operations are
 # protected, moving the projection 268 -> 276 rows and protected 170 -> 178.
+# Re-pinned 2026-11-21 against the snapshot 0b06de5c committed: seven operations
+# were added, of which only `POST /jobs/sse-ticket` requires HTTPBearer (the six
+# `POST /tools/sequence/*` routes are anonymous). Projection 276 -> 283 rows,
+# protected 178 -> 179, hidden 98 -> 104. No operation lost its requirement.
 _SECURITY_PROJECTION_DIGEST = (
-    "5389a953a8a1a11297179a541926a3260391d96040df4f63c5d04ab742213d2c"
+    "656ad0ae35753e04b30187d171bcaf7cb5618b360027882e2b7f61f89c97c092"
 )
-_EXPECTED_PROJECTED = 178
-_EXPECTED_HIDDEN_OPS = 98
+_EXPECTED_PROJECTED = 179
+_EXPECTED_HIDDEN_OPS = 104
 
 # Independent fixed point on the *content* of each published security
 # requirement, not just its presence. sha256 over canonical sorted
 # "METHOD|path|operationId|<canonical-json-or-absent>" rows. Read from nowhere:
 # deriving it from the snapshot it guards would be self-referential. Re-pin in
 # the same commit as an intentional contract change, with a reason.
+# Re-pinned 2026-11-21 with the projection above: 283 emitted requirements (one
+# per operation), 179 of them non-absent.
 _SECURITY_REQUIREMENT_DIGEST = (
-    "8ed0c7a6b77d42dec638c0ffa8a7c0359155576a070c34845572efd0fd3bd4ff"
+    "c52de7b7ba72214ad47e694b1e4b7140701623a0fa1f1d1d204b4199e9645d02"
 )
-_EXPECTED_SECURITY_REQUIREMENT_ROWS = 276
-_EXPECTED_PROTECTED_REQUIREMENTS = 178
+_EXPECTED_SECURITY_REQUIREMENT_ROWS = 283
+_EXPECTED_PROTECTED_REQUIREMENTS = 179
 
 # Reviewed, hand-written fixed point on the two securityScheme descriptions.
 # sha256 of "\n".join(["soymutdb-security-scheme-descriptions/v1"] +

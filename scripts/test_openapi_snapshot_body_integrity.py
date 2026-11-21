@@ -112,6 +112,16 @@ BODY = re.compile(r'"application/json": components\["schemas"\]\["(\w+)"\];')
 # operations and five /admin/data-views operations add AdminDataViewListResponse,
 # AdminDataViewResponse, DataViewSourceListResponse, SiteNavigationResponse and
 # SiteProfileResponse, and grow the shared error/publish envelopes.
+# Re-pinned 2026-11-09 for the site-control + multi-view slice. Three GET /site/*
+# operations and five /admin/data-views operations add AdminDataViewListResponse,
+# AdminDataViewResponse, DataViewSourceListResponse, SiteNavigationResponse and
+# SiteProfileResponse, and grow the shared error/publish envelopes.
+# Re-pinned again 2026-11-09 for the conversion/alignment slice: seven new
+# response components appear at 1 (ConvertFormatResponse, MeltingTempResponse,
+# MultipleAlignmentResponse, ProteinPropertiesResponse, RestrictionResponse,
+# SseTicketResponse, TreeResponse) and ErrorResponse/ValidationErrorResponse
+# grow 280->287 and 276->283 with the six new operations. No component was
+# dropped and no count fell, so this is an addition, not a repair.
 _RESPONSE_BODY_BASELINE = {
     "AboutContentResponse": 1,
     "ActiveReleaseResponse": 1,
@@ -142,12 +152,13 @@ _RESPONSE_BODY_BASELINE = {
     "BlastResultResponse": 2,
     "ChromosomeDensity": 1,
     "ContentVersionResponse": 1,
+    "ConvertFormatResponse": 1,
     "DashboardStats": 1,
     "DataViewSourceListResponse": 1,
     "DatasetVersionResponse": 1,
     "DeletedNewsListResponse": 1,
     "DiversityResponse": 1,
-    "ErrorResponse": 280,
+    "ErrorResponse": 287,
     "ExpPatternResponse": 1,
     "ExportDownloadResponse": 1,
     "ExportManifestResponse": 1,
@@ -177,7 +188,9 @@ _RESPONSE_BODY_BASELINE = {
     "MarkReadResponse": 1,
     "MediaAssetListResponse": 1,
     "MediaAssetResponse": 3,
+    "MeltingTempResponse": 1,
     "MemberComparisonResponse": 1,
+    "MultipleAlignmentResponse": 1,
     "MutantLineDetail": 1,
     "NewsDetailResponse": 4,
     "NewsFeaturedResponse": 1,
@@ -202,6 +215,7 @@ _RESPONSE_BODY_BASELINE = {
     "PreviewMutationSiteSearchResponse": 1,
     "PreviewResponse": 1,
     "PreviewTokenResponse": 1,
+    "ProteinPropertiesResponse": 1,
     "PublicBlastSubmission": 1,
     "PublicCapabilitiesResponse": 1,
     "PublicPageDefinitionResponse": 1,
@@ -213,6 +227,7 @@ _RESPONSE_BODY_BASELINE = {
     "RegistryResponse": 1,
     "ReleaseResponse": 1,
     "ResolvedTableView": 1,
+    "RestrictionResponse": 1,
     "ReverseComplementResponse": 1,
     "SeedInventoryResponse": 1,
     "SeedRequestListResponse": 1,
@@ -233,6 +248,7 @@ _RESPONSE_BODY_BASELINE = {
     "SpeciesInstanceHealthResponse": 1,
     "SpeciesInstanceListResponse": 1,
     "SpeciesInstanceResponse": 2,
+    "SseTicketResponse": 1,
     "StaticPageDetailResponse": 6,
     "StaticPageMigrationDryRunResponse": 1,
     "StaticPageResponse": 1,
@@ -240,10 +256,11 @@ _RESPONSE_BODY_BASELINE = {
     "TableViewTemplateResponse": 2,
     "TokenResponse": 2,
     "TranslateResponse": 1,
+    "TreeResponse": 1,
     "UnreadCountResponse": 1,
     "UploadPresignResponse": 1,
     "UserResponse": 2,
-    "ValidationErrorResponse": 276,
+    "ValidationErrorResponse": 283,
     "VariantDetail": 1,
     "VariantListResponse": 1,
     "VariantTypeDistribution": 1,
@@ -259,6 +276,9 @@ _RESPONSE_BODY_BASELINE = {
 # Re-pinned 2026-11-09 with the response baseline above: the create/update
 # /admin/data-views operations carry AdminDataViewCreate/AdminDataViewUpdate, and
 # PublishRequest is now posted by two operations.
+# Re-pinned again 2026-11-09: the six conversion/alignment operations each post
+# one new request component that did not exist before. No request component was
+# dropped and no existing count changed.
 _REQUEST_BODY_BASELINE = {
     "AdminDataViewCreate": 1,
     "AdminDataViewUpdate": 1,
@@ -269,6 +289,7 @@ _REQUEST_BODY_BASELINE = {
     "BlastDatabaseStateUpdate": 1,
     "BlastIndexBuildRequest": 1,
     "BlastSubmitRequest": 2,
+    "ConvertFormatRequest": 1,
     "DataPatchCreateRequest": 1,
     "DatasetVersionCreateRequest": 1,
     "DiversityRequest": 1,
@@ -294,8 +315,10 @@ _REQUEST_BODY_BASELINE = {
     "MarkReadRequest": 1,
     "MediaAssetCompleteRequest": 1,
     "MediaAssetUpdateRequest": 1,
+    "MeltingTempRequest": 1,
     "MultipartCompletePathRequest": 1,
     "MultipartStartRequest": 1,
+    "MultipleAlignmentRequest": 1,
     "NewsCreate": 1,
     "NewsReorderRequest": 1,
     "NewsUpdate": 1,
@@ -309,6 +332,7 @@ _REQUEST_BODY_BASELINE = {
     "PluginStateUpdateRequest": 1,
     "PreviewMutationSiteUpdate": 1,
     "PreviewRequest": 1,
+    "ProteinPropertiesRequest": 1,
     "PublicationCreate": 1,
     "PublicationRequest": 1,
     "PublicationRollbackRequest": 1,
@@ -317,6 +341,7 @@ _REQUEST_BODY_BASELINE = {
     "ReleaseActionRequest": 2,
     "ReleaseCreateRequest": 1,
     "ReleaseReadyRequest": 1,
+    "RestrictionRequest": 1,
     "ReverseComplementRequest": 1,
     "SeqFetchRequest": 1,
     "SequenceAlignRequest": 1,
@@ -335,6 +360,7 @@ _REQUEST_BODY_BASELINE = {
     "TableViewTemplateCreate": 1,
     "TableViewTemplateUpdate": 1,
     "TranslateRequest": 1,
+    "TreeRequest": 1,
     "UploadPresignRequest": 1,
     "UserCreate": 1,
     "WidgetCreate": 1,
@@ -347,8 +373,11 @@ _REQUEST_BODY_BASELINE = {
 }
 
 # A loud aggregate pin, redundant with the two baselines above but a one-line
-# "806 not 807" is a better first signal than a 218-component diff.
-_CLIENT_BODY_TOTAL = 833
+# "806 not 807" is a better first signal than a 218-component diff. Re-pinned
+# 2026-11-09: 833 -> 860 with the thirteen bodies the two baselines above gained
+# (7 response + 6 request); the surplus over the response-only count is still
+# exactly the request occurrences, so nothing was absorbed into the total.
+_CLIENT_BODY_TOTAL = 860
 
 # What the three distribution literals are a count *of*: the committed artifact
 # blobs they were counted from, by object id. Without this a regenerate moves
@@ -357,8 +386,8 @@ _CLIENT_BODY_TOTAL = 833
 # these from the artifacts would make the pin self-referential again, which is
 # the whole failure this file replaced.
 _PINNED_ARTIFACTS = {
-    "snapshot_blob": "de867c3fb3f84c5702db0da58534ea9ff3bec5fb",
-    "generated_blob": "a9ca8de9798fc005249803de132b6e84031ce1d3",
+    "snapshot_blob": "21fe196117301a8bb7d5a0cdfbaafa238a310f9c",
+    "generated_blob": "d676a3314d0c55a66d7494b5fc066c1b81791f24",
 }
 
 # Strict topology pin. The two baselines above cannot see a permutation of two
@@ -366,7 +395,9 @@ _PINNED_ARTIFACTS = {
 # status|requestBody, component) tuples can. Independent of both artifacts, as
 # literal as the baselines. Regenerate with _body_pair_digest() on an
 # intentionally changed contract and update in the same commit, with a reason.
-_BODY_PAIR_DIGEST = "2c2bb8b8befc9224d975db1afff40b4529263dcefb3fde16e4bd623ae4fa1e24"
+# Re-pinned 2026-11-09 with the 860-row set above: the thirteen added bodies are
+# rows in this digest too, so it moves with the counts, never instead of them.
+_BODY_PAIR_DIGEST = "62abf962c244809801358909db9331f3d139b4b7137f0a4ec8ef9947452cbe7d"
 
 # The same rows, pinned by the *other* half of the contract: the component name
 # each published body points at. ``_RESPONSE_BODY_BASELINE`` /
@@ -772,7 +803,10 @@ def test_coordinated_response_body_drift_is_rejected() -> None:
         for response in operation.get("responses", {}).values():
             for media in (response.get("content") or {}).values():
                 schema = (media or {}).get("schema") or {}
-                if isinstance(schema, dict) and schema.get("$ref") == f"{COMPONENT_PREFIX}GeneListResponse":
+                if (
+                    isinstance(schema, dict)
+                    and schema.get("$ref") == f"{COMPONENT_PREFIX}GeneListResponse"
+                ):
                     schema["$ref"] = f"{COMPONENT_PREFIX}GeneDetail"
                     break
             else:

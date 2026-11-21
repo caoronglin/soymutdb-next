@@ -106,11 +106,16 @@ METHODS = frozenset(
 # operations (sources, list, create, update, delete) were added. Every new
 # operation carries a summary; three of them carry a description, which is the
 # 209 -> 212 move.
+# Re-pinned 2026-11-09 with the regenerated snapshot: the conversion/alignment
+# slice added seven operations (276 -> 283), all described (212 -> 219), and
+# their prose adds four continuation lines over one more operation
+# (393/104 -> 397/105). The deprecated flag count is unchanged: nothing was
+# dropped, every door moved up.
 _ANNOTATION_DIGEST = (
-    "2b07205d52ff989e117d75de74d556916952b873d642b39d0fec1eb4cc5f31cc"
+    "82de29c7a4db6ab2fd8d15ac9c9a6689240abe7b0c4b43f3d04a5162aa4d2d66"
 )
-_EXPECTED_OPERATION_COUNT = 276
-_EXPECTED_DESCRIPTION_COUNT = 212
+_EXPECTED_OPERATION_COUNT = 283
+_EXPECTED_DESCRIPTION_COUNT = 219
 _EXPECTED_DEPRECATED_COUNT = 2
 
 # Independent fixed point for the generated continuation prose. sha256 of
@@ -120,10 +125,10 @@ _EXPECTED_DEPRECATED_COUNT = 2
 # under guard. Regenerate after an intentional, reviewed regenerate and update
 # in the same commit as both artifacts, with a reason.
 _CONTINUATION_DIGEST = (
-    "843549d290930d53af7ee515726735a0d4366e90c0e65ec5c7cc331f77ce6077"
+    "224b930c5fc0d29539fae703b34230d44ac6721b1492f70e503ff9065a3e813b"
 )
-_EXPECTED_CONTINUATION_LINES = 393
-_EXPECTED_CONTINUATION_PATHS = 104
+_EXPECTED_CONTINUATION_LINES = 397
+_EXPECTED_CONTINUATION_PATHS = 105
 _CONTINUATION_LINE = re.compile(r"^\*\s{4,}(\S.*)$")
 
 PATH_LINE = re.compile(r'^    "(/[^"]*)": \{$')

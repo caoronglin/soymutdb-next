@@ -246,13 +246,13 @@ def _description_co_revert() -> tuple[str, str]:
 def test_committed_tree_passes_after_description_pins() -> None:
     document = _document()
     rows = guard._parameter_description_rows(document)
-    assert len(rows) == guard._EXPECTED_PARAMETER_DESCRIPTIONS == 20
+    assert len(rows) == guard._EXPECTED_PARAMETER_DESCRIPTIONS == 21
     assert guard._PARAMETER_DESCRIPTION_DIGEST == (
         guard._parameter_description_digest(rows)
     )
     generated = guard.GENERATED.read_text(encoding="utf-8")
     client = guard._client_parameter_descriptions(generated)
-    assert len(client) == guard._EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS == 20
+    assert len(client) == guard._EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS == 21
     assert guard._CLIENT_PARAMETER_DESCRIPTION_DIGEST == (
         guard._client_parameter_description_digest(client)
     )
