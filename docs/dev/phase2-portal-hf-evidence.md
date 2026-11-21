@@ -46,3 +46,16 @@
 完成前读到外壳，使每页的标题都读成布局站点名。测量后台标题必须等目标节点
 出现后再读，否则结论不可信。上表的**门户**结论不受影响：门户路由是静态
 预渲染的，节点在 load 时已在 DOM 中。
+
+## JBrowse 嵌入双顶栏：本环境无法测量
+
+`/browser?assembly=1&chromosome=Gm01&position=78503&locus=…` 在静态预览
+（`:8002`，服务 `apps/web/dist/external`）下测得：`headers=1`、`iframes=0`、
+`h1=1`、`nestedMain=0`。
+
+也就是**门户侧本身干净**，但 JBrowse iframe 根本没挂载，所以"双顶栏"
+（门户 header + JBrowse 自有 header）在这里无法证伪也无法证实。真实判据需要
+`apps/jbrowse` 的产物在同一预览里可达（`portalOrigin` 桥接指向门户），
+属于部署拓扑而非静态产物问题。
+
+结论：该项**未验证**，不要因为门户侧 `headers=1` 就记为通过。
