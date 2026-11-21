@@ -46,6 +46,7 @@ export interface PortalRouteDefinition {
     | "news"
     | "news-detail"
     | "browser"
+    | "genome-view"
     | "blast"
     | "primer"
     | "gbrowse"
@@ -193,6 +194,21 @@ export const PORTAL_ROUTES: readonly PortalRouteDefinition[] = [
       title: "Primer design — SoyMutDB",
       description: "Design heuristic primer pairs for a region of one assembly.",
       prerender: true,
+      sitemap: false,
+    },
+  },
+  {
+    path: "/genome-view",
+    name: "genome-view",
+    componentKey: "genome-view",
+    // The mutation-site table links here with ?assembly=&chromosome=&position=
+    // &flank=. The page is meaningless without that window, so — like /browser —
+    // it is registered (so the manifest and the guard know the path) but not
+    // prerendered: a static document cannot carry a caller's coordinates.
+    meta: {
+      title: "Locus view — SoyMutDB",
+      description: "Inspect one locus with its gene model and mutation sites.",
+      prerender: false,
       sitemap: false,
     },
   },

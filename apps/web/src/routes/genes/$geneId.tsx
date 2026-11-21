@@ -56,6 +56,7 @@ import {
 } from "../../components/gene-sections";
 import { GeneGenomeView } from "../../components/gene-genome-view";
 import { GeneSeedRequestEntry } from "../../components/gene-seed-request-entry";
+import { CountValue } from "../../components/count-value";
 import { FadeUp, ScaleIn } from "../../components/route-motion";
 import { isGeneDetailRecord } from "../../lib/api-contract-guards";
 import { assemblyOptionLabel, resolveAssemblyParam, toAssemblyIdParam } from "../../lib/assembly-selection";
@@ -728,32 +729,3 @@ function GeneDetailSkeleton() {
   );
 }
 
-function CountValue({
-  value,
-  tone,
-}: {
-  value?: number | null;
-  tone?: "high" | "moderate" | "low";
-}) {
-  return (
-    <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-      {tone ? (
-        <span
-          className="size-2 rounded-full"
-          style={{ backgroundColor: impactColor(tone) }}
-          aria-hidden
-        />
-      ) : null}
-      {(value ?? 0).toLocaleString()}
-    </span>
-  );
-}
-
-/** Impact colour tokens, shared by every consequence readout on the page. */
-function impactColor(tone: "high" | "moderate" | "low"): string {
-  return tone === "high"
-    ? "var(--impact-high)"
-    : tone === "moderate"
-      ? "var(--impact-moderate)"
-      : "var(--impact-low)";
-}

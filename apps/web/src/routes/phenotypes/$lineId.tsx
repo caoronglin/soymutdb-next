@@ -119,30 +119,30 @@ function PhenotypeLineDetail() {
 
   if (!validId) {
     return (
-      <main className="container-prose py-10 md:py-14">
+      <div className="container-prose py-10 md:py-14">
         <Empty description={t("phenotypes.detail.notFound")} />
-      </main>
+      </div>
     );
   }
 
   if (lineQuery.isLoading) {
     return (
-      <main className="container-prose py-10 md:py-14" aria-busy="true">
+      <div className="container-prose py-10 md:py-14" aria-busy="true">
         <Skeleton active paragraph={{ rows: 6 }} aria-label={t("phenotypes.detail.loading")} />
-      </main>
+      </div>
     );
   }
 
   if (lineQuery.isError || !lineQuery.data) {
     return (
-      <main className="container-prose py-10 md:py-14">
+      <div className="container-prose py-10 md:py-14">
         <Empty description={t("phenotypes.detail.notFound")} />
         <div className="mt-4 text-center">
           <Link to="/phenotypes" search={{ category: "", trait: "" }}>
             {t("phenotypes.detail.back")}
           </Link>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -151,7 +151,7 @@ function PhenotypeLineDetail() {
 
   return (
     <FadeUp>
-      <main className="container-prose py-10 md:py-14" data-testid="phenotype-line-detail">
+      <div className="container-prose py-10 md:py-14" data-testid="phenotype-line-detail">
         <Link
           to="/phenotypes"
           search={{ category: "", trait: "" }}
@@ -248,7 +248,7 @@ function PhenotypeLineDetail() {
             )}
           </div>
         </section>
-      </main>
+      </div>
     </FadeUp>
   );
 }

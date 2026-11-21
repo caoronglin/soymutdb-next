@@ -46,14 +46,13 @@ import {
 import { getRegionStructure } from "@soymutdb/api-client";
 import { FadeUp } from "../components/route-motion";
 import { buildLocusTracks, locusWindow } from "../lib/locus-structure";
+import { ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR } from "../lib/genome-view-zoom";
 import { formatNumber } from "../lib/format";
 
 /** Default half-window; the link carries it so a caller can ask for another. */
 const DEFAULT_FLANK_BP = 10_000;
 /** Guards against a hand-edited URL asking for a whole chromosome. */
 const MAX_FLANK_BP = 1_000_000;
-/** One zoom-button click; matches the renderer's own wheel step direction. */
-const ZOOM_STEP = 1.5;
 
 interface LocusSearch {
   assembly?: number;
@@ -198,7 +197,7 @@ function LocusGenomeViewPage() {
             size="small"
             icon={<ZoomInOutlined />}
             aria-label={t("genomeView.controls.zoomIn")}
-            onClick={() => api.zoom(ZOOM_STEP)}
+            onClick={() => api.zoom(ZOOM_IN_FACTOR)}
           />
         </Tooltip>
         <Tooltip title={t("genomeView.controls.zoomOut")}>
@@ -206,7 +205,7 @@ function LocusGenomeViewPage() {
             size="small"
             icon={<ZoomOutOutlined />}
             aria-label={t("genomeView.controls.zoomOut")}
-            onClick={() => api.zoom(1 / ZOOM_STEP)}
+            onClick={() => api.zoom(ZOOM_OUT_FACTOR)}
           />
         </Tooltip>
         <Tooltip title={t("genomeView.controls.reset")}>

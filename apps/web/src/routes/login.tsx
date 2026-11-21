@@ -189,7 +189,7 @@ function LoginComponent() {
       </aside>
 
       {/* --------------------------------------------------------------- Form panel */}
-      <main className="flex flex-col bg-background">
+      <div className="flex flex-col bg-background">
         {/* Mobile logo */}
         <div className="flex items-center justify-between p-6 lg:hidden">
           <Link to="/" className="flex items-center gap-2" aria-label={t("common.home")}>
@@ -327,7 +327,7 @@ function LoginComponent() {
             </p>
           </Reveal>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

@@ -6,8 +6,9 @@ import {
   redirect,
   RouterProvider,
   Outlet,
+  useRouterState,
 } from "@tanstack/react-router";
-import { Skeleton } from "@/lib/antd";
+import { Button, PageContainer, Result, Skeleton } from "@/lib/antd";
 import { ErrorBoundary } from "./components/error-boundary";
 import { RouteErrorBoundary } from "./components/route-error-boundary";
 import AdminLayout from "./routes/__root";
@@ -89,7 +90,26 @@ function withSuspense(Component: React.LazyExoticComponent<React.ComponentType>)
  * the auth-guarded admin layout). No chrome here so `/login` can render
  * standalone, outside the AdminLayout.
  */
+function AdminNotFound() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  return (
+    <PageContainer title="Page not found">
+      <Result
+        status="404"
+        title="Page not found"
+        subTitle={`No admin page is registered for ${pathname}.`}
+        extra={
+          <Button type="primary" onClick={() => { window.location.assign("/"); }}>
+            Return to dashboard
+          </Button>
+        }
+      />
+    </PageContainer>
+  );
+}
+
 const rootRoute = createRootRoute({
+  notFoundComponent: AdminNotFound,
   component: () => (
     <ErrorBoundary>
       <Outlet />

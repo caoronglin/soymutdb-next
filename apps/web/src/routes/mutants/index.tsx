@@ -154,7 +154,7 @@ function MutantsIndex() {
 
   return (
     <FadeUp>
-      <main className="container-prose py-10 md:py-14">
+      <div className="container-prose py-10 md:py-14">
         <div>
           <p className="eyebrow">{t("mutants.eyebrow")}</p>
           <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight">{t("mutants.title")}</h1>
@@ -247,7 +247,7 @@ function MutantsIndex() {
             </>
           )}
         </section>
-      </main>
+      </div>
     </FadeUp>
   );
 }

@@ -155,7 +155,14 @@ export default function ReactApp() {
           <ReleaseScopeProvider queryClient={queryClient}>
           <ThemeProvider>
             <AnimationProvider>
-              <React.Suspense fallback={<RouterProvider router={router} />}>
+              {/* The fallback must not mount a second router. It used to, so
+                  when DesignSystemProvider finished loading its locale the
+                  fallback tree unmounted and the real one mounted in its place:
+                  every route component remounted, effects re-ran, and a field
+                  the reader had already typed into was discarded. A static
+                  skeleton holds the layout for the same milliseconds without
+                  owning any state. */}
+              <React.Suspense fallback={<BootSkeleton />}>
                 <DesignSystemProvider>
                   <AppReadySignal />
                   <RouterProvider router={router} />
@@ -167,5 +174,23 @@ export default function ReactApp() {
         </SessionProvider>
       </QueryClientProvider>
     </React.StrictMode>
+  );
+}
+
+/**
+ * First-paint placeholder while the design system resolves its locale bundle.
+ *
+ * Deliberately inert: no router, no providers, no state. Its only job is to keep
+ * the page from flashing empty, which is what the previous fallback cost more to
+ * achieve than it was worth.
+ */
+function BootSkeleton() {
+  return (
+    <div className="container-prose section-rhythm" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading</span>
+      <div className="mt-16 h-8 w-2/3 animate-pulse rounded bg-muted" />
+      <div className="mt-6 h-4 w-full animate-pulse rounded bg-muted/70" />
+      <div className="mt-3 h-4 w-5/6 animate-pulse rounded bg-muted/70" />
+    </div>
   );
 }

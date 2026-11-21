@@ -201,7 +201,15 @@ function BrowserAssemblyPicker() {
                                         ...previous,
                                         assembly: assembly.name,
                                         locus: previous.locus ?? "",
-                                        release: assembly.release_version ?? undefined,
+                                        // JBrowse validates the release as a
+                                        // positive integer id. The assembly's
+                                        // `release_version` is a label ("v6.0"),
+                                        // so passing it made the iframe refuse
+                                        // to load; `release_id` is the id.
+                                        release:
+                                          assembly.release_id != null
+                                            ? String(assembly.release_id)
+                                            : previous.release,
                                     }) as BrowserSearchParams,
                                 })
                             }
@@ -256,6 +264,30 @@ function BrowserComponent() {
         tracks: search.tracks,
         release: search.release,
     }));
+
+    // A new *assembly* is a new browsing session: the iframe has to be pointed
+    // at it, because no bridge message can change the reference namespace.
+    // Without this, entering `/browser` with no params and then choosing an
+    // assembly left `session` holding the empty values it started with, so the
+    // iframe kept loading an empty `assembly` argument.
+    //
+    // Release is deliberately absent here. A release switch is a bridge
+    // `init`, and the existing contract (browser.test.tsx) requires the embedded
+    // iframe to stay mounted at its original src so the live view is not
+    // reloaded mid-session. Locus and tracks flow over the bridge for the same
+    // reason.
+    React.useEffect(() => {
+        setSession((current) =>
+            current.assembly === search.assembly
+                ? current
+                : {
+                      ...current,
+                      assembly: search.assembly,
+                      // The old locus belongs to the old namespace.
+                      locus: search.locus,
+                  },
+        );
+    }, [search.assembly, search.locus]);
 
     const portalOrigin = typeof window !== "undefined" ? window.location.origin : JBROWSE_ORIGIN;
     const jbrowseSrc = React.useMemo(
@@ -425,7 +457,9 @@ function BrowserComponent() {
 
     if (contextMissing) {
         return (
-            <main className="container-prose section-rhythm" data-testid="browser-missing-context">
+            // The layout already wraps every route in the page's one <div>;
+            // a second one here nested a main element inside it.
+            <section className="container-prose section-rhythm" data-testid="browser-missing-context">
                 <Card>
                     {/* The gate stands in for the whole page, so its message is
                         that page's top heading — the loaded view below carries
@@ -440,7 +474,7 @@ function BrowserComponent() {
                         browser with that assembly named explicitly. */}
                     <BrowserAssemblyPicker />
                 </Card>
-            </main>
+            </section>
         );
     }
 
