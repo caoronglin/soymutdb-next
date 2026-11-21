@@ -122,3 +122,14 @@
 **下一步**：在真实 `db_session` 上建一条闭环测试，断言
 「发布后公开 API 看到新版本 → 回滚后指针与可见数据都回到旧版本」，
 而不只是断言服务函数的返回值。这条测试应放进 phase3 的验收清单。
+
+## 「admin 测试全绿」实测
+
+```
+apps/admin  pnpm vitest run        40 files / 274 tests  passed
+apps/api    pytest -k admin        257 passed, 2 skipped
+```
+
+两条都是 0 failed。注意：这证明的是**现有**后台测试全绿，不等于 phase3 的
+新模块（IAM / 种子审批 / 队列与 BLAST 运维 / 实体治理 / Token / 系统存储）
+已经落地——那些模块尚不存在，其测试自然也还不存在。
