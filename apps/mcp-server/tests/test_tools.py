@@ -114,11 +114,11 @@ def _clean_state():
     """Reset module-level rate limiters + job ownership registry per test."""
     GLOBAL_LIMITER.reset()
     SUBMIT_LIMITER.reset()
-    server._JOB_OWNERSHIP.clear()
+    server._OWNERSHIP = None
     yield
     GLOBAL_LIMITER.reset()
     SUBMIT_LIMITER.reset()
-    server._JOB_OWNERSHIP.clear()
+    server._OWNERSHIP = None
 
 
 # ---------------------------------------------------------------------------
@@ -496,7 +496,8 @@ class TestBlastSubmit:
         assert result["poll"] == "blast_job_status"
         # A submitter token was generated and bound to the job.
         assert len(result["submitter_token"]) == 32
-        assert server._JOB_OWNERSHIP["job-1"] == result["submitter_token"]
+        store = asyncio.run(server._ownership())
+        assert asyncio.run(store.bound_token("job-1")) == result["submitter_token"]
 
     def test_all_ncbi_programs_and_explicit_diamond_engine_are_forwarded(self):
         captured: list[dict[str, Any]] = []

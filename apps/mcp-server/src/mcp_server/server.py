@@ -49,6 +49,7 @@ from fastmcp.server.auth import AccessToken, AuthProvider
 from fastmcp.server.dependencies import get_access_token
 
 from .manifest import MANIFEST, SERVER_NAME
+from .ownership import get_ownership_store
 from .ratelimit import GLOBAL_LIMITER, SUBMIT_LIMITER
 
 # ---------------------------------------------------------------------------
@@ -80,7 +81,16 @@ logger = logging.getLogger("mcp.audit")
 #: In-memory job ownership registry: ``job_id -> submitter_token``.
 #: Populated by ``blast_submit``; consulted (and enforced) by the poll tools.
 #: Process-local by design (B4); swap for Redis when scaling out (G3).
-_JOB_OWNERSHIP: dict[str, str] = {}
+#: The ownership registry is shared through Redis when it is reachable; the
+#: in-memory backend is only correct on a single replica (see ownership.py).
+_OWNERSHIP: Any = None
+
+
+async def _ownership() -> Any:
+    global _OWNERSHIP
+    if _OWNERSHIP is None:
+        _OWNERSHIP = await get_ownership_store()
+    return _OWNERSHIP
 
 
 def _client_token() -> str:
@@ -371,17 +381,21 @@ def _is_error(data: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _bind_job(job_id: str, submitter_token: str) -> None:
-    _JOB_OWNERSHIP[job_id] = submitter_token
+async def _bind_job(job_id: str, submitter_token: str) -> None:
+    """Bind the job to its submitter. First writer wins, so a replay cannot
+    re-point an existing job at a different token."""
+    await (await _ownership()).bind(job_id, submitter_token)
 
 
-def _check_ownership(job_id: str, submitter_token: str) -> dict[str, Any] | None:
+async def _check_ownership(
+    job_id: str, submitter_token: str
+) -> dict[str, Any] | None:
     """Return an error dict when the caller is not the job owner, else None.
 
     Fails closed: jobs with no binding (never submitted through this MCP
     server, or the registry was reset) are refused.
     """
-    bound = _JOB_OWNERSHIP.get(job_id)
+    bound = await (await _ownership()).bound_token(job_id)
     if bound is None:
         return {
             "error": "forbidden",
@@ -661,7 +675,7 @@ async def blast_submit(
     job_id = data.get("job_id")
     submitter_token = uuid.uuid4().hex
     if job_id:
-        _bind_job(str(job_id), submitter_token)
+        await _bind_job(str(job_id), submitter_token)
     return {
         "job_id": job_id,
         "status": data.get("status"),
@@ -690,7 +704,7 @@ async def blast_job_status(
     rate_err = _rate_limit_error(ctx)
     if rate_err is not None:
         return rate_err
-    denied = _check_ownership(job_id, submitter_token)
+    denied = await _check_ownership(job_id, submitter_token)
     if denied is not None:
         return denied
     data = await _safe_call(
