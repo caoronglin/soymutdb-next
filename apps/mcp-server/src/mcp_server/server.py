@@ -740,6 +740,98 @@ async def blast_job_status(
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# Resources (read-only views of the public API)
+# ---------------------------------------------------------------------------
+#
+# A resource is a URI a client can attach to a conversation. Each one is a thin
+# read over the same endpoint its tool already uses -- no new semantics, no new
+# permissions, and the same released-and-public-only visibility the API applies.
+
+
+@mcp.resource("soymutdb://release/active")
+async def release_active_resource() -> dict[str, Any]:
+    """The release the public site is currently serving."""
+    data = await _safe_call(_api_request("GET", "/api/v1/releases/active"))
+    if _is_error(data):
+        return data
+    return {
+        "id": data.get("id"),
+        "version": data.get("version"),
+        "name": data.get("name"),
+        "published_at": data.get("published_at"),
+    }
+
+
+@mcp.resource("soymutdb://gene/{gene_id}")
+async def gene_resource(gene_id: str) -> dict[str, Any]:
+    """One gene record, by public accession."""
+    return await gene_by_id(gene_id)
+
+
+@mcp.resource("soymutdb://stats/summary")
+async def stats_resource() -> dict[str, Any]:
+    """Catalogue totals for the active release."""
+    return await stats_summary()
+
+
+@mcp.resource("soymutdb://news")
+async def news_resource() -> dict[str, Any]:
+    """Published news items, newest first."""
+    return await news_list()
+
+
+# ---------------------------------------------------------------------------
+# Prompts (guidance only -- they carry no data)
+# ---------------------------------------------------------------------------
+
+
+@mcp.prompt()
+def gene_lookup(gene_id: str = "") -> str:
+    """How to look up a gene and read its coordinates."""
+    target = f" for `{gene_id}`" if gene_id else ""
+    return (
+        f"Look up the gene{target} with the `gene_by_id` tool.\n\n"
+        "Read the answer as follows:\n"
+        "- `assembly_name` and `release_name` give the coordinate namespace; v4 and v5\n"
+        "  are separate namespaces and a position only means something inside one.\n"
+        "- `chromosome`, `start`, `end`, `strand` are 1-based inclusive coordinates.\n"
+        "- A count rendered as `null` means the API did not report it -- it is not zero.\n"
+        "  Never state a count the API did not return."
+    )
+
+
+@mcp.prompt()
+def variant_region(
+    assembly_id: str = "", chromosome: str = "", start: str = "", end: str = ""
+) -> str:
+    """How to query variants in a region and read the envelope."""
+    example = (
+        f"assembly_id={assembly_id}, chromosome={chromosome}, start={start}, end={end}"
+        if all([assembly_id, chromosome, start, end])
+        else "your assembly_id, chromosome, start and end"
+    )
+    return (
+        f"Call `variant_by_region` with {example}.\n\n"
+        "The response is paginated: follow `next_cursor` until it is null rather than\n"
+        "assuming the first page is the whole result. Coordinates are 1-based inclusive\n"
+        "and scoped to one assembly; do not compare positions across assemblies."
+    )
+
+
+@mcp.prompt()
+def blast_submission(program: str = "blastn") -> str:
+    """How to submit a BLAST job and follow it to completion."""
+    return (
+        f"Submit with `blast_submit` using program `{program}`. The call returns a\n"
+        "`job_id` and a `submitter_token`.\n\n"
+        "Keep the token: `blast_job_status` refuses a job that is not bound to the token\n"
+        "you present, and that refusal is deliberate (it prevents reading someone else's\n"
+        "job). Poll with the same token until `status` is `succeeded` or `failed`; on\n"
+        "`failed`, report `error_message` verbatim instead of guessing a cause."
+    )
+
+
 def main() -> None:
     """Run the FastMCP server over Streamable HTTP."""
     parser = argparse.ArgumentParser(
