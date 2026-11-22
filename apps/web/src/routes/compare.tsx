@@ -27,9 +27,13 @@ import { SITE_VARIANT } from "../lib/site-variant";
 const MAX_COMPARE = 4;
 
 const IMPACT_COLORS: Record<string, string> = {
-  HIGH: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30",
-  MODERATE: "bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30",
-  LOW: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
+  // Light-theme badge text must hold 4.5:1 on its own tinted background
+  // (measured with the v4 palette: red-700 4.38, orange-600 3.05,
+  // blue-600 4.35); the -800 steps pass with margin. Dark theme keeps the
+  // -400 steps on its dark bg.
+  HIGH: "bg-red-500/15 text-red-800 dark:text-red-400 border-red-500/30",
+  MODERATE: "bg-orange-500/15 text-orange-800 dark:text-orange-400 border-orange-500/30",
+  LOW: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
   MODIFIER: "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30",
 };
 
@@ -41,6 +45,19 @@ export const Route = createFileRoute("/compare")({
 });
 
 function ComparePage() {
+  // The comparison table scrolls horizontally; a scrollable region needs
+  // keyboard access (axe scrollable-region-focusable) and a region name so
+  // screen readers announce what the arrow keys now move.
+  const compareTableRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const el = compareTableRef.current?.querySelector<HTMLElement>(
+      ".ant-table-content"
+    );
+    if (el) {
+      el.setAttribute("tabindex", "0");
+      el.setAttribute("role", "region");
+    }
+  }, []);
   const { t } = useTranslation();
   const { ids } = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -319,7 +336,7 @@ function ComparePage() {
                       <BarChart3 className="size-4" /> {t("compare.curated.comparisonTitle")}
                     </Typography.Title>
                   </div>
-                  <div data-testid="compare-table">
+                  <div data-testid="compare-table" ref={compareTableRef}>
                   <Table<ComparisonRow>
                     size="small"
                     bordered

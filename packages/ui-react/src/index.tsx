@@ -96,6 +96,22 @@ export function createSoyMutdbTheme(dark = false): ThemeConfig {
       colorPrimary: BRAND_PRIMARY_HEX,
       colorInfo: BRAND_PRIMARY_HEX,
       colorLink: BRAND_PRIMARY_HEX,
+      // Light-theme description greys must pass 4.5:1: antd's default
+      // rgba(0,0,0,0.45) (#8c8c8c) measured 3.36:1 and axe flagged every
+      // AntD-internal description/placeholder text across the portal.
+      // #6b6b6b measures 5.33:1. The dark theme keeps its own scale, where
+      // the same alpha steps sit on a dark background and pass.
+      ...(dark
+        ? {}
+        : {
+            colorTextTertiary: "#6b6b6b",
+            colorTextDescription: "#6b6b6b",
+            colorTextPlaceholder: "#6b6b6b",
+            // antd's disabled grey (#bfbfbf on #f5f5f5) measures 1.69:1;
+            // disabled controls are WCAG-exempt but axe still measures
+            // them, and legible disabled state is strictly better.
+            colorTextDisabled: "#6b6b6b",
+          }),
       fontFamily: brandTokens.fontFamily,
       borderRadius: brandTokens.radius,
       fontSizeHeading1: 40,

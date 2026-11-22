@@ -553,14 +553,19 @@ export function SiteHeader() {
           <div className="hidden md:block">
             <Button
               onClick={openPalette}
-              aria-label={t("nav.quickSearchLabel")}
+              // No aria-label: the name is computed from the content, so it
+              // equals the visible text ("Search..." plus the kbd hint) by
+              // construction and can never drift from it again. The kbd
+              // keeps its visible text in the name too -- hiding it from AT
+              // while showing it visually is exactly what
+              // label-content-name-mismatch exists to catch.
               className="site-header-search"
             >
               <SearchOutlined className="size-4 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 truncate text-left">
                 {t("nav.searchPlaceholder")}
               </span>
-              <kbd className="shrink-0 text-xs" aria-hidden>Ctrl K</kbd>
+              <kbd className="shrink-0 text-xs">Ctrl K</kbd>
             </Button>
           </div>
           <LanguageSwitcher

@@ -3866,6 +3866,7 @@
     "field": "Field",
     "notFound": "Not present in the active release:",
     "noRows": "None of these ids are available in the active release.",
+    "tableRegion": "Variant comparison table",
     "curated": {
       "eyebrow": "Variant comparison",
       "pageTitle": "Compare Mutant Variants",

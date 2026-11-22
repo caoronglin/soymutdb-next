@@ -116,7 +116,7 @@ function LoginComponent() {
         <div className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-primary-foreground/10 blur-3xl" aria-hidden />
 
         {/* Logo */}
-        <Link to="/" className="relative flex items-center gap-2 self-start outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground">
+        <Link to="/" className="relative flex items-center gap-2 self-start text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground">
           {brandIcon ? (
             <img
               src={brandIcon}
@@ -134,14 +134,14 @@ function LoginComponent() {
               <>
                 {wordmark.before}
                 {wordmark.accent ? (
-                  <span className="text-primary-foreground/70">{wordmark.accent}</span>
+                  <span className="text-primary-foreground/90">{wordmark.accent}</span>
                 ) : null}
                 {wordmark.after}
               </>
             ) : (
               <>
                 {t("brand.soy")}
-                <span className="text-primary-foreground/70">{t("brand.mut")}</span>
+                <span className="text-primary-foreground/90">{t("brand.mut")}</span>
                 {t("brand.db")}
               </>
             )}
@@ -156,7 +156,7 @@ function LoginComponent() {
             className="block font-display text-4xl font-semibold leading-[1.1] tracking-tight"
             step={40}
           />
-          <Reveal variant="fade-up" delay={300} as="p" className="mt-5 text-base leading-relaxed text-primary-foreground/80">
+          <Reveal variant="fade-up" delay={300} as="p" className="mt-5 text-base leading-relaxed text-primary-foreground">
             {t("loginPage.brandTagline")}
           </Reveal>
           <Stagger className="mt-8 flex flex-col gap-3" baseDelay={500} step={80}>
@@ -175,7 +175,7 @@ function LoginComponent() {
         </div>
 
         {/* Secure notes */}
-        <ul className="relative flex flex-col gap-2 text-xs text-primary-foreground/70">
+        <ul className="relative flex flex-col gap-2 text-xs text-primary-foreground">
           {SECURE_NOTES.map((n) => {
             const Icon = n.icon;
             return (

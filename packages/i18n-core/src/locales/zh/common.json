@@ -3866,6 +3866,7 @@
     "field": "字段",
     "notFound": "当前 release 中不存在：",
     "noRows": "这些 ID 在当前 release 中均不可用。",
+    "tableRegion": "变体对比表格",
     "curated": {
       "eyebrow": "变异对比",
       "pageTitle": "大豆突变体变异对比",

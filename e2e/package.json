@@ -25,6 +25,7 @@
     "test:internal:list": "playwright test -c playwright-internal.config.ts --list"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "^1.62.1",
     "@types/node": "^22.10.0",
     "playwright": "^1.62.1"

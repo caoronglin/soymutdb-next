@@ -344,6 +344,34 @@ export function AntdHome() {
   const navigate = useNavigate();
   const { reduced } = useAnimation();
 
+  // Slick hides non-active slides with aria-hidden but leaves their CTA
+  // buttons focusable -- a hidden focusable is an axe violation and a real
+  // keyboard trap. Make every hidden slide inert (and every active one
+  // interactive) each time slick toggles the attribute.
+  const carouselRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const root = carouselRef.current;
+    if (!root) return;
+    const sync = () => {
+      // Slick hides at two levels: the cloned/inactive .slick-slide and a
+      // nested content div inside the active one. Any focusable inside any
+      // aria-hidden element in this scope is a hidden focusable, so the
+      // sync covers every aria-hidden element, not just slide roots.
+      root.querySelectorAll<HTMLElement>("[aria-hidden=\"true\"]").forEach(
+        (hidden) => {
+          hidden.setAttribute("inert", "");
+        }
+      );
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, {
+      subtree: true,
+      attributeFilter: ["aria-hidden"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
   const goSearch = () => navigate({ to: "/search", search: { q: undefined } });
 
   return (
@@ -414,7 +442,7 @@ export function AntdHome() {
                 {t("home.openTool")} →
               </Link>
             </div>
-            <div className="home-photo-carousel flex-1" style={{ minHeight: 320 }}>
+            <div ref={carouselRef} className="home-photo-carousel flex-1" style={{ minHeight: 320 }}>
               <Carousel autoplay={!reduced} autoplaySpeed={5200} effect="fade" className="h-full">
                 {HERO_SLIDES.map((slide, i) => (
                   <div key={slide.titleKey} className="h-full">
