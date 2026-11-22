@@ -62,6 +62,11 @@ API_BASE: str = os.environ.get("SOYMUTDB_API_BASE", "http://localhost:8010").rst
 #: straight at the API and borrow whatever scope the service identity holds.
 API_TOKEN: str = os.environ.get("SOYMUTDB_MCP_API_TOKEN", "")
 
+#: The API's own limit for a seqfetch batch (seqfetch_service.MAX_GENES).
+#: Mirrored so this layer can refuse the same list the API would refuse,
+#: instead of quietly dropping the overflow.
+MAX_SEQFETCH_GENES = 200
+
 #: What a *client* presents to this server. Falls back to `API_TOKEN` so a
 #: single-token deployment keeps working, but setting it separates the two
 #: credentials: revoking MCP access then costs one value instead of rotating the
@@ -293,6 +298,48 @@ async def _api_request(
 # ---------------------------------------------------------------------------
 
 
+def _bounded_int(value: object, *, name: str, low: int, high: int) -> int | None:
+    """Parse and clamp an integer argument, or None when it is not a number.
+
+    A tool argument arrives as whatever the caller sent -- a model can hand it a
+    word. `int("abc")` raised ValueError, which escaped as a transport failure
+    instead of the documented error envelope, so the caller learned nothing about
+    which argument was wrong.
+    """
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return max(low, min(number, high))
+
+
+def _path_segment(value: str, *, name: str) -> str | None:
+    """Validate an identifier that is about to become part of a URL path.
+
+    Two tools interpolate a caller-supplied id straight into the request path.
+    A value containing a separator or a parent reference is not an accession --
+    it is a path, and forwarding it lets the caller name something outside the
+    endpoint the tool means to call. Percent-encoded forms are caught too,
+    because the API would decode them before routing.
+
+    Returns the value when it is a plain identifier, else None.
+    """
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate:
+        return None
+    if "/" in candidate or "\\" in candidate or ".." in candidate:
+        return None
+    # A percent-encoded separator decodes into one on the far side.
+    lowered = candidate.lower()
+    if "%2f" in lowered or "%5c" in lowered or "%2e%2e" in lowered:
+        return None
+    if candidate.startswith((".", "-")):
+        return None
+    return candidate
+
+
 def _caller_key(ctx: Context | None) -> str:
     """Per-client identity for rate limiting / quota accounting."""
     # FastMCP's client_id is metadata supplied by the client, not an
@@ -441,10 +488,20 @@ async def gene_by_id(
     rate_err = _rate_limit_error(ctx)
     if rate_err is not None:
         return rate_err
+    safe_gene_id = _path_segment(gene_id, name="gene_id")
+    if safe_gene_id is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'gene_id' must be a plain accession; a path, a separator or a "
+                "parent reference is not an identifier"
+            ),
+            "details": {"field": "gene_id"},
+        }
     params = {"assembly_id": assembly_id} if assembly_id is not None else None
     data = await _safe_call(
         _api_request(
-            "GET", f"/api/v1/genes/{gene_id}", params=params, release_id=release_id
+            "GET", f"/api/v1/genes/{safe_gene_id}", params=params, release_id=release_id
         )
     )
     if _is_error(data):
@@ -483,7 +540,14 @@ async def variant_by_region(
     if rate_err is not None:
         return rate_err
     # The API caps max_results at 10_000; clamp here so callers never 422.
-    max_results = max(1, min(int(max_results), 10_000))
+    bounded = _bounded_int(max_results, name="max_results", low=1, high=10_000)
+    if bounded is None:
+        return {
+            "error": "validation",
+            "message": f"'max_results' must be an integer, got {max_results!r}",
+            "details": {"field": "max_results"},
+        }
+    max_results = bounded
     data = await _safe_call(
         _api_request(
             "GET",
@@ -532,8 +596,18 @@ async def news_list(
     rate_err = _rate_limit_error(ctx)
     if rate_err is not None:
         return rate_err
-    page = max(1, int(page))
-    page_size = max(1, min(int(page_size), 200))
+    bounded_page = _bounded_int(page, name="page", low=1, high=1_000_000)
+    bounded_size = _bounded_int(page_size, name="page_size", low=1, high=200)
+    if bounded_page is None or bounded_size is None:
+        bad = "page" if bounded_page is None else "page_size"
+        given = page if bounded_page is None else page_size
+        return {
+            "error": "validation",
+            "message": f"'{bad}' must be an integer, got {given!r}",
+            "details": {"field": bad},
+        }
+    page = bounded_page
+    page_size = bounded_size
     params: dict[str, Any] = {"page": page, "page_size": page_size}
     if category:
         params["category"] = category
@@ -611,7 +685,22 @@ async def seqfetch(
     if assembly:
         payload["assembly"] = assembly
     if genes:
-        payload["genes"] = genes[:200]
+        # The API refuses more than 200 IDs (seqfetch_service.MAX_GENES). This
+        # layer used to truncate with genes[:200], which silently dropped the
+        # overflow and handed back a partial answer as if it were complete --
+        # and defeated the API's own refusal, because the API never saw the
+        # oversized list. Fail closed here instead: the caller learns the list
+        # was too long and can split it deliberately.
+        if len(genes) > MAX_SEQFETCH_GENES:
+            return {
+                "error": "validation",
+                "message": (
+                    f"'genes' accepts at most {MAX_SEQFETCH_GENES} IDs; "
+                    f"{len(genes)} were given"
+                ),
+                "details": {"limit": MAX_SEQFETCH_GENES, "given": len(genes)},
+            }
+        payload["genes"] = genes
     if region:
         payload["region"] = region
     data = await _safe_call(_api_request("POST", "/api/v1/tools/seqfetch", payload=payload))
@@ -704,11 +793,21 @@ async def blast_job_status(
     rate_err = _rate_limit_error(ctx)
     if rate_err is not None:
         return rate_err
+    safe_job_id = _path_segment(job_id, name="job_id")
+    if safe_job_id is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'job_id' must be a plain identifier; a path, a separator or a "
+                "parent reference is not an identifier"
+            ),
+            "details": {"field": "job_id"},
+        }
     denied = await _check_ownership(job_id, submitter_token)
     if denied is not None:
         return denied
     data = await _safe_call(
-        _api_request("GET", f"/api/v1/blast/jobs/{job_id}")
+        _api_request("GET", f"/api/v1/blast/jobs/{safe_job_id}")
     )
     if _is_error(data):
         return data
