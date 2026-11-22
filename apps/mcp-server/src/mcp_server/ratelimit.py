@@ -90,9 +90,7 @@ class FixedWindowLimiter:
                 window = _Window(started_at=now, count=0)
                 self._counters[key] = window
             if window.count >= self.limit:
-                retry_after = max(
-                    1, int(self.window - (now - window.started_at)) + 1
-                )
+                retry_after = max(1, int(self.window - (now - window.started_at)) + 1)
                 return False, retry_after
             window.count += 1
             return True, 0
@@ -132,7 +130,7 @@ class RedisLimiter:
 
     def __init__(
         self,
-        client: "redis_types.Redis",
+        client: redis_types.Redis,
         limit: int,
         window_seconds: float,
         *,
@@ -186,7 +184,7 @@ class RedisLimiter:
                 retry = (pttl // 1000) + 1 if pttl and pttl > 0 else int(self.window)
                 return False, max(1, retry)
             return True, 0
-        except Exception as exc:  # noqa: BLE001 - any redis error -> fallback
+        except Exception as exc:
             if _is_redis_error(exc):
                 self._warn_once()
                 return self._fallback.check(key, now)
@@ -201,7 +199,7 @@ class RedisLimiter:
                     self.client.delete(rkey)
             else:
                 self.client.delete(self._rkey(key))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if not _is_redis_error(exc):
                 raise
             self._warn_once()
@@ -215,11 +213,9 @@ class RedisLimiter:
         which only counts allowed calls.  Used by tests / observability.
         """
         try:
-            value = cast(
-                "str | None", self.client.get(self._rkey(key))
-            )
+            value = cast("str | None", self.client.get(self._rkey(key)))
             return int(value) if value is not None else 0
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if not _is_redis_error(exc):
                 raise
             self._warn_once()
@@ -227,8 +223,13 @@ class RedisLimiter:
 
     def __len__(self) -> int:
         try:
-            return sum(1 for _ in self.client.scan_iter(f"{self.key_prefix}{self.name}:*", count=100))
-        except Exception as exc:  # noqa: BLE001
+            return sum(
+                1
+                for _ in self.client.scan_iter(
+                    f"{self.key_prefix}{self.name}:*", count=100
+                )
+            )
+        except Exception as exc:
             if not _is_redis_error(exc):
                 raise
             self._warn_once()
@@ -259,7 +260,7 @@ def get_limiter(
     *,
     name: str = "",
     redis_url: str | None = None,
-    redis_client: "redis_types.Redis | None" = None,
+    redis_client: redis_types.Redis | None = None,
 ) -> FixedWindowLimiter | RedisLimiter:
     """Build a limiter, preferring Redis when it is reachable.
 
@@ -277,7 +278,8 @@ def get_limiter(
         return FixedWindowLimiter(limit, window_seconds, name=name)
     if redis is None:  # pragma: no cover - deps not installed
         logger.warning(
-            "rate limiter %r: redis package not installed; using in-memory backend", name
+            "rate limiter %r: redis package not installed; using in-memory backend",
+            name,
         )
         return FixedWindowLimiter(limit, window_seconds, name=name)
     try:
@@ -287,7 +289,7 @@ def get_limiter(
         client.ping()
         logger.info("rate limiter %r -> Redis backend (%s)", name, url)
         return RedisLimiter(client, limit, window_seconds, name=name)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         if not _is_redis_error(exc):
             raise
         logger.warning(
@@ -308,10 +310,10 @@ SUBMIT_LIMITER = get_limiter(10, 3600.0, name="blast_submit")
 
 __all__ = [
     "DEFAULT_REDIS_URL",
+    "GLOBAL_LIMITER",
     "KEY_PREFIX",
+    "SUBMIT_LIMITER",
     "FixedWindowLimiter",
     "RedisLimiter",
     "get_limiter",
-    "GLOBAL_LIMITER",
-    "SUBMIT_LIMITER",
 ]
