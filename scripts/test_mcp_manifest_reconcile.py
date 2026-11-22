@@ -98,12 +98,18 @@ def test_a_published_input_the_server_dropped_is_rejected() -> None:
 
 def test_a_tool_that_dropped_the_global_budget_is_rejected() -> None:
     _, server, _, _ = _sources()
+    # Match by structure, not by exact formatting: the line is an assignment
+    # to ``rate_err`` calling ``_rate_limit_error`` with any keyword arguments.
+    # Pinning the exact ``(ctx)`` form stopped matching the day
+    # ``blast_submit`` grew ``submit_quota=True`` (5bd3408a), and the ablation
+    # has silently not covered it since -- the count fell to 6 while the test
+    # kept asserting 7.
     keep = "\n".join(
         line
         for line in server.splitlines()
-        if not line.lstrip().startswith("rate_err = _rate_limit_error(ctx)")
+        if not line.lstrip().startswith("rate_err = _rate_limit_error(")
     )
-    # news_list (and every other plain tool) loses its guard.
+    # Every tool, blast_submit included, loses its guard.
     failures = _failures(server=keep)
     assert any("bypasses the global 60/min budget" in f for f in failures), failures
     assert sum("bypasses the global" in f for f in failures) == 7, failures
