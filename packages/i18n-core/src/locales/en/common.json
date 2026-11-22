@@ -948,6 +948,7 @@
     "showLess": "Show Less",
     "copy": "Copy",
     "copied": "Copied",
+    "copyFailed": "Failed to copy",
     "download": "Download",
     "upload": "Upload",
     "file": "File",

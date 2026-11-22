@@ -10,6 +10,7 @@ import { createQueryClient } from "./lib/query-client";
 import { ThemeProvider } from "./lib/theme-provider";
 import { AnimationProvider } from "./lib/animation-context";
 import { initI18nOnce } from "./lib/i18n";
+import i18n from "@soymutdb/i18n";
 import { registry, SERVICES } from "./lib/di";
 import { bus } from "./lib/event-bus";
 import {
@@ -182,12 +183,15 @@ export default function ReactApp() {
  *
  * Deliberately inert: no router, no providers, no state. Its only job is to keep
  * the page from flashing empty, which is what the previous fallback cost more to
- * achieve than it was worth.
+ * achieve than it was worth. The one piece of copy it carries is read from the
+ * shared catalog synchronously (initI18nOnce ran at module import), through
+ * the i18n singleton directly -- a hook subscription here would be state this
+ * component promised not to have.
  */
 function BootSkeleton() {
   return (
     <div className="container-prose section-rhythm" aria-busy="true" aria-live="polite">
-      <span className="sr-only">Loading</span>
+      <span className="sr-only">{i18n.t("common.loading")}</span>
       <div className="mt-16 h-8 w-2/3 animate-pulse rounded bg-muted" />
       <div className="mt-6 h-4 w-full animate-pulse rounded bg-muted/70" />
       <div className="mt-3 h-4 w-5/6 animate-pulse rounded bg-muted/70" />
