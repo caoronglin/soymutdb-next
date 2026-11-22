@@ -37,6 +37,7 @@ Run (local)::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -341,11 +342,26 @@ def _path_segment(value: str, *, name: str) -> str | None:
 
 
 def _caller_key(ctx: Context | None) -> str:
-    """Per-client identity for rate limiting / quota accounting."""
-    # FastMCP's client_id is metadata supplied by the client, not an
-    # authentication fact. Until an authenticated principal is exposed by the
-    # transport, fail closed to one shared anonymous budget.
-    return "authenticated" if API_TOKEN else "anonymous"
+    """Per-caller identity for rate limiting / quota accounting.
+
+    FastMCP's ``client_id`` is metadata supplied by the client, not an
+    authentication fact -- it cannot key a budget. The authenticated principal
+    is one: ``_McpTokenAuth`` verified the presented bearer against the
+    configured credentials before any tool ran, so the 60/min window and the
+    10/hour submission quota belong to the token, not to the process. Without
+    an authenticated principal, fail closed to one shared anonymous budget --
+    one key for every unverified caller, never a fresh key per request.
+    """
+    try:
+        access_token = get_access_token()
+    except Exception:  # no principal in this context (probe, unit test)
+        access_token = None
+    presented = getattr(access_token, "token", None)
+    if presented:
+        # A digest, not the credential: limiter keys reach Redis and logs, and
+        # a bearer must not be readable there.
+        return "tok-" + hashlib.sha256(presented.encode()).hexdigest()[:16]
+    return "anonymous"
 
 
 def _enforce_rate_limit(ctx: Context | None, *, submit_quota: bool = False) -> None:

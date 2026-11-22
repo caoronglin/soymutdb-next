@@ -28,7 +28,13 @@ class TestToolRegistry:
 
         read = {t["name"] for t in TOOLS if t["type"] == "read"}
         write = {t["name"] for t in TOOLS if t["type"] == "write"}
-        assert read == {"gene_by_id", "variant_by_region", "news_list", "stats_summary", "seqfetch"}
+        assert read == {
+            "gene_by_id",
+            "variant_by_region",
+            "news_list",
+            "stats_summary",
+            "seqfetch",
+        }
         assert write == {"blast_submit", "blast_job_status"}
 
 
@@ -69,7 +75,9 @@ class TestServerImport:
 
 
 class TestPhaseOneDeploymentBoundary:
-    def test_mcp_bearer_auth_rejects_missing_empty_wrong_scheme_and_token(self, monkeypatch):
+    def test_mcp_bearer_auth_rejects_missing_empty_wrong_scheme_and_token(
+        self, monkeypatch
+    ):
         from mcp_server import server
 
         monkeypatch.setattr(server, "API_TOKEN", "expected-token")
@@ -96,6 +104,49 @@ class TestPhaseOneDeploymentBoundary:
         probe = cast(Any, ContextWithClientId())
         assert server._caller_key(probe) == "anonymous"
 
+    def test_caller_budgets_key_by_the_verified_token_not_the_process(
+        self, monkeypatch
+    ):
+        """Per-token_id budgets: the contract item the shared key broke.
+
+        The old key was "authenticated" for every verified caller, so one
+        client's spent 60/min window starved all the others. A verified
+        principal now keys its own budget -- and the key must be a digest,
+        because limiter keys reach Redis and logs.
+        """
+        from fastmcp.server.auth import AccessToken
+
+        from mcp_server import server
+
+        def with_token(token: str):
+            monkeypatch.setattr(
+                server,
+                "get_access_token",
+                lambda: AccessToken(token=token, client_id="probe", scopes=["read"]),
+            )
+
+        with_token("client-secret-one")
+        first = server._caller_key(None)
+        with_token("client-secret-two")
+        second = server._caller_key(None)
+
+        assert first != second, "distinct credentials must hold distinct budgets"
+        assert "client-secret-one" not in first, "the key must not carry the credential"
+        assert first.startswith("tok-")
+        with_token("client-secret-one")
+        assert server._caller_key(None) == first, "the same credential keys one budget"
+
+    def test_a_caller_without_a_principal_stays_on_the_shared_anonymous_budget(
+        self, monkeypatch
+    ):
+        from mcp_server import server
+
+        def missing():
+            raise LookupError("no principal in this context")
+
+        monkeypatch.setattr(server, "get_access_token", missing)
+        assert server._caller_key(None) == "anonymous"
+
     def test_compose_injects_password_protected_shared_redis_and_healthcheck(self):
         compose = Path(__file__).parents[3] / "docker-compose.yml"
         text = compose.read_text(encoding="utf-8")
@@ -106,18 +157,24 @@ class TestPhaseOneDeploymentBoundary:
         assert "healthcheck:" in block
         assert "localhost:9000" in block
         assert "method='POST'" in block
-        assert "Authorization': 'Bearer ' + os.environ['SOYMUTDB_MCP_API_TOKEN']" in block
+        assert (
+            "Authorization': 'Bearer ' + os.environ['SOYMUTDB_MCP_API_TOKEN']" in block
+        )
 
     def test_nginx_mcp_boundary_requires_bearer_without_affecting_health(self):
         config = Path(__file__).parents[3] / "infra/nginx/conf.d/default.conf"
         text = config.read_text(encoding="utf-8")
-        slash = text[text.index("location = /mcp/ {"):text.index("location = /mcp {")]
-        assert "if ($http_authorization = \"\")" in slash
+        slash = text[text.index("location = /mcp/ {") : text.index("location = /mcp {")]
+        assert 'if ($http_authorization = "")' in slash
         assert "return 308 /mcp;" in slash
 
-        mcp = text[text.index("location = /mcp {"):text.index("location / {", text.index("location = /mcp {"))]
+        mcp = text[
+            text.index("location = /mcp {") : text.index(
+                "location / {", text.index("location = /mcp {")
+            )
+        ]
         assert "limit_req zone=auth" in mcp
-        assert "if ($http_authorization = \"\")" in mcp
+        assert 'if ($http_authorization = "")' in mcp
         assert "proxy_set_header X-Request-ID" in mcp
         assert "location = /health" in text
 
@@ -140,7 +197,9 @@ class TestCredentialSeparation:
     def test_service_token_is_not_accepted_as_an_inbound_credential(self, monkeypatch):
         from mcp_server import server
 
-        self._configure(monkeypatch, api="svc-token", client="read-token", write="write-token")
+        self._configure(
+            monkeypatch, api="svc-token", client="read-token", write="write-token"
+        )
 
         assert server._scopes_for("Bearer svc-token") is None
         assert server._scopes_for("Bearer read-token") == ["read"]
@@ -158,7 +217,9 @@ class TestCredentialSeparation:
     def test_write_tool_refuses_a_read_credential(self, monkeypatch):
         from mcp_server import server
 
-        self._configure(monkeypatch, api="svc-token", client="read-token", write="write-token")
+        self._configure(
+            monkeypatch, api="svc-token", client="read-token", write="write-token"
+        )
 
         # No request context means no write scope, so the gate fails closed.
         result = asyncio.run(server.blast_submit("ACGTACGTACGTACGTACGT"))
