@@ -1967,3 +1967,42 @@ soymutdb-jobs @ file:///workspace/packages/jobs-py
         "numpy",
     ]
     assert governance.evaluate_pip_audit_report(report, []) == (True, [], [])
+
+
+def test_an_acceptance_is_scoped_to_its_ecosystem() -> None:
+    """A signed npm acceptance must not be called stale by pip-audit.
+
+    The record is shared by both analyzers. Before the ecosystem field existed,
+    an nth-check acceptance that pnpm-audit consumed correctly was reported as
+    a stale entry by all three pip-audit checks -- which either fails a green
+    gate or tempts a reviewer to delete a real acceptance. Scope is explicit:
+    an omitted field keeps the old "all" meaning, "npm" is consumed only by
+    pnpm-audit, and "python" only by pip-audit.
+    """
+    governance = _governance_module()
+    scoped = [
+        {
+            "advisory": "GHSA-rp65-9cf3-cjxr",
+            "package": "nth-check",
+            "vulnerable_range": "<2.0.1",
+            "rationale": "build-time only",
+            "accepted_by": "operator",
+            "accepted_on": "2026-11-22",
+            "expires_on": "2027-02-18",
+            "ecosystem": "npm",
+        },
+        {
+            "advisory": "GHSA-unrelated",
+            "package": "certifi",
+            "vulnerable_range": "<1",
+            "rationale": "python only",
+            "accepted_by": "operator",
+            "accepted_on": "2026-11-22",
+            "expires_on": "2027-02-18",
+            "ecosystem": "python",
+        },
+    ]
+    npm = governance._for_ecosystem(scoped, "npm")
+    python = governance._for_ecosystem(scoped, "python")
+    assert [entry["package"] for entry in npm] == ["nth-check"]
+    assert [entry["package"] for entry in python] == ["certifi"]

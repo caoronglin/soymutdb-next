@@ -15,5 +15,17 @@
     "`expires_on` may not be more than MAX_ACCEPTANCE_DAYS in the future.",
     "Raising this file's ceiling is a reviewable diff like any other."
   ],
-  "acceptances": []
+  "acceptances": [
+    {
+      "advisory": "GHSA-rp65-9cf3-cjxr",
+      "package": "nth-check",
+      "vulnerable_range": "<2.0.1",
+      "patched_versions": ">=2.0.1",
+      "rationale": "Operator-qualified 2026-11-22. Reachable only as a build-time SVG optimizer: apps/docs>dumi>html2sketch>svgo-browser@1.3.8>css-select@2.1.0>nth-check@1.0.2 (the report marks the finding dev=true). All three obvious repairs were measured and break the build: overriding nth-check@2 exports an object css-select@2 calls as a function (TypeError); svgo-browser@1.3.8 is already the newest release; css-select@4 changes the selector API svgo-browser calls. No path reaches a runtime artifact or an untrusted selector: dumi is documentation tooling and the optimizer consumes this repository's checked-in SVG assets only. Re-review before the expiry or upon any upgrade of dumi/html2sketch/svgo-browser.",
+      "accepted_by": "operator (2026-11-22 全部完成授权)",
+      "accepted_on": "2026-11-22",
+      "expires_on": "2027-02-18",
+      "ecosystem": "npm"
+    }
+  ]
 }
