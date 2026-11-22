@@ -9,9 +9,9 @@
  *
  * Third-party embeds are excluded explicitly, each with its reason, because
  * their internals are not this repository's markup to fix:
- *   * /browser hosts JBrowse 2's own widget (an embedded web application
- *     with its own DOM contract) inside `.jbrowse-embed` — findings inside
- *     it are upstream findings, reported there, not patched here.
+ *   * /browser hosts JBrowse 2, a third-party web application in its own
+ *     iframe (`[data-testid="browser-iframe"]`) — findings inside it are
+ *     upstream findings, reported there, not patched here.
  * Rules are never disabled wholesale; the exclusion is scoped to the embed
  * container and the exclusion itself is asserted (an empty container would
  * make the exclusion vacuous, so the embed must be present for the run to
