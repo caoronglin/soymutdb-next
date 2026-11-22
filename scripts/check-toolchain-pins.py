@@ -32,6 +32,7 @@ import argparse
 import json
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -480,6 +481,135 @@ def check_runtime_dockerfiles(errors: list[str]) -> None:
                 _fail(errors, f"{relative}: node base image {tag!r} != {EXPECTED_NODE!r}")
 
 
+# ---------------------------------------------------------------------------
+# Production compose image pins
+# ---------------------------------------------------------------------------
+
+#: Tag-only image references the operator has explicitly accepted. The
+#: registries refuse an anonymous manifest read from this environment --
+#: quay.io answers 401 for the two minio repositories and the
+#: redis-exporter repository answers "denied" -- so a digest cannot be
+#: resolved here to pin. The acceptance is narrow and expiring, exactly like
+#: an advisory acceptance: a release tag (never a floating one), a written
+#: rationale, a named accepter, and a review deadline the gate enforces.
+#: Raising this table is a reviewable diff; a digest reference stays the
+#: default everywhere else.
+TAG_PIN_EXCEPTIONS = {
+    "quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z": {
+        "rationale": (
+            "quay.io refuses anonymous manifest reads from the build "
+            "environment (401), so this digest cannot be resolved here. The "
+            "tag is a dated MinIO release; the registry had previously "
+            "answered a HEAD 200 with index digest sha256:1dce27c494a1..."
+        ),
+        "accepted_by": "operator 2026-11-22 (全部完成授权)",
+        "review_before": "2027-02-18",
+    },
+    "quay.io/minio/mc:RELEASE.2024-11-21T17-21-54Z": {
+        "rationale": (
+            "Same 401 on quay.io. Dated mc release tag; the registry had "
+            "previously answered a HEAD 200 with index digest "
+            "sha256:993e8c454a7e..."
+        ),
+        "accepted_by": "operator 2026-11-22 (全部完成授权)",
+        "review_before": "2027-02-18",
+    },
+    "oliver006/redis-exporter:v1.60.0": {
+        "rationale": (
+            "Docker Hub answers denied for this repository from the build "
+            "environment. The tag is an exact exporter release; monitoring "
+            "only, never on the data path."
+        ),
+        "accepted_by": "operator 2026-11-22 (全部完成授权)",
+        "review_before": "2027-02-18",
+    },
+}
+
+PRODUCTION_COMPOSE_FILES = (
+    "docker-compose.yml",
+    "docker-compose.preview.yml",
+)
+_IMAGE_LINE = re.compile(r"^\s*image:\s*(.+?)\s*$", re.MULTILINE)
+_DIGEST_TAIL = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+def check_compose_image_pins(errors: list[str], *, today: date | None = None) -> None:
+    """Every production compose image is digest-pinned, or explicitly accepted.
+
+    A tag is a mutable pointer, so a literal tag reference needs a signed
+    exception from TAG_PIN_EXCEPTIONS -- one with every field present and a
+    review deadline still in the future. A ``${VAR:?message}`` reference is
+    the deploy-time contract: the message itself must demand image@sha256,
+    or a requirement relaxed in the compose file would pass silently here.
+    Stale exception entries fail too: an acceptance that outlived the
+    reference it was written for is not a record of a live risk.
+    """
+    if today is None:
+        today = date.today()
+    referenced: set[str] = set()
+    for relative in PRODUCTION_COMPOSE_FILES:
+        path = ROOT / relative
+        if not path.is_file():
+            _fail(errors, f"missing production compose file: {relative}")
+            continue
+        for match in _IMAGE_LINE.finditer(path.read_text(encoding="utf-8")):
+            ref = match.group(1).strip().strip("\"'")
+            if ref.startswith("${") and ":?" in ref:
+                if "image@sha256" not in ref:
+                    _fail(
+                        errors,
+                        f"{relative}: {ref} no longer demands image@sha256 in "
+                        "its required-variable message",
+                    )
+                continue
+            if _DIGEST_TAIL.search(ref):
+                continue
+            entry = TAG_PIN_EXCEPTIONS.get(ref)
+            if entry is None:
+                _fail(
+                    errors,
+                    f"{relative}: {ref} is tag-only with no signed exception; "
+                    "pin it by @sha256 or add a TAG_PIN_EXCEPTIONS entry",
+                )
+                continue
+            referenced.add(ref)
+            missing = [
+                field
+                for field in ("rationale", "accepted_by", "review_before")
+                if not str(entry.get(field, "")).strip()
+            ]
+            if missing:
+                _fail(
+                    errors,
+                    f"{relative}: the exception for {ref} is missing "
+                    + ", ".join(missing)
+                    + "; an unsigned acceptance is not an acceptance",
+                )
+                continue
+            try:
+                review_before = date.fromisoformat(str(entry["review_before"]))
+            except ValueError:
+                _fail(
+                    errors,
+                    f"{relative}: the exception for {ref} carries a malformed "
+                    f"review_before {entry['review_before']!r}",
+                )
+                continue
+            if review_before < today:
+                _fail(
+                    errors,
+                    f"{relative}: the tag-pin acceptance for {ref} passed its "
+                    f"review deadline {review_before.isoformat()}; re-review "
+                    "and pin by digest, or renew the acceptance",
+                )
+    for ref in sorted(set(TAG_PIN_EXCEPTIONS) - referenced):
+        _fail(
+            errors,
+            f"TAG_PIN_EXCEPTIONS carries {ref} but no production compose file "
+            "references it; a stale acceptance is not a record of a live risk",
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="emit a JSON result")
@@ -498,6 +628,7 @@ def main() -> int:
     check_pin_sources(errors)
     check_cnb_pipeline_node_images(errors)
     check_workflow_pins(errors)
+    check_compose_image_pins(errors)
 
     if args.json:
         print(json.dumps({"ok": not errors, "errors": errors}, indent=2))

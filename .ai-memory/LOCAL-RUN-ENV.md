@@ -18,8 +18,8 @@ node -v    # v26.13.0
 pnpm -v    # 12.11.2（与 package.json 的 packageManager pin 一致）
 ```
 
-- 仓库 `.nvmrc` pin **26.13.0**，`package.json` 的 `engines` 要求 `>=26.13.0 <27`。
-  `/usr/local/bin/node` → `/usr/local/lib/node/current/bin/node` 正是 26.13.0，**符合 pin**。
+- 仓库 `.nvmrc` pin **26.13.1**，`package.json` 的 `engines` 要求 `>=26 <27`。
+  `/usr/local/bin/node` → `/usr/local/lib/node/current/bin/node` 是 26.13.0，**满足 engines 区间但不等于 .nvmrc 精确 pin**；需要严格 26.13.1 时须另行安装。
 - **PATH 里默认排在前面的是 Pi 自带的 Node 22.23.3**
   （`/root/.local/share/pi-node/current/bin`）。它是 Pi 运行时自用的，
   **不要与仓库命令混用**：仓库的 `engines` 不接受 22.x。

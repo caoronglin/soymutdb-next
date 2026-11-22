@@ -14,9 +14,9 @@
 
 `.ai-memory/LOCAL-RUN-ENV.md` 已按**本机实测**重写。旧正文描述的是另一台宿主
 （`/mnt/data02/T25ronglin/...`、mamba/miniforge、`.mamba-root/envs/py315`、`webdb` 环境里的 PG），
-那些路径在本机**全部不存在**。现行事实：Node 26.13.0 + pnpm 12.11.2 在 `/usr/local/bin`
-（默认 PATH 首位是 Pi 自带 Node 22，必须显式前置）；API/Worker venv 均为 Python 3.15.0；
-PostgreSQL 用 `scripts/with-postgres-service.sh` 起一次性 18.6 容器；本机是 root，可绑 80。
+那些路径在本机**全部不存在**。现行事实：本机 Node 26.13.0 + pnpm 12.11.2 在 `/usr/local/bin`
+（默认 PATH 首位是 Pi 自带 Node 22，必须显式前置；仓库 `.nvmrc` pin 为 26.13.1，本机 26.13.0 满足 engines 区间）；API/Worker venv 均为 Python 3.15.0；
+PostgreSQL 用 `scripts/with-postgres-service.sh` 起一次性 18.7 容器；本机是 root，可绑 80。
 
 ### 真实数据导入（不是 fixture）
 

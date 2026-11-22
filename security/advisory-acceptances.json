@@ -25,7 +25,8 @@
       "accepted_by": "operator (2026-11-22 全部完成授权)",
       "accepted_on": "2026-11-22",
       "expires_on": "2027-02-18",
-      "ecosystem": "npm"
+      "ecosystem": "npm",
+      "reachability": "Not reachable at runtime: the finding path is apps__docs>dumi>html2sketch>svgo-browser>css-select>nth-check, marked dev=true by the audit report -- documentation tooling only, never bundled into web/admin/jbrowse artifacts. The optimizer consumes this repository's own checked-in SVG assets; no untrusted selector input reaches it."
     }
   ]
 }

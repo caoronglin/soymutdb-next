@@ -155,7 +155,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
 # pnpm is installed with npm, NOT corepack.
 #
 # Node 25+ no longer ships corepack in its distribution, so `corepack enable`
-# here failed with `corepack: command not found` on the Node 26.13.0 tarball
+# here failed with `corepack: command not found` on the Node 26.13.1 tarball
 # (CNB build cnb-on5-1k4i8kkap, stage Prepare, 2026-10-10) and the pipeline
 # image could not be built at all. npm is still bundled with Node, and
 # `npm install -g pnpm@<pinned>` puts the exact reviewed version on PATH --

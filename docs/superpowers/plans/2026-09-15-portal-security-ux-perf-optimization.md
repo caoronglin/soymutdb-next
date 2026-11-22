@@ -445,7 +445,7 @@ python3 scripts/check_nginx_security_headers.py
 docker run --rm \
   -v "$PWD/infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
   -v "$PWD/infra/nginx/conf.d:/etc/nginx/conf.d:ro" \
-  nginx:1.27-alpine nginx -t
+  nginx:1.30.7-alpine nginx -t
 # 容器配置（web/admin/jbrowse）在镜像构建时由 build-release-image.sh 的 nginx -t 冒烟覆盖
 python3 -m pytest scripts/test_dockerfile_contracts.py scripts/test_development_compose_contract.py -q
 bash scripts/smoke.sh --profile contracts

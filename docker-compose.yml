@@ -555,15 +555,18 @@ services:
   # ------------------------------------------------------------------
   # NOTE ON IMAGE PINS
   # Every image above that this repository could resolve is pinned by digest.
-  # Three are still tag-only because the registry refused the read from the
+  # Three remain tag-only because the registry refused the read from the
   # build host: quay.io/minio/minio and quay.io/minio/mc answer 401 to an
   # anonymous pull, and oliver006/redis-exporter:v1.60.0 answers "denied" while
-  # other Docker Hub repositories resolve. They must be pinned before a
-  # production cutover; a tag is a mutable pointer.
+  # other Docker Hub repositories resolve. The operator signed those three tag
+  # pins on 2026-11-22: each carries a written rationale and a review deadline
+  # enforced by scripts/check-toolchain-pins.py (TAG_PIN_EXCEPTIONS), which
+  # fails on a missing field, a passed review date, or any new tag-only image.
   #
   # To finish this, run where those registries are reachable:
   #   docker pull <image> && docker inspect --format '{{.RepoDigests}}' <image>
-  # and append the result as `@sha256:…` to the tag below.
+  # and append the result as `@sha256:…` to the tag below (then delete the
+  # exception entry -- a stale acceptance fails the gate).
 
   # Go gateway — serving layer for the admin console (opt-in, phase A).
   #

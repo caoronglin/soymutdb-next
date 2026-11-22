@@ -497,7 +497,7 @@ The full governance runner additionally requires network access to the package r
 ### JS side, as run for the `follow-redirects` / `hono` batch
 
 ```bash
-# Node 26.13.0 (.nvmrc pin) and pnpm 12.11.2 (package.json pin)
+# Node 26.13.1 (.nvmrc pin) and pnpm 12.11.2 (package.json pin)
 pnpm install --lockfile-only                                    # regenerate the lock
 pnpm install --frozen-lockfile --ignore-scripts                 # lock is up to date + installable
 pnpm dedupe --check                                             # blocking duplicate-version gate
@@ -512,7 +512,7 @@ Same toolchain and the same first four commands; the additions are the gate
 evaluation and the dual-site artifact build:
 
 ```bash
-# Node 26.13.0 (.nvmrc pin) and pnpm 12.11.2 (package.json pin)
+# Node 26.13.1 (.nvmrc pin) and pnpm 12.11.2 (package.json pin)
 pnpm install --lockfile-only                                    # regenerate the lock
 pnpm install --frozen-lockfile --ignore-scripts                 # lock is up to date + installable
 pnpm dedupe --check                                             # blocking duplicate-version gate

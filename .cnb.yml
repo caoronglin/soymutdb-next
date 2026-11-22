@@ -32,7 +32,7 @@
 # Both delegate to scripts/{start-cloud-dev,acceptance}.sh; see
 # docs/ops/cnb-startup-acceptance.md.
 #
-# Version pins (Node 26.13.0 / pnpm 12.11.2 / Python 3.15 / uv 0.13.1) mirror
+# Version pins (Node 26.13.1 / pnpm 12.11.2 / Python 3.15 / uv 0.13.1) mirror
 # package.json, .nvmrc and the Dockerfiles; the contract test fails when any of
 # these disagree.
 #
@@ -174,7 +174,7 @@ main:
         # passed, then two could not run at all.
         #
         # The pipeline image is the repository's own artifact, built
-        # `FROM python:3.15` with Node 26.13.0 unpacked on top
+        # `FROM python:3.15` with Node 26.13.1 unpacked on top
         # (.cnb/env/Dockerfile.frontend), so it is the one image carrying both
         # pins. It is deliberately NOT `FROM node:26.13.1` plus
         # `COPY --from=python:3.15`: node:26.13.1 is bookworm (glibc 2.36)
@@ -293,7 +293,7 @@ main:
         # passed, then two could not run at all.
         #
         # The pipeline image is the repository's own artifact, built
-        # `FROM python:3.15` with Node 26.13.0 unpacked on top
+        # `FROM python:3.15` with Node 26.13.1 unpacked on top
         # (.cnb/env/Dockerfile.frontend), so it is the one image carrying both
         # pins. It is deliberately NOT `FROM node:26.13.1` plus
         # `COPY --from=python:3.15`: node:26.13.1 is bookworm (glibc 2.36)
@@ -882,7 +882,7 @@ $:
         # passed, then two could not run at all.
         #
         # The pipeline image is the repository's own artifact, built
-        # `FROM python:3.15` with Node 26.13.0 unpacked on top
+        # `FROM python:3.15` with Node 26.13.1 unpacked on top
         # (.cnb/env/Dockerfile.frontend), so it is the one image carrying both
         # pins. It is deliberately NOT `FROM node:26.13.1` plus
         # `COPY --from=python:3.15`: node:26.13.1 is bookworm (glibc 2.36)
