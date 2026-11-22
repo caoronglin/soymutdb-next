@@ -21,7 +21,7 @@ class TestToolRegistry:
         names = set(_tool_names())
         expected = {t["name"] for t in TOOLS}
         assert expected == names
-        assert len(names) == 7  # analyses_query removed (no submit tool could own it)
+        assert len(names) == 18
 
     def test_tool_read_write_split(self):
         from mcp_server.manifest import TOOLS
@@ -34,6 +34,17 @@ class TestToolRegistry:
             "news_list",
             "stats_summary",
             "seqfetch",
+            "mutant_lines",
+            "mutant_by_public_id",
+            "gene_search",
+            "global_search",
+            "search_suggest",
+            "variant_by_id",
+            "featured_news",
+            "blast_databases",
+            "downloads_list",
+            "news_detail",
+            "sequence_capabilities",
         }
         assert write == {"blast_submit", "blast_job_status"}
 
@@ -139,12 +150,12 @@ class TestPhaseOneDeploymentBoundary:
     def test_a_caller_without_a_principal_stays_on_the_shared_anonymous_budget(
         self, monkeypatch
     ):
+        """The SDK's contract is to RETURN None outside a request context, not
+        to raise; the None check is the whole story and a raising SDK would be
+        a loud bug, never a silently shared budget."""
         from mcp_server import server
 
-        def missing():
-            raise LookupError("no principal in this context")
-
-        monkeypatch.setattr(server, "get_access_token", missing)
+        monkeypatch.setattr(server, "get_access_token", lambda: None)
         assert server._caller_key(None) == "anonymous"
 
     def test_compose_injects_password_protected_shared_redis_and_healthcheck(self):

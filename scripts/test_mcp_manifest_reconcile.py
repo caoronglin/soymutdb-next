@@ -112,7 +112,7 @@ def test_a_tool_that_dropped_the_global_budget_is_rejected() -> None:
     # Every tool, blast_submit included, loses its guard.
     failures = _failures(server=keep)
     assert any("bypasses the global 60/min budget" in f for f in failures), failures
-    assert sum("bypasses the global" in f for f in failures) == 7, failures
+    assert sum("bypasses the global" in f for f in failures) == 18, failures
 
 
 def test_a_commented_out_guard_does_not_count() -> None:

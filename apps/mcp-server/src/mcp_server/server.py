@@ -352,10 +352,11 @@ def _caller_key(ctx: Context | None) -> str:
     an authenticated principal, fail closed to one shared anonymous budget --
     one key for every unverified caller, never a fresh key per request.
     """
-    try:
-        access_token = get_access_token()
-    except Exception:  # no principal in this context (probe, unit test)
-        access_token = None
+    # get_access_token's own contract is to return None when no principal is
+    # available in this context (probe, unit test), so the None check below is
+    # the whole story; an SDK invariant violation would crash loudly rather
+    # than be swallowed into the shared anonymous budget.
+    access_token = get_access_token()
     presented = getattr(access_token, "token", None)
     if presented:
         # A digest, not the credential: limiter keys reach Redis and logs, and
@@ -853,6 +854,465 @@ async def blast_job_status(
 # ---------------------------------------------------------------------------
 # Entrypoint
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Read tools (B5): faithful projections of existing public GET endpoints.
+# ---------------------------------------------------------------------------
+#
+# Each of these is a thin read over one endpoint the web portal itself serves,
+# so it inherits the API's released-and-public-only visibility and adds no
+# permission of its own. The conventions are the ones the first seven tools
+# established: one rate-limit guard per tool, ids interpolated into the request
+# path validated by _path_segment, numeric arguments parsed and clamped by
+# _bounded_int, and release_id forwarded only for operations whose OpenAPI
+# entry publishes the X-SoyMutDB-Release header (the other three take no such
+# parameter rather than inventing one the API would ignore).
+
+
+@mcp.tool(
+    name="mutant_lines",
+    description="Search mutant lines by name keyword or mutagen (read-only).",
+)
+async def mutant_lines(
+    q: str | None = None,
+    mutagen: str | None = None,
+    offset: int = 0,
+    limit: int = 20,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/mutants → paginated mutant lines."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    bounded_offset = _bounded_int(offset, name="offset", low=0, high=1_000_000)
+    bounded_limit = _bounded_int(limit, name="limit", low=1, high=200)
+    if bounded_offset is None or bounded_limit is None:
+        bad = "offset" if bounded_offset is None else "limit"
+        given = offset if bounded_offset is None else limit
+        return {
+            "error": "validation",
+            "message": f"'{bad}' must be an integer, got {given!r}",
+            "details": {"field": bad},
+        }
+    params: dict[str, Any] = {"offset": bounded_offset, "limit": bounded_limit}
+    if q:
+        params["q"] = q
+    if mutagen:
+        params["mutagen"] = mutagen
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/mutants", params=params, release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    items = [
+        {
+            "public_id": line.get("public_id"),
+            "name": line.get("name"),
+            "species": line.get("species"),
+            "mutagen": line.get("mutagen"),
+            "is_public": line.get("is_public"),
+        }
+        for line in (data.get("items") or data.get("results") or [])
+    ]
+    return {
+        "items": items,
+        "total": data.get("total"),
+        "offset": bounded_offset,
+        "limit": bounded_limit,
+    }
+
+
+@mcp.tool(
+    name="mutant_by_public_id",
+    description="Look up one mutant line by its public_id (read-only).",
+)
+async def mutant_by_public_id(
+    public_id: str,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/mutants/{public_id} → one public mutant record."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    safe_id = _path_segment(public_id, name="public_id")
+    if safe_id is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'public_id' must be a plain identifier; a path, a separator or a "
+                "parent reference is not an identifier"
+            ),
+            "details": {"field": "public_id"},
+        }
+    data = await _safe_call(
+        _api_request("GET", f"/api/v1/mutants/{safe_id}", release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    return {
+        "public_id": data.get("public_id"),
+        "name": data.get("name"),
+        "species": data.get("species"),
+        "cultivar": data.get("cultivar"),
+        "mutagen": data.get("mutagen"),
+        "generation": data.get("generation"),
+        "description": data.get("description"),
+        "phenotype_summary": data.get("phenotype_summary"),
+        "is_public": data.get("is_public"),
+    }
+
+
+@mcp.tool(
+    name="gene_search",
+    description="Search genes by keyword, chromosome or biotype (read-only).",
+)
+async def gene_search(
+    q: str | None = None,
+    chromosome: str | None = None,
+    biotype: str | None = None,
+    assembly_id: int | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/genes → paginated gene records."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    bounded_page = _bounded_int(page, name="page", low=1, high=1_000_000)
+    bounded_size = _bounded_int(page_size, name="page_size", low=1, high=100)
+    if bounded_page is None or bounded_size is None:
+        bad = "page" if bounded_page is None else "page_size"
+        given = page if bounded_page is None else page_size
+        return {
+            "error": "validation",
+            "message": f"'{bad}' must be an integer, got {given!r}",
+            "details": {"field": bad},
+        }
+    params: dict[str, Any] = {"page": bounded_page, "page_size": bounded_size}
+    if q:
+        params["q"] = q
+    if chromosome:
+        params["chromosome"] = chromosome
+    if biotype:
+        params["biotype"] = biotype
+    if assembly_id is not None:
+        params["assembly_id"] = assembly_id
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/genes", params=params, release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    items = [
+        {
+            "gene_id": gene.get("gene_id") or gene.get("id"),
+            "name": gene.get("name"),
+            "chromosome": gene.get("chromosome"),
+            "start": gene.get("start"),
+            "end": gene.get("end"),
+            "biotype": gene.get("biotype"),
+            "assembly_name": gene.get("assembly_name"),
+        }
+        for gene in (data.get("items") or data.get("results") or [])
+    ]
+    return {
+        "items": items,
+        "total": data.get("total"),
+        "page": bounded_page,
+        "page_size": bounded_size,
+    }
+
+
+@mcp.tool(
+    name="global_search",
+    description="Cross-entity identifier search: genes, mutants, variants (read-only).",
+)
+async def global_search(
+    query: str,
+    types: str | None = None,
+    limit: int = 20,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/search → released records matching a query."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    if not query or not query.strip():
+        return {
+            "error": "validation",
+            "message": "'query' is required",
+            "details": {"field": "query"},
+        }
+    bounded_limit = _bounded_int(limit, name="limit", low=1, high=100)
+    if bounded_limit is None:
+        return {
+            "error": "validation",
+            "message": f"'limit' must be an integer, got {limit!r}",
+            "details": {"field": "limit"},
+        }
+    params: dict[str, Any] = {"query": query, "limit": bounded_limit}
+    if types:
+        params["types"] = types
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/search", params=params, release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    return {
+        "query": query,
+        "results": data.get("results") or data.get("items") or [],
+        "total": data.get("total"),
+        "next_cursor": data.get("next_cursor"),
+    }
+
+
+@mcp.tool(
+    name="search_suggest",
+    description="Identifier autocomplete for the global search (read-only).",
+)
+async def search_suggest(
+    q: str,
+    limit: int = 10,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/search/suggest → completion candidates."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    if not q or not q.strip():
+        return {
+            "error": "validation",
+            "message": "'q' is required",
+            "details": {"field": "q"},
+        }
+    bounded_limit = _bounded_int(limit, name="limit", low=1, high=50)
+    if bounded_limit is None:
+        return {
+            "error": "validation",
+            "message": f"'limit' must be an integer, got {limit!r}",
+            "details": {"field": "limit"},
+        }
+    data = await _safe_call(
+        _api_request(
+            "GET",
+            "/api/v1/search/suggest",
+            params={"q": q, "limit": bounded_limit},
+            release_id=release_id,
+        )
+    )
+    if _is_error(data):
+        return data
+    return {"q": q, "suggestions": data.get("suggestions") or data.get("items") or []}
+
+
+@mcp.tool(
+    name="variant_by_id",
+    description="Look up one variant by its identifier (read-only).",
+)
+async def variant_by_id(
+    variant_id: str,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/variants/{variant_id} → one variant record."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    safe_id = _path_segment(variant_id, name="variant_id")
+    if safe_id is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'variant_id' must be a plain identifier; a path, a separator or "
+                "a parent reference is not an identifier"
+            ),
+            "details": {"field": "variant_id"},
+        }
+    data = await _safe_call(
+        _api_request("GET", f"/api/v1/variants/{safe_id}", release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    return {
+        "variant_id": data.get("variant_id") or data.get("id"),
+        "chromosome": data.get("chromosome"),
+        "position": data.get("position") or data.get("start"),
+        "ref_allele": data.get("ref_allele") or data.get("ref"),
+        "alt_allele": data.get("alt_allele") or data.get("alt"),
+        "variant_type": data.get("variant_type"),
+        "impact": data.get("impact"),
+        "assembly_name": data.get("assembly_name"),
+        "mutant_line_public_id": data.get("mutant_line_public_id"),
+    }
+
+
+@mcp.tool(
+    name="featured_news",
+    description="Featured published news articles (read-only).",
+)
+async def featured_news(ctx: Context | None = None) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/news/featured → editorially featured articles.
+
+    No release_id parameter: the operation publishes no release pin, so one
+    would be fiction the API silently ignores.
+    """
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    data = await _safe_call(_api_request("GET", "/api/v1/news/featured"))
+    if _is_error(data):
+        return data
+    items = data.get("items") or data.get("featured") or []
+    return {
+        "items": [
+            {
+                "slug": article.get("slug"),
+                "title_en": article.get("title_en"),
+                "title_zh": article.get("title_zh"),
+                "category": article.get("category"),
+                "published_at": article.get("published_at"),
+            }
+            for article in items
+        ]
+    }
+
+
+@mcp.tool(
+    name="blast_databases",
+    description="Catalogue of BLAST databases for the active release (read-only).",
+)
+async def blast_databases(
+    release_id: int | None = None, ctx: Context | None = None
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/blast/databases → database descriptors."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/blast/databases", release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    items = data.get("items") or data.get("databases") or []
+    return {
+        "databases": [
+            {
+                "id": db.get("id"),
+                "name": db.get("name"),
+                "kind": db.get("kind") or db.get("type"),
+                "assembly": db.get("assembly"),
+                "record_count": db.get("record_count"),
+            }
+            for db in items
+        ]
+    }
+
+
+@mcp.tool(
+    name="downloads_list",
+    description="Catalogue of downloadable data files (read-only).",
+)
+async def downloads_list(
+    category: str | None = None,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/content/downloads → download descriptors."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    params: dict[str, Any] = {}
+    if category:
+        params["category"] = category
+    data = await _safe_call(
+        _api_request(
+            "GET", "/api/v1/content/downloads", params=params, release_id=release_id
+        )
+    )
+    if _is_error(data):
+        return data
+    items = data.get("items") or data.get("files") or []
+    return {
+        "items": [
+            {
+                "id": item.get("id") or item.get("file_id"),
+                "name": item.get("name") or item.get("filename"),
+                "category": item.get("category"),
+                "size_bytes": item.get("size_bytes") or item.get("size"),
+                "updated_at": item.get("updated_at"),
+            }
+            for item in items
+        ]
+    }
+
+
+@mcp.tool(
+    name="news_detail",
+    description="One published news article by slug (read-only).",
+)
+async def news_detail(slug: str, ctx: Context | None = None) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/news/{slug} → one published article.
+
+    No release_id parameter and no preview/exp parameters: the operation
+    publishes no release pin, and preview tokens are an internal
+    authorization the MCP surface does not carry.
+    """
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    safe_slug = _path_segment(slug, name="slug")
+    if safe_slug is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'slug' must be a plain slug; a path, a separator or a parent "
+                "reference is not a slug"
+            ),
+            "details": {"field": "slug"},
+        }
+    data = await _safe_call(_api_request("GET", f"/api/v1/news/{safe_slug}"))
+    if _is_error(data):
+        return data
+    return {
+        "slug": data.get("slug"),
+        "title_en": data.get("title_en"),
+        "title_zh": data.get("title_zh"),
+        "category": data.get("category"),
+        "published_at": data.get("published_at"),
+        "summary_en": data.get("summary_en"),
+        "body": data.get("body") or data.get("content"),
+    }
+
+
+@mcp.tool(
+    name="sequence_capabilities",
+    description=(
+        "Sequence engine capabilities: programs, genetic codes, translational "
+        "and format tools (read-only)."
+    ),
+)
+async def sequence_capabilities(ctx: Context | None = None) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/tools/sequence/capabilities → engine facts."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/tools/sequence/capabilities")
+    )
+    if _is_error(data):
+        return data
+    return {
+        "engine": data.get("engine"),
+        "programs": data.get("programs") or [],
+        "genetic_codes": data.get("genetic_codes") or data.get("tables") or [],
+        "formats": data.get("formats") or [],
+    }
 
 
 # ---------------------------------------------------------------------------
