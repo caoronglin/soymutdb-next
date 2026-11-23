@@ -3121,7 +3121,7 @@
       "seedApprovals": "种子审批",
       "ops": "队列与 BLAST 运维",
       "entities": "实体治理",
-      "tokens": "API Token",
+      "tokens": "接口令牌",
       "storage": "系统存储",
       "loadFailed": "治理数据加载失败。",
       "empty": "暂无记录。这是空结果，不是加载状态。",
