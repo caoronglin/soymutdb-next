@@ -137,13 +137,13 @@ METHODS = frozenset(
 # Regenerate with _digest() after an intentional contract change and update in
 # the same commit, with a reason.
 _RESPONSE_SURFACE_DIGEST = (
-    "145b1de7227e7d7fe451b2148148b771fda844549a178e12059bf531dbcb1b5a"
+    "da9fde746bc87c44f8ee7e169f8ac6cb58d2c71e416be37003c2a38afeae5072"
 )
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: 3 GET /site/*
 # and 5 /admin/data-views operations add 24 response entries (808 -> 832) and
 # move the operation count 268 -> 276.
-_EXPECTED_RESPONSE_ENTRIES = 853
-_EXPECTED_OPERATION_COUNT = 283
+_EXPECTED_RESPONSE_ENTRIES = 928
+_EXPECTED_OPERATION_COUNT = 308
 
 # Second independent fixed point, on the GENERATED half. Every literal above
 # walks the snapshot; the three-way agreement below compares the two halves to
@@ -158,9 +158,9 @@ _EXPECTED_OPERATION_COUNT = 283
 # reviewed regenerate, in the same commit as both artifacts and both literals,
 # with a reason.
 _CLIENT_RESPONSE_SURFACE_DIGEST = (
-    "fc14ef6e5353072c38a03e31b4585900814c26fe6737b6b2aa9bafe7267706b9"
+    "ebca31bf9374b307d006b491d139ff4c0d963eee47b8f61f8e287b26cfe6c430"
 )
-_EXPECTED_CLIENT_RESPONSE_ENTRIES = 853
+_EXPECTED_CLIENT_RESPONSE_ENTRIES = 928
 
 # Independent fixed point for the operation-level ``summary`` prose. sha256 of
 # "\n".join(["soymutdb-operation-summary/v1"] +
@@ -168,9 +168,9 @@ _EXPECTED_CLIENT_RESPONSE_ENTRIES = 853
 # _summary_digest() after an intentional, reviewed contract change and update
 # in the same commit as the two artifacts, with a reason.
 _OPERATION_SUMMARY_DIGEST = (
-    "26b9eb5e75a6c673dceb3668ed1ac31e44803189daba53542d7986daa40c29a6"
+    "ec0068b47bfdeb3ef3ed1fa601b70a99338e06b4089bc455faa516ceb5d6d5f5"
 )
-_EXPECTED_SUMMARY_OPERATIONS = 283
+_EXPECTED_SUMMARY_OPERATIONS = 308
 
 # Independent fixed point for the request-body surface. ``openapi-typescript``
 # renders ``requestBody.required: true`` as ``requestBody: {`` and a missing
@@ -188,9 +188,9 @@ _EXPECTED_SUMMARY_OPERATIONS = 283
 # ``absent`` / ``true`` / ``false``. Read from nowhere; re-pin in the same
 # commit as an intentional contract change, with a reason.
 _REQUEST_BODY_SURFACE_DIGEST = (
-    "c2f36104e8bee1643152f4902064ab4035d7951c3415825094f441205876a051"
+    "e34849a1da53864c31be7dd663eea01f01e5ce8c75992203e355ae5f654351c9"
 )
-_EXPECTED_REQUEST_BODY_BEARING_OPERATIONS = 95
+_EXPECTED_REQUEST_BODY_BEARING_OPERATIONS = 104
 
 # Independent fixed point for declared response headers. ``openapi-typescript``
 # renders a response's ``headers`` entry as a named property in that status's
@@ -216,12 +216,12 @@ _EXPECTED_RESPONSE_HEADERS = 1
 # Hand-written, NOT derived from either artifact under guard. A regenerate
 # that reorders two statuses must re-pin BOTH in the same commit, with a reason.
 _RESPONSE_STATUS_ORDER_DIGEST = (
-    "fd5205336c5a70b2221dae79d54eb06e93529c23c9ec0e1aa43d6a77a329bb2b"
+    "39394b4f4e25800a4ff3c2cbd81a8657ce3787bac3ffe53fdb6c36c9516b3504"
 )
 _CLIENT_RESPONSE_STATUS_ORDER_DIGEST = (
-    "88d56518c5eac36623580b0ac9b2fff1268ac1fd98bf7a5850a6eb06f4e812df"
+    "c944cac30b7b844ae3a48ce456062f495322f15366e096bcc8301e59be25105b"
 )
-_EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 853
+_EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 928
 
 # Independent fixed point on the DECLARATION ORDER of the generated ``operations``
 # interface symbols (276 ``export interface operations`` blocks). Every digest
@@ -239,9 +239,9 @@ _EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 853
 #   "index|symbol" rows IN DECLARATION ORDER), read from nowhere; re-pin in the
 # same commit as an intentional, reviewed regenerate, with a reason.
 _OPERATION_SYMBOL_ORDER_DIGEST = (
-    "fa17a7bf4b3926495f1f3fe82d777680efdfff9d26964ae01ac7cd7c3cb63db7"
+    "6309f514bf7ad674ca7286d306a48f6c2155ad68c11dd3c67b525d58e78034b5"
 )
-_EXPECTED_OPERATION_SYMBOLS = 283
+_EXPECTED_OPERATION_SYMBOLS = 308
 
 # The generated ``paths`` interface maps (METHOD, path) -> operations["symbol"].
 PATH_LINE = re.compile(r'^    "(/[^"]*)": \{$')
@@ -1103,9 +1103,13 @@ def failures(
 
 def self_test() -> int:
     """Every one-sided and coordinated drift must be caught; clean tree passes."""
-    snapshot = SNAPSHOT.read_text(encoding="utf-8")
-    generated = GENERATED.read_text(encoding="utf-8")
-    smoke = SMOKE.read_text(encoding="utf-8")
+    try:
+        snapshot = SNAPSHOT.read_text(encoding="utf-8")
+        generated = GENERATED.read_text(encoding="utf-8")
+        smoke = SMOKE.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        print(f"FAIL self-test: cannot read committed bytes: {exc}")
+        return 1
     clean = failures(snapshot=snapshot, generated=generated, smoke=smoke)
     if clean:
         print(f"FAIL self-test: clean tree drifts: {clean}")

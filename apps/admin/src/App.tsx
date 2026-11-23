@@ -56,6 +56,12 @@ const AnalyticsSettingsPage = lazy(() => import("./routes/analytics-settings"));
 const PublicationsAdminPage = lazy(() => import("./routes/publications"));
 const TableTemplatesPage = lazy(() => import("./routes/table-templates"));
 const DataViewsPage = lazy(() => import("./routes/data-views"));
+const GovernanceIamPage = lazy(async () => ({ default: (await import("./routes/governance")).IamPage }));
+const GovernanceSeedApprovalsPage = lazy(async () => ({ default: (await import("./routes/governance")).SeedApprovalsPage }));
+const GovernanceOpsPage = lazy(async () => ({ default: (await import("./routes/governance")).OpsPage }));
+const GovernanceEntitiesPage = lazy(async () => ({ default: (await import("./routes/governance")).EntitiesPage }));
+const GovernanceTokensPage = lazy(async () => ({ default: (await import("./routes/governance")).TokensPage }));
+const GovernanceStoragePage = lazy(async () => ({ default: (await import("./routes/governance")).StoragePage }));
 
 /** Loading fallback for lazy-loaded routes. */
 function RouteLoading() {
@@ -396,6 +402,37 @@ const tableViewsRedirectRoute = createRoute({
   beforeLoad: () => { throw redirect({ to: "/table-templates" }); },
 });
 
+const governanceIamRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/iam",
+  component: () => withSuspense(GovernanceIamPage),
+});
+const governanceSeedApprovalsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/seed-approvals",
+  component: () => withSuspense(GovernanceSeedApprovalsPage),
+});
+const governanceOpsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/ops",
+  component: () => withSuspense(GovernanceOpsPage),
+});
+const governanceEntitiesRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/entities",
+  component: () => withSuspense(GovernanceEntitiesPage),
+});
+const governanceTokensRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/tokens",
+  component: () => withSuspense(GovernanceTokensPage),
+});
+const governanceStorageRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/storage",
+  component: () => withSuspense(GovernanceStoragePage),
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   authLayoutRoute.addChildren([
@@ -442,6 +479,12 @@ const routeTree = rootRoute.addChildren([
     tableTemplatesRoute,
     dataViewsRoute,
     tableViewsRedirectRoute,
+    governanceIamRoute,
+    governanceSeedApprovalsRoute,
+    governanceOpsRoute,
+    governanceEntitiesRoute,
+    governanceTokensRoute,
+    governanceStorageRoute,
   ]),
 ]);
 

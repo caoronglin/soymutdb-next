@@ -135,10 +135,10 @@ _PROPERTY_DECL = re.compile(
 # SiteNavigationResponse and SiteProfileResponse, which carry 32 new required
 # rows across 9 new component schemas (1076/282 -> 1108/291).
 _REQUIRED_FIELD_DIGEST = (
-    "eb6255a4d4a07a85e99164670652b85e4d193910532cb2fc663b6364e85525f5"
+    "291178944549f29f20328e53a969ecc4b44318fe7f9728493e05315031f01cb9"
 )
-_EXPECTED_REQUIRED_ROWS = 1167
-_EXPECTED_SCHEMAS = 305
+_EXPECTED_REQUIRED_ROWS = 1224
+_EXPECTED_SCHEMAS = 328
 
 # Reviewed, hand-written fixed point on the published positional/cardinality
 # surface. sha256 of "\n".join(["soymutdb-tuple-and-map-bounds/v1"] +
@@ -194,20 +194,20 @@ _EXPECTED_BY_SCHEMA_TOP: dict[str, int] = {}  # filled by _by_schema_top() below
 # re-pinning only the snapshot side cannot silence the client door, and a
 # co-revert that makes both halves agree still moves both digests.
 _SCHEMA_REF_DIGEST = (
-    "cac445dd681265608d9d58d4f1650d09080c37030c3aa2c65a1a3e6d97c05178"
+    "113a391c02b182c6b65d63c261e1178353fda9caa6f105c2a84d14e8b4f34d90"
 )
-_EXPECTED_SCHEMA_REF_ROWS = 241
-_EXPECTED_SCHEMA_REF_OWNERS = 156
-_EXPECTED_SCHEMA_REF_TARGETS = 146
+_EXPECTED_SCHEMA_REF_ROWS = 254
+_EXPECTED_SCHEMA_REF_OWNERS = 167
+_EXPECTED_SCHEMA_REF_TARGETS = 158
 
 # The generated half is pinned by a *second* independent literal, not derived
 # from the snapshot under guard. sha256 of the canonical sorted
 # ``(owner, target, occurrence index)`` rows of the client's
 # ``components["schemas"]["..."]`` lines. Read from nowhere.
 _CLIENT_SCHEMA_REF_DIGEST = (
-    "ae3c873e40c4a72fe12f4b4dd85c487ca5d92bc5a9d4750da3785ea79baac5f9"
+    "bddc81968c83a819318cd017dd672adbf1902bb0ecd8632e45fcd1a3dd721236"
 )
-_EXPECTED_CLIENT_SCHEMA_REF_ROWS = 241
+_EXPECTED_CLIENT_SCHEMA_REF_ROWS = 254
 
 
 # Independent fixed point on the published scalar ``type`` assignment of every
@@ -239,22 +239,22 @@ _EXPECTED_CLIENT_SCHEMA_REF_ROWS = 241
 # literal re-pinned stayed entirely green. They are published values, not
 # keywords.
 _SCHEMA_TYPE_DIGEST = (
-    "2911c15aa485d8deb761e4de06adba8838920c68d5aaeb07813eb4ec8847e7f2"
+    "464a46c6e8b664471944c114c4e248e84ede4610ae540a5949d7ce7b11149ada"
 )
-_EXPECTED_SCHEMA_TYPE_ROWS = 3270
+_EXPECTED_SCHEMA_TYPE_ROWS = 3570
 _EXPECTED_SCHEMA_TYPE_BY_TYPE: dict[str, int] = {
-    "array": 183,
-    "boolean": 127,
-    "integer": 494,
-    "null": 663,
-    "number": 67,
-    "object": 435,
-    "string": 1301,
+    "array": 201,
+    "boolean": 142,
+    "integer": 544,
+    "null": 730,
+    "number": 70,
+    "object": 470,
+    "string": 1413,
 }
 _CLIENT_PROPERTY_TYPE_DIGEST = (
-    "1b70613a3eae42eddee499e246bf4aa3a2db509316690a9f25a53c527f9ac962"
+    "19b69e6cf458ea52f15caeff66381168187b013342e0e286404e73ed7692ed8f"
 )
-_EXPECTED_CLIENT_PROPERTY_ROWS = 2225
+_EXPECTED_CLIENT_PROPERTY_ROWS = 2418
 
 
 def rows(document: dict[str, Any]) -> list[tuple[str, str]]:

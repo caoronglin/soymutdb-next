@@ -16,6 +16,9 @@ const baseURL = "http://localhost:4173/";
 
 export default defineConfig({
   testDir: "./tests",
+  // Fail closed when the port carries a stale build: the guard compares the
+  // served entry scripts with the build on disk (global-setup-artifact.ts).
+  globalSetup: "./global-setup-artifact.ts",
   testMatch:
     /(homepage|search|genes|accessibility|axe-core|blast|public-login|route-smoke|api-shape-resilience|seed-request|downloads|seqfetch|exppattern|enrichment|browser-bridge|expression-phenotype)\.spec\.ts/,
   workers: 1,

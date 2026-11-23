@@ -3169,6 +3169,389 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/iam/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Iam Overview
+         * @description Counts and role catalog for the IAM console. Reads only.
+         */
+        get: operations["iam_overview_api_v1_admin_iam_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/iam/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Iam List Users */
+        get: operations["iam_list_users_api_v1_admin_iam_users_get"];
+        put?: never;
+        /** Iam Create User */
+        post: operations["iam_create_user_api_v1_admin_iam_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/iam/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Iam Get User */
+        get: operations["iam_get_user_api_v1_admin_iam_users__user_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Iam Update User */
+        patch: operations["iam_update_user_api_v1_admin_iam_users__user_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/iam/users/{user_id}/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Iam Reset Password */
+        post: operations["iam_reset_password_api_v1_admin_iam_users__user_id__password_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/seed-approvals/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Seed List Requests */
+        get: operations["seed_list_requests_api_v1_admin_seed_approvals_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/seed-approvals/requests/{request_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Seed Decide */
+        post: operations["seed_decide_api_v1_admin_seed_approvals_requests__request_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/seed-approvals/requests/{request_id}/ship": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Seed Ship */
+        post: operations["seed_ship_api_v1_admin_seed_approvals_requests__request_id__ship_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/seed-approvals/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Seed Inventory */
+        get: operations["seed_inventory_api_v1_admin_seed_approvals_inventory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ops/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ops Queue Counts */
+        get: operations["ops_queue_counts_api_v1_admin_ops_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ops/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ops List Jobs */
+        get: operations["ops_list_jobs_api_v1_admin_ops_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ops/jobs/analysis/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ops Cancel Analysis Job */
+        post: operations["ops_cancel_analysis_job_api_v1_admin_ops_jobs_analysis__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ops/blast/databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ops List Blast Databases */
+        get: operations["ops_list_blast_databases_api_v1_admin_ops_blast_databases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ops/blast/databases/{database_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Ops Toggle Blast Database */
+        patch: operations["ops_toggle_blast_database_api_v1_admin_ops_blast_databases__database_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/entities/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Entity Summary */
+        get: operations["entity_summary_api_v1_admin_entities_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/entities/mutant-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Entity List Mutant Lines */
+        get: operations["entity_list_mutant_lines_api_v1_admin_entities_mutant_lines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/entities/mutant-lines/{line_id}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Entity Set Visibility */
+        patch: operations["entity_set_visibility_api_v1_admin_entities_mutant_lines__line_id__visibility_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Token List */
+        get: operations["token_list_api_v1_admin_tokens_get"];
+        put?: never;
+        /** Token Create */
+        post: operations["token_create_api_v1_admin_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/tokens/{token_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Token Revoke */
+        post: operations["token_revoke_api_v1_admin_tokens__token_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/storage/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Storage Overview */
+        get: operations["storage_overview_api_v1_admin_storage_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/storage/objects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Storage List Objects */
+        get: operations["storage_list_objects_api_v1_admin_storage_objects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/storage/objects/{asset_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Storage Set Object Status */
+        patch: operations["storage_set_object_status_api_v1_admin_storage_objects__asset_id__status_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/storage/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Storage Backups
+         * @description Backup inventory is deployment-owned, not invented by this API.
+         */
+        get: operations["storage_backups_api_v1_admin_storage_backups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/features": {
         parameters: {
             query?: never;
@@ -5557,6 +5940,82 @@ export interface components {
              */
             published_at: string | null;
         };
+        /** AdminBlastDatabaseListResponse */
+        AdminBlastDatabaseListResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminBlastDatabaseRow"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
+        /** AdminBlastDatabaseRow */
+        AdminBlastDatabaseRow: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Db Type */
+            db_type: string;
+            /** Engine */
+            engine: string;
+            /**
+             * Sequence Type
+             * @default null
+             */
+            sequence_type: string | null;
+            /**
+             * Assembly Id
+             * @default null
+             */
+            assembly_id: number | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /**
+             * Build Status
+             * @default null
+             */
+            build_status: string | null;
+            /**
+             * Sequence Count
+             * @default 0
+             */
+            sequence_count: number;
+            /**
+             * Total Length
+             * @default 0
+             */
+            total_length: number;
+            /**
+             * Source Url
+             * @default null
+             */
+            source_url: string | null;
+            /**
+             * Annotation Version
+             * @default null
+             */
+            annotation_version: string | null;
+        };
+        /** AdminBlastDatabaseToggleRequest */
+        AdminBlastDatabaseToggleRequest: {
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+        };
         /**
          * AdminDashboardSeries
          * @description Time series data for the admin dashboard charts.
@@ -5840,6 +6299,101 @@ export interface components {
              */
             visibility: ("visible" | "hidden") | null;
         };
+        /** AdminEntityGovernanceSummary */
+        AdminEntityGovernanceSummary: {
+            /**
+             * Mutant Lines Total
+             * @default 0
+             */
+            mutant_lines_total: number;
+            /**
+             * Mutant Lines Public
+             * @default 0
+             */
+            mutant_lines_public: number;
+            /**
+             * Mutant Lines Hidden
+             * @default 0
+             */
+            mutant_lines_hidden: number;
+            /**
+             * Mutant Lines Without Public Id
+             * @default 0
+             */
+            mutant_lines_without_public_id: number;
+            /**
+             * Annotation Sets Total
+             * @default 0
+             */
+            annotation_sets_total: number;
+        };
+        /** AdminEntityListResponse */
+        AdminEntityListResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminEntityRow"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Hidden
+             * @default 0
+             */
+            hidden: number;
+        };
+        /** AdminEntityRow */
+        AdminEntityRow: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "mutant_line";
+            /** Id */
+            id: number;
+            /**
+             * Public Id
+             * @default null
+             */
+            public_id: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Is Public
+             * @default false
+             */
+            is_public: boolean;
+            /**
+             * Release Id
+             * @default null
+             */
+            release_id: number | null;
+            /**
+             * Assembly
+             * @default null
+             */
+            assembly: string | null;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+        };
+        /** AdminEntityVisibilityRequest */
+        AdminEntityVisibilityRequest: {
+            /** Is Public */
+            is_public: boolean;
+            /**
+             * Release Id
+             * @default null
+             */
+            release_id: number | null;
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+        };
         /** AdminFeaturesResponse */
         AdminFeaturesResponse: {
             /**
@@ -5849,6 +6403,98 @@ export interface components {
             version: number;
             /** Features */
             features?: components["schemas"]["FeatureDefinitionResponse"][];
+        };
+        /**
+         * AdminIamOverview
+         * @description Counts the console header renders; measured, never assumed.
+         */
+        AdminIamOverview: {
+            /**
+             * Users Total
+             * @default 0
+             */
+            users_total: number;
+            /**
+             * Users Active
+             * @default 0
+             */
+            users_active: number;
+            /**
+             * Users Locked
+             * @default 0
+             */
+            users_locked: number;
+            /** Roles */
+            roles?: components["schemas"]["AdminRoleSummary"][];
+            /** Organizations */
+            organizations?: components["schemas"]["AdminOrganizationSummary"][];
+        };
+        /** AdminJobListResponse */
+        AdminJobListResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminJobRow"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            counts?: components["schemas"]["AdminQueueCounts"];
+        };
+        /** AdminJobRow */
+        AdminJobRow: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "analysis" | "blast";
+            /** Analysis Type */
+            analysis_type: string;
+            /** Status */
+            status: string;
+            /**
+             * User
+             * @default null
+             */
+            user: string | null;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+            /**
+             * Started At
+             * @default null
+             */
+            started_at: string | null;
+            /**
+             * Completed At
+             * @default null
+             */
+            completed_at: string | null;
+            /**
+             * Error Message
+             * @default null
+             */
+            error_message: string | null;
+        };
+        /** AdminOrganizationSummary */
+        AdminOrganizationSummary: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * User Count
+             * @default 0
+             */
+            user_count: number;
+        };
+        /** AdminPasswordResetRequest */
+        AdminPasswordResetRequest: {
+            /** Password */
+            password: string;
         };
         /** AdminPluginResponse */
         AdminPluginResponse: {
@@ -5955,6 +6601,201 @@ export interface components {
             /** Id */
             id: string;
         };
+        /** AdminQueueCounts */
+        AdminQueueCounts: {
+            /**
+             * Analysis Queued
+             * @default 0
+             */
+            analysis_queued: number;
+            /**
+             * Analysis Running
+             * @default 0
+             */
+            analysis_running: number;
+            /**
+             * Analysis Succeeded
+             * @default 0
+             */
+            analysis_succeeded: number;
+            /**
+             * Analysis Failed
+             * @default 0
+             */
+            analysis_failed: number;
+            /**
+             * Blast Queued
+             * @default 0
+             */
+            blast_queued: number;
+            /**
+             * Blast Running
+             * @default 0
+             */
+            blast_running: number;
+            /**
+             * Blast Succeeded
+             * @default 0
+             */
+            blast_succeeded: number;
+            /**
+             * Blast Failed
+             * @default 0
+             */
+            blast_failed: number;
+        };
+        /** AdminRoleSummary */
+        AdminRoleSummary: {
+            /** Name */
+            name: string;
+            /** Grants */
+            grants?: string[];
+            /**
+             * User Count
+             * @default 0
+             */
+            user_count: number;
+        };
+        /** AdminSeedDecisionRequest */
+        AdminSeedDecisionRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /**
+             * Notes
+             * @default null
+             */
+            notes: string | null;
+            /**
+             * Tracking Number
+             * @default null
+             */
+            tracking_number: string | null;
+        };
+        /** AdminSeedInventoryResponse */
+        AdminSeedInventoryResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminSeedInventoryRow"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
+        /** AdminSeedInventoryRow */
+        AdminSeedInventoryRow: {
+            /** Id */
+            id: number;
+            /**
+             * Mutant Line
+             * @default null
+             */
+            mutant_line: string | null;
+            /** Seed Lot */
+            seed_lot: string;
+            /** Quantity Grams */
+            quantity_grams: number;
+            /**
+             * Location
+             * @default null
+             */
+            location: string | null;
+            /**
+             * Harvest Date
+             * @default null
+             */
+            harvest_date: string | null;
+            /**
+             * Viability Pct
+             * @default null
+             */
+            viability_pct: number | null;
+            /**
+             * Notes
+             * @default null
+             */
+            notes: string | null;
+        };
+        /** AdminSeedRequestListResponse */
+        AdminSeedRequestListResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminSeedRequestSummary"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+        };
+        /** AdminSeedRequestSummary */
+        AdminSeedRequestSummary: {
+            /** Id */
+            id: string;
+            /** Requester Name */
+            requester_name: string;
+            /** Requester Email */
+            requester_email: string;
+            /** Requester Institution */
+            requester_institution: string;
+            /**
+             * Mutant Line
+             * @default null
+             */
+            mutant_line: string | null;
+            /**
+             * Purpose
+             * @default
+             */
+            purpose: string;
+            /**
+             * Quantity Requested
+             * @default null
+             */
+            quantity_requested: number | null;
+            /** Status */
+            status: string;
+            /**
+             * Reviewer
+             * @default null
+             */
+            reviewer: string | null;
+            /**
+             * Reviewed At
+             * @default null
+             */
+            reviewed_at: string | null;
+            /**
+             * Tracking Number
+             * @default null
+             */
+            tracking_number: string | null;
+            /**
+             * Notes
+             * @default null
+             */
+            notes: string | null;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+        };
+        /** AdminSeedShipRequest */
+        AdminSeedShipRequest: {
+            /** Tracking Number */
+            tracking_number: string;
+            /**
+             * Notes
+             * @default null
+             */
+            notes: string | null;
+        };
         /**
          * AdminSiteBrandResponse
          * @description Versioned admin view; values are adapted from the settings registry.
@@ -5968,6 +6809,422 @@ export interface components {
             /** Version */
             version: number;
             values: components["schemas"]["SiteBrandValues"];
+        };
+        /** AdminStorageAssetStatusRequest */
+        AdminStorageAssetStatusRequest: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "archived";
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+        };
+        /** AdminStorageBackupResponse */
+        AdminStorageBackupResponse: {
+            /** Configured */
+            configured: boolean;
+            /** Items */
+            items?: components["schemas"]["AdminStorageBackupRow"][];
+            /** Detail */
+            detail: string;
+        };
+        /** AdminStorageBackupRow */
+        AdminStorageBackupRow: {
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+            /**
+             * Size Bytes
+             * @default null
+             */
+            size_bytes: number | null;
+            /**
+             * Detail
+             * @default null
+             */
+            detail: string | null;
+        };
+        /** AdminStorageListResponse */
+        AdminStorageListResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminStorageObjectRow"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Total Bytes
+             * @default 0
+             */
+            total_bytes: number;
+        };
+        /** AdminStorageObjectRow */
+        AdminStorageObjectRow: {
+            /** Id */
+            id: string;
+            /** Object Key */
+            object_key: string;
+            /** Original Filename */
+            original_filename: string;
+            /** Purpose */
+            purpose: string;
+            /** Content Type */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Checksum Sha256 */
+            checksum_sha256: string;
+            /** Status */
+            status: string;
+            /**
+             * Alt Text
+             * @default null
+             */
+            alt_text: string | null;
+            /**
+             * Uploaded By
+             * @default null
+             */
+            uploaded_by: string | null;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+        };
+        /**
+         * AdminStorageOverview
+         * @description Object-store facts measured from the database.
+         *
+         *     ``object_store_reachable`` is reported as measured: when the store cannot
+         *     be reached the overview says so instead of reporting a healthy zero.
+         */
+        AdminStorageOverview: {
+            /**
+             * Object Store Reachable
+             * @default null
+             */
+            object_store_reachable: boolean | null;
+            /** Object Store Detail */
+            object_store_detail: string;
+            /**
+             * Assets Total
+             * @default 0
+             */
+            assets_total: number;
+            /**
+             * Assets Ready
+             * @default 0
+             */
+            assets_ready: number;
+            /**
+             * Assets Archived
+             * @default 0
+             */
+            assets_archived: number;
+            /**
+             * Total Bytes
+             * @default 0
+             */
+            total_bytes: number;
+            /**
+             * Datasets Total
+             * @default 0
+             */
+            datasets_total: number;
+            /**
+             * Provenance Rows
+             * @default 0
+             */
+            provenance_rows: number;
+        };
+        /** AdminTokenCreateRequest */
+        AdminTokenCreateRequest: {
+            /** Name */
+            name: string;
+            /** Scopes */
+            scopes?: string[];
+            /**
+             * Expires At
+             * @default null
+             */
+            expires_at: string | null;
+        };
+        /**
+         * AdminTokenCreatedResponse
+         * @description The plaintext token is returned exactly once, here.
+         */
+        AdminTokenCreatedResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Prefix */
+            prefix: string;
+            /** Token */
+            token: string;
+            /** Scopes */
+            scopes?: string[];
+            /**
+             * Expires At
+             * @default null
+             */
+            expires_at: string | null;
+        };
+        /** AdminTokenListResponse */
+        AdminTokenListResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminTokenRow"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
+        /** AdminTokenRow */
+        AdminTokenRow: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Prefix */
+            prefix: string;
+            /** Scopes */
+            scopes?: string[];
+            /**
+             * Created By
+             * @default null
+             */
+            created_by: string | null;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+            /**
+             * Last Used At
+             * @default null
+             */
+            last_used_at: string | null;
+            /**
+             * Expires At
+             * @default null
+             */
+            expires_at: string | null;
+            /**
+             * Revoked At
+             * @default null
+             */
+            revoked_at: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+        };
+        /** AdminUserCreateRequest */
+        AdminUserCreateRequest: {
+            /** Username */
+            username: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Password */
+            password: string;
+            /**
+             * Full Name
+             * @default null
+             */
+            full_name: string | null;
+            /**
+             * Role
+             * @default viewer
+             */
+            role: string;
+            /**
+             * Organization Id
+             * @default null
+             */
+            organization_id: number | null;
+        };
+        /**
+         * AdminUserDetailResponse
+         * @description Detail adds the fields only the single-user view may show.
+         */
+        AdminUserDetailResponse: {
+            /** Id */
+            id: string;
+            /** Username */
+            username: string;
+            /** Email */
+            email: string;
+            /**
+             * Full Name
+             * @default null
+             */
+            full_name: string | null;
+            /**
+             * Role
+             * @default null
+             */
+            role: string | null;
+            /** Effective Roles */
+            effective_roles?: string[];
+            /**
+             * Organization
+             * @default null
+             */
+            organization: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Is Superuser
+             * @default false
+             */
+            is_superuser: boolean;
+            /**
+             * Locked Until
+             * @default null
+             */
+            locked_until: string | null;
+            /**
+             * Last Login At
+             * @default null
+             */
+            last_login_at: string | null;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+            /** Roles Catalog */
+            roles_catalog?: components["schemas"]["AdminRoleSummary"][];
+        };
+        /** AdminUserListResponse */
+        AdminUserListResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminUserSummary"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Page Size
+             * @default 50
+             */
+            page_size: number;
+        };
+        /** AdminUserSummary */
+        AdminUserSummary: {
+            /** Id */
+            id: string;
+            /** Username */
+            username: string;
+            /** Email */
+            email: string;
+            /**
+             * Full Name
+             * @default null
+             */
+            full_name: string | null;
+            /**
+             * Role
+             * @default null
+             */
+            role: string | null;
+            /** Effective Roles */
+            effective_roles?: string[];
+            /**
+             * Organization
+             * @default null
+             */
+            organization: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Is Superuser
+             * @default false
+             */
+            is_superuser: boolean;
+            /**
+             * Locked Until
+             * @default null
+             */
+            locked_until: string | null;
+            /**
+             * Last Login At
+             * @default null
+             */
+            last_login_at: string | null;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+        };
+        /**
+         * AdminUserUpdateRequest
+         * @description Partial update. ``None`` means "unchanged"; there is no "unset".
+         */
+        AdminUserUpdateRequest: {
+            /**
+             * Full Name
+             * @default null
+             */
+            full_name: string | null;
+            /**
+             * Role
+             * @default null
+             */
+            role: string | null;
+            /**
+             * Organization Id
+             * @default null
+             */
+            organization_id: number | null;
+            /**
+             * Is Active
+             * @default null
+             */
+            is_active: boolean | null;
+            /**
+             * Is Superuser
+             * @default null
+             */
+            is_superuser: boolean | null;
+            /**
+             * Locked Until
+             * @default null
+             */
+            locked_until: string | null;
+            /**
+             * Clear Lock
+             * @default false
+             */
+            clear_lock: boolean;
         };
         /**
          * AlleleFreqRequest
@@ -21583,6 +22840,1034 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminDashboardSeries"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    iam_overview_api_v1_admin_iam_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminIamOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    iam_list_users_api_v1_admin_iam_users_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                role?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    iam_create_user_api_v1_admin_iam_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    iam_get_user_api_v1_admin_iam_users__user_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    iam_update_user_api_v1_admin_iam_users__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    iam_reset_password_api_v1_admin_iam_users__user_id__password_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPasswordResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    seed_list_requests_api_v1_admin_seed_approvals_requests_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSeedRequestListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    seed_decide_api_v1_admin_seed_approvals_requests__request_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSeedDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSeedRequestSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    seed_ship_api_v1_admin_seed_approvals_requests__request_id__ship_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSeedShipRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSeedRequestSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    seed_inventory_api_v1_admin_seed_approvals_inventory_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSeedInventoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    ops_queue_counts_api_v1_admin_ops_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminQueueCounts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    ops_list_jobs_api_v1_admin_ops_jobs_get: {
+        parameters: {
+            query?: {
+                kind?: string;
+                status?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminJobListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    ops_cancel_analysis_job_api_v1_admin_ops_jobs_analysis__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminJobRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    ops_list_blast_databases_api_v1_admin_ops_blast_databases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminBlastDatabaseListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    ops_toggle_blast_database_api_v1_admin_ops_blast_databases__database_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                database_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminBlastDatabaseToggleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminBlastDatabaseListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    entity_summary_api_v1_admin_entities_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminEntityGovernanceSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    entity_list_mutant_lines_api_v1_admin_entities_mutant_lines_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                hidden_only?: boolean;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminEntityListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    entity_set_visibility_api_v1_admin_entities_mutant_lines__line_id__visibility_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                line_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminEntityVisibilityRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminEntityListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    token_list_api_v1_admin_tokens_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTokenListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    token_create_api_v1_admin_tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTokenCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTokenCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    token_revoke_api_v1_admin_tokens__token_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTokenRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    storage_overview_api_v1_admin_storage_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStorageOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    storage_list_objects_api_v1_admin_storage_objects_get: {
+        parameters: {
+            query?: {
+                purpose?: string | null;
+                status?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStorageListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    storage_set_object_status_api_v1_admin_storage_objects__asset_id__status_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminStorageAssetStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStorageObjectRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    storage_backups_api_v1_admin_storage_backups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStorageBackupResponse"];
                 };
             };
             /** @description Validation Error */

@@ -107,8 +107,8 @@ METHODS = frozenset(
 # the same commit, with a reason.
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: three GET
 # /site/* and five /admin/data-views operations take 268 -> 276.
-_OPERATION_ID_DIGEST = "0c90155adc72cef6c981945438dbea2508d75e29c66aecbae74031a8c072b589"
-_EXPECTED_OPERATION_COUNT = 283
+_OPERATION_ID_DIGEST = "a82de83330307f0b394d8947c69128dc47a7777f68e7df846ee52ef3ef6b4d1a"
+_EXPECTED_OPERATION_COUNT = 308
 
 # Independent fixed points on the published PATH DECLARATION ORDER. The
 # operationId digest above walks a *sorted* (METHOD path, operationId) pair
@@ -129,9 +129,9 @@ _EXPECTED_OPERATION_COUNT = 283
 # silence the other. Regenerate with _path_order_digest() after an
 # intentional, reviewed reorder and update in the same commit as both
 # artifacts, with a reason.
-_PATH_ORDER_DIGEST = "9c45094ec761fb0b14549713306e59d4bfdf859113808be9b4dd83deed6a78bb"
-_CLIENT_PATH_ORDER_DIGEST = "f6623cbb0075a699ecb0e898a083bc8ecd5c090b99c8ac60f0a3fc2476e8433e"
-_EXPECTED_PATH_COUNT = 251
+_PATH_ORDER_DIGEST = "b9a02be6860293507ea14f0da0ebb519ef8e1a021aa15129d7be1087e7f2c0ea"
+_CLIENT_PATH_ORDER_DIGEST = "024b3dc5093a86108803f2d8f18e675a2dd0285c66bc3282ea7820ab0d62521c"
+_EXPECTED_PATH_COUNT = 273
 # Reviewed, hand-written fixed point on the snapshot's HTTP method sequence.
 # sha256 of "\n".join(["soymutdb-published-method-sequence/v1"] +
 #   sorted(f"{path}|{index}|{METHOD}")) over every method of every path, where
@@ -142,9 +142,9 @@ _EXPECTED_PATH_COUNT = 251
 # against -- this literal is the only anchor. Read from nowhere; re-pin in the
 # same commit as the snapshot after an intentional, reviewed reorder.
 _METHOD_SEQUENCE_DIGEST = (
-    "bedd3ab65fdaa2cdcb713dfdd2d4c89fc57172df45fca4f0cb43f59c728e0ab9"
+    "11b6f12c9000ee06c8bf66c287c75880aed5178bd8e31e0f0696984dc89e1218"
 )
-_EXPECTED_METHOD_ROWS = 283
+_EXPECTED_METHOD_ROWS = 308
 
 # Independent fixed point on the generated ``operations`` interface MEMBER
 # ORDER. Every literal above walks the snapshot or the ``paths`` interface;
@@ -165,9 +165,9 @@ _EXPECTED_METHOD_ROWS = 283
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: three GET
 # /site/* and five /admin/data-views members take the interface 268 -> 276.
 _CLIENT_OPERATION_ORDER_DIGEST = (
-    "253d9897abed50b8ba3b2466e52821f96406b7ef0c5cd274116bebe23082279f"
+    "dedac3a2a93e413b7159a26aaaddeff3b95f2fccd36fb9e79c4efdb491c6c81a"
 )
-_EXPECTED_CLIENT_OPERATION_ROWS = 283
+_EXPECTED_CLIENT_OPERATION_ROWS = 308
 
 PATH_LINE = re.compile(r'^    "(/[^"]*)": \{$')
 OP_REF = re.compile(
@@ -831,7 +831,7 @@ def self_test() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.self_test:

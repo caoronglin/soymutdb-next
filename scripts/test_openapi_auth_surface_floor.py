@@ -140,7 +140,7 @@ class NonAdminProtectedFloorTests(unittest.TestCase):
 
 
 class SecurityProjectionPinTests(unittest.TestCase):
-    """The 283-row projection pin, its count doors and its non-duplication."""
+    """The 308-row projection pin, its count doors and its non-duplication."""
 
     def test_clean_snapshot_passes(self):
         self.assertEqual(guard.failures(*_base()), [])
@@ -220,14 +220,14 @@ class SecurityProjectionPinTests(unittest.TestCase):
         self.assertEqual(len(rows), guard._EXPECTED_PROJECTED + guard._EXPECTED_HIDDEN_OPS)
 
     def test_the_floor_only_covers_non_admin_protected_operations(self):
-        """The two pins must not converge: the floor is 51 rows, the pin is 283."""
+        """The two pins must not converge: the floor is 51 rows, the pin is 308."""
         self.assertEqual(len(guard.NON_ADMIN_PROTECTED), 51)
-        self.assertEqual(guard._EXPECTED_PROJECTED, 179)
+        self.assertEqual(guard._EXPECTED_PROJECTED, 204)
         self.assertEqual(guard._EXPECTED_HIDDEN_OPS, 104)
         doc = json.loads(_base()[0])
         rows = guard._projection_rows(doc)
         admin_rows = [row for row in rows if row[1].startswith("/api/v1/admin/")]
-        # 128 admin + 51 reviewed non-admin = the 179 published requirements.
+        # 153 admin + 51 reviewed non-admin = the 204 published requirements.
         self.assertEqual(len(admin_rows) + 51, guard._EXPECTED_PROJECTED)
 
     def test_the_pin_does_not_duplicate_the_response_surface_guard(self):
@@ -279,13 +279,13 @@ class SecurityRequirementPinTests(unittest.TestCase):
             "_requirement_digest(requirement_rows)",
         ):
             self.assertIn(needle, src)
-        self.assertEqual(guard._EXPECTED_SECURITY_REQUIREMENT_ROWS, 283)
-        self.assertEqual(guard._EXPECTED_PROTECTED_REQUIREMENTS, 179)
+        self.assertEqual(guard._EXPECTED_SECURITY_REQUIREMENT_ROWS, 308)
+        self.assertEqual(guard._EXPECTED_PROTECTED_REQUIREMENTS, 204)
 
     def test_the_digest_is_recomputed_from_committed_bytes(self):
         document, _, _, _, _ = _base()
         rows = guard._requirement_rows(json.loads(document))
-        self.assertEqual(len(rows), 283)
+        self.assertEqual(len(rows), 308)
         self.assertEqual(
             guard._requirement_digest(rows), guard._SECURITY_REQUIREMENT_DIGEST
         )

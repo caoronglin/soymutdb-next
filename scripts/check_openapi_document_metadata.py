@@ -150,7 +150,7 @@ METHODS = frozenset(
 # were added -- `POST /jobs/sse-ticket` (tag `jobs`) and six
 # `POST /tools/sequence/*` routes (tag `tools`) -- so the assignment set moves
 # 276 -> 283 rows. No operation was removed and none was retagged.
-_OPERATION_TAG_DIGEST = "93ab9d9ca051ce97e081867a586ee777b66b8599c36f74fd76ab5f47f9f68022"
+_OPERATION_TAG_DIGEST = "1c819eb2c1664fee840345d852c876d7a195de151811bd670a1f455a0e899c69"
 
 # Independent fixed point for the per-operation tag ORDER. The digest above
 # sorts tags inside each row, so swapping two tags on one operation (same
@@ -164,9 +164,9 @@ _OPERATION_TAG_DIGEST = "93ab9d9ca051ce97e081867a586ee777b66b8599c36f74fd76ab5f4
 # exactly one tag, so the row count moves 278 -> 285. No existing operation's
 # tag sequence changed.
 _OPERATION_TAG_ORDER_DIGEST = (
-    "b6b33f44a334d052c499d329863c3c4d48d9fc297b325828cf0803a122ec661b"
+    "3037d99d4328fd77c0aa89443479c8a44f280a775f23c3934f04dc4eb3639c80"
 )
-_EXPECTED_OPERATION_TAG_ROWS = 285
+_EXPECTED_OPERATION_TAG_ROWS = 310
 
 
 def _operation_tag_rows(document: dict[str, Any]) -> list[tuple[str, str, str]]:

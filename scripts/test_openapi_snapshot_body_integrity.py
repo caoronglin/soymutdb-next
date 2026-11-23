@@ -377,7 +377,7 @@ _REQUEST_BODY_BASELINE = {
 # 2026-11-09: 833 -> 860 with the thirteen bodies the two baselines above gained
 # (7 response + 6 request); the surplus over the response-only count is still
 # exactly the request occurrences, so nothing was absorbed into the total.
-_CLIENT_BODY_TOTAL = 860
+_CLIENT_BODY_TOTAL = 944
 
 # What the three distribution literals are a count *of*: the committed artifact
 # blobs they were counted from, by object id. Without this a regenerate moves

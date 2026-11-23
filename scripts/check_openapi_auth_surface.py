@@ -195,9 +195,9 @@ _LITERAL_FLOOR_LINE = re.compile(
 # `POST /tools/sequence/*` routes are anonymous). Projection 276 -> 283 rows,
 # protected 178 -> 179, hidden 98 -> 104. No operation lost its requirement.
 _SECURITY_PROJECTION_DIGEST = (
-    "656ad0ae35753e04b30187d171bcaf7cb5618b360027882e2b7f61f89c97c092"
+    "a16422d92b6cd079df27c8329ab9535eefa300b9775fc172825b502e7121281e"
 )
-_EXPECTED_PROJECTED = 179
+_EXPECTED_PROJECTED = 204
 _EXPECTED_HIDDEN_OPS = 104
 
 # Independent fixed point on the *content* of each published security
@@ -208,10 +208,10 @@ _EXPECTED_HIDDEN_OPS = 104
 # Re-pinned 2026-11-21 with the projection above: 283 emitted requirements (one
 # per operation), 179 of them non-absent.
 _SECURITY_REQUIREMENT_DIGEST = (
-    "c52de7b7ba72214ad47e694b1e4b7140701623a0fa1f1d1d204b4199e9645d02"
+    "10098d207a671dcc994fa162200c6ce30dadeb7c8d91a4e2e71c5ea677a546f8"
 )
-_EXPECTED_SECURITY_REQUIREMENT_ROWS = 283
-_EXPECTED_PROTECTED_REQUIREMENTS = 179
+_EXPECTED_SECURITY_REQUIREMENT_ROWS = 308
+_EXPECTED_PROTECTED_REQUIREMENTS = 204
 
 # Reviewed, hand-written fixed point on the two securityScheme descriptions.
 # sha256 of "\n".join(["soymutdb-security-scheme-descriptions/v1"] +

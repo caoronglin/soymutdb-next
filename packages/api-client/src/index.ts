@@ -84,5 +84,6 @@ export * from "./notifications";
 export * from "./capabilities";
 export * from "./table-views";
 export * from "./admin-data-views";
+export * from "./admin-governance";
 export * from "./ontology";
 export * from "./test-data-preview";

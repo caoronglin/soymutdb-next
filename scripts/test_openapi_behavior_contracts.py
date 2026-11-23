@@ -90,10 +90,10 @@ VALID_429 = {
 # operations inherit the standard x-idempotent rule, taking the reviewed row
 # count from 183 to 189 and x-idempotent from 182 to 188.
 _EXTENSION_SURFACE_DIGEST = (
-    "9017e91c05f8368baa611bb9978b2df4a840dadce9fbeda9956b62fea9d386d6"
+    "b37413e0f49acaa30a8657da60e3029e0c854180fb2044b079cb45c20aa3d898"
 )
-_EXPECTED_OPERATION_EXTENSION_ROWS = 189
-_EXPECTED_EXTENSION_KEYS = {"x-idempotent": 188, "x-pagination": 1}
+_EXPECTED_OPERATION_EXTENSION_ROWS = 203
+_EXPECTED_EXTENSION_KEYS = {"x-idempotent": 202, "x-pagination": 1}
 _EXPECTED_TOP_EXTENSION_KEYS = ("x-error-codes", "x-error-status")
 
 # Exact published x-pagination values, an independent fixed point.  The
@@ -138,7 +138,7 @@ def _same(published, pinned) -> bool:
         )
     if isinstance(pinned, (list, tuple)):
         return len(published) == len(pinned) and all(
-            _same(a, b) for a, b in zip(published, pinned)
+            _same(a, b) for a, b in zip(published, pinned, strict=True)
         )
     return published == pinned
 
@@ -173,13 +173,17 @@ def _source_constant(main: str, name: str):
         if isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == name for t in node.targets
         ):
-            return ast.literal_eval(node.value)
+            value = node.value
+            assert value is not None, f"main.py declares {name} without a value"
+            return ast.literal_eval(value)
         if (
             isinstance(node, ast.AnnAssign)
             and isinstance(node.target, ast.Name)
             and node.target.id == name
         ):
-            return ast.literal_eval(node.value)
+            value = node.value
+            assert value is not None, f"main.py declares {name} without a value"
+            return ast.literal_eval(value)
     raise ValueError(f"main.py no longer declares {name}")
 
 
@@ -523,8 +527,8 @@ def test_a_whole_set_429_co_revert_is_rejected() -> None:
     document, generated, main, smoke = _load()
     committed = _declared(document, "429")
     assert committed, "committed tree already declares no 429; setup is not a control"
-    for path, ops in document["paths"].items():
-        for method, op in ops.items():
+    for ops in document["paths"].values():
+        for op in ops.values():
             if isinstance(op, dict) and "responses" in op:
                 op["responses"].pop("429", None)
     emptied = re.sub(

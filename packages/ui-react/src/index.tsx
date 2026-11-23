@@ -76,6 +76,17 @@ export {
 } from "@ant-design/pro-components";
 
 export const BRAND_PRIMARY_HEX = "#2f6f4f";
+/**
+ * Dark-theme brand step.
+ *
+ * `BRAND_PRIMARY_HEX` cannot serve both themes: on the dark surface
+ * (#080e09 body / #0f1711 card) the light-theme brand green measured
+ * 2.69:1, and the brand wordmark -- an anchor, so it inherits antd's
+ * `colorLink` -- was flagged as a serious contrast violation in dark
+ * mode. #61b377 measures 8.5:1 on the dark body and 7.9:1 on the dark
+ * card, and it is the same hue as the light step.
+ */
+export const BRAND_PRIMARY_HEX_DARK = "#61b377";
 export const BRAND_PRIMARY_OKLCH = brandTokens.primary;
 export const BRAND_PRIMARY_OKLCH_DARK = "oklch(0.55 0.14 152)";
 
@@ -90,19 +101,29 @@ export * from "./design-tokens";
 
 export function createSoyMutdbTheme(dark = false): ThemeConfig {
   const primary = dark ? BRAND_PRIMARY_OKLCH_DARK : BRAND_PRIMARY_OKLCH;
+  // The brand step is theme-dependent: the light hex is unreadable on the
+  // dark surface, and the dark hex is too pale for the light surface.
+  const brandHex = dark ? BRAND_PRIMARY_HEX_DARK : BRAND_PRIMARY_HEX;
   return {
     algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
     token: {
-      colorPrimary: BRAND_PRIMARY_HEX,
-      colorInfo: BRAND_PRIMARY_HEX,
-      colorLink: BRAND_PRIMARY_HEX,
-      // Light-theme description greys must pass 4.5:1: antd's default
-      // rgba(0,0,0,0.45) (#8c8c8c) measured 3.36:1 and axe flagged every
-      // AntD-internal description/placeholder text across the portal.
-      // #6b6b6b measures 5.33:1. The dark theme keeps its own scale, where
-      // the same alpha steps sit on a dark background and pass.
+      colorPrimary: brandHex,
+      colorInfo: brandHex,
+      colorLink: brandHex,
+      // Description greys must pass 4.5:1 in BOTH themes. Light: antd's
+      // default rgba(0,0,0,0.45) (#8c8c8c) measured 3.36:1 and axe flagged
+      // every AntD-internal description/placeholder text across the
+      // portal; #6b6b6b measures 5.33:1. Dark: antd's own scale
+      // (rgba(255,255,255,0.45) -> #777a78) measured 4.49:1 on the dark
+      // body -- a rounding-error miss that is still a miss; #9ba3a0
+      // measures 7.56:1 on the body and 7.07:1 on the dark card.
       ...(dark
-        ? {}
+        ? {
+            colorTextTertiary: "#9ba3a0",
+            colorTextDescription: "#9ba3a0",
+            colorTextPlaceholder: "#9ba3a0",
+            colorTextDisabled: "#9ba3a0",
+          }
         : {
             colorTextTertiary: "#6b6b6b",
             colorTextDescription: "#6b6b6b",

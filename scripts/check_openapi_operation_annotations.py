@@ -112,10 +112,10 @@ METHODS = frozenset(
 # (393/104 -> 397/105). The deprecated flag count is unchanged: nothing was
 # dropped, every door moved up.
 _ANNOTATION_DIGEST = (
-    "82de29c7a4db6ab2fd8d15ac9c9a6689240abe7b0c4b43f3d04a5162aa4d2d66"
+    "9a3b67f4fdf289b5741ede1ee66ccbb3851d0c303d1231973910ed62dd5bbbeb"
 )
-_EXPECTED_OPERATION_COUNT = 283
-_EXPECTED_DESCRIPTION_COUNT = 219
+_EXPECTED_OPERATION_COUNT = 308
+_EXPECTED_DESCRIPTION_COUNT = 221
 _EXPECTED_DEPRECATED_COUNT = 2
 
 # Independent fixed point for the generated continuation prose. sha256 of
@@ -470,7 +470,7 @@ def self_test() -> int:
     summary = "Liveness"
     description = document["paths"][target]["get"]["description"]
 
-    def plant_snapshot_summary(value: str) -> dict[str, Any]:
+    def plant_snapshot_summary(value: str) -> tuple[dict[str, Any], str, str]:
         copy_doc = copy.deepcopy(document)
         copy_doc["paths"][target]["get"]["summary"] = value
         return copy_doc, generated, smoke

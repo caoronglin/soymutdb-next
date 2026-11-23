@@ -58,7 +58,9 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "packages/api-client/openapi.json"
@@ -97,7 +99,7 @@ ENVELOPE_BODY = '"application/json": components["schemas"]["ErrorResponse"];'
 # 276 -> 283 (2026-11-20, gene-detail contract move): the seven operations that
 # commit added each declare a 422 and a 500 carrying ValidationErrorResponse.
 # 409 and 429 are unchanged.
-_ERROR_RESPONSE_BASELINE = {"409": 3, "422": 283, "429": 1, "500": 283}
+_ERROR_RESPONSE_BASELINE = {"409": 3, "422": 308, "429": 1, "500": 308}
 
 # Every handler the runtime registers, as (exception class, handler symbol). The
 # door below requires *both* symbols per registration, in this order.
@@ -542,7 +544,7 @@ def _repin_everything_the_drift_moves(tree: Path) -> None:
 
     host = tree / _DRIFT_HOST
 
-    def load() -> object:
+    def load() -> Any:
         spec = importlib.util.spec_from_file_location("drifted_guard", host)
         assert spec and spec.loader
         module = importlib.util.module_from_spec(spec)
@@ -620,7 +622,7 @@ def _drift_the_snapshot_half(tree: Path) -> None:
     )
 
 
-_DRIFTS: tuple[tuple[str, object], ...] = (
+_DRIFTS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("client-half retype", _drift_the_client_half),
     ("snapshot-half declaration drop", _drift_the_snapshot_half),
 )

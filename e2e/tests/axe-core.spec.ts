@@ -16,6 +16,13 @@
  * container and the exclusion itself is asserted (an empty container would
  * make the exclusion vacuous, so the embed must be present for the run to
  * count).
+ *
+ * BOTH colour schemes are audited. The portal follows the OS preference
+ * (`prefers-color-scheme`, theme-provider.tsx), so a single-scheme run
+ * decides the whole portal's accessibility by the runner's OS setting --
+ * which is how the dark theme's brand green (2.69:1 on the dark surface)
+ * and the antd dark description grey (4.49:1) stayed invisible for
+ * months. The scheme is pinned per test, not inherited from the host.
  */
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -73,11 +80,13 @@ test.describe("axe-core: no Critical/Serious on any public route", () => {
   // the state assistive-technology users actually experience. Animations
   // themselves are covered by the motion/route specs, not by contrast checks.
   test.use({ reducedMotion: "reduce" });
-  for (const width of [1440, 390]) {
-    for (const route of ROUTES) {
-      test(`${route} (${width}px)`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 900 });
-        await gotoReady(page, `${BASE}${route}`);
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      for (const route of ROUTES) {
+        test(`${route} (${width}px, ${scheme})`, async ({ page }) => {
+          await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+          await page.setViewportSize({ width, height: 900 });
+          await gotoReady(page, `${BASE}${route}`);
 
         const builder = new AxeBuilder({ page });
         if (route === "/browser") {
@@ -106,9 +115,10 @@ test.describe("axe-core: no Critical/Serious on any public route", () => {
           .join("\n");
         expect(
           blocking,
-          `axe findings on ${route} at ${width}px:\n${detail}`,
+          `axe findings on ${route} at ${width}px (${scheme}):\n${detail}`,
         ).toEqual([]);
-      });
+        });
+      }
     }
   }
 });

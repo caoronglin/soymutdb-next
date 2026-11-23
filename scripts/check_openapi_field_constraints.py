@@ -232,19 +232,19 @@ _SCHEMA_MARKERS = frozenset(
 # additionalProperties 111->112). No count went down, so no field or constraint
 # was silently dropped -- this is the admin/page-builder feature growth landing.
 _FIELD_CONSTRAINT_DIGEST = (
-    "3066ecffcf250572e703127e803dbf36c2ab728eee587c28308dd25f2c38c28c"
+    "dfe6c3d51d28820de842fbe5a96da968d5cc0faa2e98ed097eb2acfae5000a26"
 )
-_EXPECTED_CONSTRAINT_ROWS = 1839
-_EXPECTED_SCHEMAS = 274
+_EXPECTED_CONSTRAINT_ROWS = 1999
+_EXPECTED_SCHEMAS = 308
 _EXPECTED_BY_KEY: dict[str, int] = {
-    "default": 945,
+    "default": 1062,
     "exclusiveMinimum": 8,
-    "format": 153,
+    "format": 176,
     "maxItems": 35,
-    "maxLength": 209,
+    "maxLength": 224,
     "maximum": 65,
     "minItems": 22,
-    "minLength": 141,
+    "minLength": 146,
     "minimum": 234,
     "pattern": 27,
 }
@@ -272,9 +272,9 @@ _GENERATED_EXAMPLE = re.compile(r"^\s*\* @example ", re.MULTILINE)
 # guard. Regenerate with _default_tag_digest() after an intentional, reviewed
 # regenerate and update in the same commit as both artifacts, with a reason.
 _DEFAULT_TAG_DIGEST = (
-    "d7fcc6133140f263f62e0c3a17e5d4fec10328710370523981a14f0771ee215e"
+    "3255010ed57792e4d145c8665861b125488ccc5a3c11f9252f7c2cf019a361b5"
 )
-_EXPECTED_DEFAULT_TAGS = 940
+_EXPECTED_DEFAULT_TAGS = 1057
 
 # Independent fixed point for the *value* written in each generated @default
 # tag. sha256 of "\n".join(["soymutdb-generated-default-values/v1"] +
@@ -286,7 +286,7 @@ _EXPECTED_DEFAULT_TAGS = 940
 # Regenerate with _default_tag_value_digest() after an intentional, reviewed
 # regenerate and update in the same commit as both artifacts, with a reason.
 _DEFAULT_TAG_VALUE_DIGEST = (
-    "f3170b7425f89db75ba4e656e73fa2a4a06eb6a6834594cc78d34be63e0a2403"
+    "0ab44143aa93a87e3d1ec4da83fbf18ea176d76e06f71afe049e83f3c1847772"
 )
 
 # Independent fixed point for the VALUE printed in each generated @example

@@ -1011,6 +1011,8 @@ def test_static_gate_parses_the_toolchain_channel(tmp_path: Path) -> None:
         "bio_core_wheel_checker_channel",
         Path(guard.__file__).resolve().parent / "check_bio_core_wheel.py",
     )
+    if spec is None or spec.loader is None:
+        raise AssertionError("the committed wheel checker must be importable")
     checker = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(checker)
 
@@ -1027,8 +1029,11 @@ def test_static_gate_parses_the_toolchain_channel(tmp_path: Path) -> None:
     (crate / "pyproject.toml").write_text("", encoding="utf-8")
     (crate / "src").mkdir()
     (crate / "src" / "lib.rs").write_text("", encoding="utf-8")
-    checker.ROOT = fake
-    checker.CRATE = crate
+    # The checker is loaded dynamically, so its module-level constants are
+    # not statically visible; setattr states that honestly instead of
+    # pretending the module declares attributes.
+    checker.__dict__["ROOT"] = fake
+    checker.__dict__["CRATE"] = crate
 
     toolchain = crate / "rust-toolchain.toml"
     broken = (

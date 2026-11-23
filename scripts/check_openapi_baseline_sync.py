@@ -257,8 +257,8 @@ def request_bodies(document: dict) -> dict[str, int]:
 # over the same rows and would move, but it is re-pinned in the same reviewed
 # act as the counts, which is precisely the escape hatch this gate closes.
 _BODY_PAIR_SET = {
-    "rows": 860,
-    "digest": "adc975324422b5d5648dec017dbeab39255fff9d2d6145fc654288304a79a092",
+    "rows": 944,
+    "digest": "7b415f30df47aa7adaa8c58126617533108a44a3e189314fd5a6a671fcda15ef",
 }
 
 
@@ -342,6 +342,8 @@ def inline_guard() -> Any:
         spec = importlib.util.spec_from_file_location(
             "check_openapi_inline_body_integrity", INLINE_GUARD
         )
+        if spec is None or spec.loader is None:
+            raise AssertionError("the inline-body guard must be importable")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _INLINE_MODULE = module
@@ -482,8 +484,12 @@ def failures(
             for name in {str(gate.path.relative_to(ROOT)) for gate in GATES}
         }
     else:
-        document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
-        generated = GENERATED.read_text(encoding="utf-8")
+        try:
+            document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+            generated = GENERATED.read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            found.append(f"cannot read committed OpenAPI artifacts: {exc}")
+            return found
         sources = {}
 
     head = "injected" if tree is not None else resolve(ref)
@@ -580,7 +586,7 @@ def _run() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--ref", default="HEAD", help="commit to compare (default HEAD)")
     parser.add_argument(
         "--base", default=None, help="compare against this ref instead of <ref>^"

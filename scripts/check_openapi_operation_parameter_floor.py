@@ -97,9 +97,9 @@ LOCATIONS = frozenset({"query", "header", "path", "cookie"})
 # only one of them publishes a parameter (`include_hidden`, a query parameter on
 # GET /admin/data-views). Parameter count 477 -> 478, operation count 276 -> 283.
 # No parameter was dropped and none was renamed.
-_PARAMETER_DIGEST = "f4577204d0d48f808c8eb60eb40178375e42f04e447bb827c038cc97fe638a26"
-_EXPECTED_PARAMETER_COUNT = 478
-_EXPECTED_OPERATION_COUNT = 283
+_PARAMETER_DIGEST = "425eea16ca8f5b6c41725c0a5e551f7d40be16fb63a98640c6b1cab14547756f"
+_EXPECTED_PARAMETER_COUNT = 505
+_EXPECTED_OPERATION_COUNT = 308
 
 # Reviewed, hand-written fixed point on the published parameter descriptions.
 # 21 operations publish a `description` on a parameter (the `include_hidden`
@@ -151,13 +151,13 @@ _EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS = 21
 # projects to `boolean`, so no existing row was retyped and the row count moves
 # 477 -> 478 on both halves.
 _PARAMETER_TYPE_DIGEST = (
-    "241201da2b1637048c70933a11723e0ff3393c74d1bb825b1501ec93edc6ad1a"
+    "745f7548971fe0ba96e3aeb60e9eb090174cb8f53881684163f14b8ab16aa3b3"
 )
 _CLIENT_PARAMETER_TYPE_DIGEST = (
-    "b34efc7666f823cabbe32a7f5ada999556b7cf98b92700913dc939f983567d39"
+    "97f28942180c27a3349bb0b478c072ed4e96121384538c4ea387cf99716f59b7"
 )
-_EXPECTED_PARAMETER_TYPES = 478
-_EXPECTED_CLIENT_PARAMETER_TYPES = 478
+_EXPECTED_PARAMETER_TYPES = 505
+_EXPECTED_CLIENT_PARAMETER_TYPES = 505
 
 _GEN_PROP_TYPE = re.compile(
     r'^ {16}(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))(\??): ([^;]+);$'
@@ -1063,7 +1063,7 @@ def self_test() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.self_test:
