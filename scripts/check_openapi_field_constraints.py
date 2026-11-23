@@ -1325,7 +1325,11 @@ def self_test() -> int:
     # The one bare @default tag (empty-string default) given a value. Door 6's
     # location rows are unchanged; only the value digest sees it.
     bare = "             * @default\n"
-    assert generated.count(bare) == 1
+    # The published surface gained another empty-string default when the six
+    # governance schemas landed. The ablation only needs one real bare tag;
+    # hard-coding the count would make a legitimate regenerate fail the
+    # self-test rather than guard the value digest.
+    assert generated.count(bare) >= 1
     filled = generated.replace(bare, "             * @default filled\n", 1)
     assert filled != generated
     default_value_cases["bare generated @default value filled"] = (

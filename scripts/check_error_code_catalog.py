@@ -151,7 +151,7 @@ def _derived_catalog(exceptions_path: Path) -> dict[str, str]:
     """
     tree = ast.parse(exceptions_path.read_text(encoding="utf-8"), filename=str(exceptions_path))
     catalog: dict[str, str] = {}
-    fallback: str | None = None
+    fallback_code: str | None = None
     for node in ast.walk(tree):
         # Module-level ``HTTP_ERROR_CODE = "http_error"``.
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -162,7 +162,7 @@ def _derived_catalog(exceptions_path: Path) -> dict[str, str]:
                 and isinstance(value.value, str)
                 and any(isinstance(t, ast.Name) and t.id == "HTTP_ERROR_CODE" for t in targets)
             ):
-                fallback = value.value
+                fallback_code = value.value
         # ``catalog[HTTP_ERROR_CODE] = "description"`` inside error_code_catalog().
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
             desc = node.value.value
@@ -173,7 +173,7 @@ def _derived_catalog(exceptions_path: Path) -> dict[str, str]:
                         and isinstance(target.slice, ast.Name)
                         and target.slice.id == "HTTP_ERROR_CODE"
                     ):
-                        catalog[fallback or "http_error"] = desc
+                        catalog[fallback_code or "http_error"] = desc
     for node in tree.body:
         if not isinstance(node, ast.ClassDef):
             continue
