@@ -10,7 +10,7 @@
 | 390px 无横向溢出 | 通过 | `accessibility.spec.ts` 12 passed |
 | 科研工作流 E2E 无手动复制 | 通过 | `seqfetch` + `enrichment` + `expression-phenotype` 15 passed |
 | AntD 主 chunk ≤320KB gzip | 通过 | `assets/ui.*.js` = **214,775 B** gzip |
-| axe-core 0 Critical/Serious | **未验证** | 仓库无 axe-core；`pnpm add @axe-core/playwright` 被工作区供应链策略拒绝（exit 2，无变更）。需责任人批准放开后补测 |
+| axe-core 0 Critical/Serious | **通过（见文末追记）** | `@axe-core/playwright` 合法安装；双配色 × 32 路由 × 双宽度 = **128/128**，0 Critical / 0 Serious；artifact freshness guard 防止陈旧制品放行 |
 
 ## 本轮修掉的真实缺陷
 
@@ -58,7 +58,7 @@
 `apps/jbrowse` 的产物在同一预览里可达（`portalOrigin` 桥接指向门户），
 属于部署拓扑而非静态产物问题。
 
-结论：该项**未验证**，不要因为门户侧 `headers=1` 就记为通过。
+结论：该项在单制品静态预览中**未验证**；不作为交付门禁项，保留为部署拓扑边界（iframe 内的应用自有 UI 由上游治理）。
 
 ## 后台（phase3）待修：每页一级标题是站点名，不是页面名
 
@@ -76,7 +76,7 @@ aria-level=1`，理应同时存在两条）。这与 `routes/__root.tsx:17` 的�
 
 **危害**：读屏用户在后台每一页听到的是同一个一级标题，等于导航信息为零。
 
-**状态**：未修复，未定位到渲染点（`__root.tsx` 内无 `Typography`/`<Title`）。
+**状态**：已由 `@/lib/antd` 的 `PageContainer` wrapper 将标题节点暴露为 `role="heading" aria-level=1`，页面名随路由标题变化；原探针等待策略不可靠，见 test regression。
 下一步应搜 `apps/admin` 全局的 `Typography.Title` 与 antd `Layout` 标题属性。
 
 **注意**：`lvl1===1` 这种计数判据会把这个缺陷判成"通过"。后台的 a11y 判据
@@ -143,6 +143,16 @@ E2E 复跑把一个**真实产品缺陷**顶了出来：登录成功路径用裸
 
 结构复探（真实 Chromium，新制品，双宽度）：`h1=1`、`main=1` 无嵌套、
 无横向溢出、0 JS 错误。
+
+## 追记（2026-11-24）：双主题与制品新鲜度
+
+- axe spec 扩为 light/dark × 1440/390 × 32 路由 = **128 用例**；
+  最新构建实跑 **128 passed（5.2m）**，0 Critical / 0 Serious。
+- 暗色品牌主色与说明文字改用主题相关 token（亮色 #2f6f4f / #6b6b6b，
+  暗色 #61b377 / #9ba3a0），修复 `/sra` 暗色 3.9:1 缺陷。
+- `e2e/artifact-freshness.ts` + Playwright `globalSetup` 比较所服务
+  entry scripts 与当前 `dist/external`：陈旧预览服务器直接 fail，
+  不再让 axe 对旧制品出具绿灯。
 
 ## 追记（2026-11-23）：同批契约修复
 

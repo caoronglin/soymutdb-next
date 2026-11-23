@@ -160,3 +160,29 @@ pytest——这两点在本轮各造成过一次假失败，已复核定位。
    为显式 opt-in，RustSec advisory DB 快照 HEAD
    `d1fe6ac3eba823a3515e849045f36dc34543885d` 随证据留档；联网环境
    应跑默认在线模式。
+
+
+## 5. 2026-11-24 复审补充（审计二次返工）
+
+独立审计发现五个实质缺口，均已由代码/门禁而非文字说明修复：
+
+1. **后台六大模块**：新增 API routes / schema / service / migration /
+   client / admin 页面 / RBAC guard / PG 集成测试，见提交 `4b6a8b9c`。
+2. **B6 seed --write**：实现 PostgreSQL 写库适配器（PG 为权威存储，不写已退役
+   ClickHouse），写入 assemblies/chromosomes/genes/transcripts/exons/aliases/
+   mutant_lines/variant_facts/data_sets/provenance/release_data_sets，并在真实
+   PostgreSQL 上演练 draft→validated→ready→published→rolled_back/restored；
+   见提交 `8a7eaf11` 与 `bash scripts/verify-seed-write-rehearsal.sh` → PASS。
+3. **axe 在 HEAD 不可复现**：暗色主题 token 修正 + 双配色 128 用例门禁 +
+   artifact freshness guard；最新实跑 `axe-core` **128 passed（5.2m）**，
+   0 Critical / 0 Serious。
+4. **B4 自证式豁免**：19 条原「已知缺口」写接口改为真实 `log_action` 行，
+   台账改为 AUDITED，消融自测断言不得再出现 known-gap；见提交 `dac6c11d`。
+5. **陈旧文档**：`docs/dev/phase2-portal-hf-evidence.md` 的 axe/H1 状态更新为
+   实测结果；JBrowse 双顶栏保留为部署拓扑边界，不再冒充已验证。
+
+复核命令（均 0 退出码）：
+`python3 scripts/check_admin_audit_coverage.py` → OK (70 writes, 27 audited,
+23 exempted with reason)；`pytest scripts/test_admin_audit_coverage.py -q` →
+8 passed；`python3 -m unittest discover -s scripts -p 'test_openapi_*.py' -q`
+→ 36 OK；全部 `check_openapi_*` OK。
