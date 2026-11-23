@@ -1115,7 +1115,11 @@ def self_test() -> int:
         print(f"FAIL self-test: clean tree drifts: {clean}")
         return 1
 
-    document = json.loads(snapshot)
+    try:
+        document = json.loads(snapshot)
+    except ValueError as exc:
+        print(f"FAIL self-test: committed snapshot is not JSON: {exc}")
+        return 1
     target_path = "/api/v1/auth/logout"
     cases: dict[str, tuple[str, str]] = {}
 

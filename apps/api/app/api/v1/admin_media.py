@@ -7,8 +7,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit import log_action
 from ...core.database import get_db
 from ...core.security import RoleName
+from ...models.auth import User
 from ...models.media import MediaAssetStatus
 from ...schemas.media import (
     MediaAssetListResponse,
@@ -25,7 +27,7 @@ from ...services.media_service import (
     list_media_assets,
     update_media_asset,
 )
-from .deps import require_role
+from .deps import get_current_user, require_role
 
 router = APIRouter(prefix="/admin/media", tags=["admin-media"])
 _CONTENT_EDITORS = [Depends(require_role(RoleName.CONTENT_EDITOR))]
@@ -100,7 +102,12 @@ async def patch_media(
     asset_id: UUID,
     payload: MediaAssetUpdateRequest,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> MediaAssetResponse:
+    await log_action(
+        db, current_user.id, "media_metadata_updated", "media_asset", str(asset_id),
+        new_value=payload.model_dump(exclude_unset=True),
+    )
     asset = await update_media_asset(db, asset_id, payload)
     usage_count = await get_media_asset_usage_count(db, asset_id)
     return _serialize(asset, usage_count)
@@ -112,7 +119,12 @@ async def patch_media(
     response_class=Response,
     dependencies=_CONTENT_EDITORS,
 )
-async def delete_media(asset_id: UUID, db: AsyncSession = Depends(get_db)) -> Response:
+async def delete_media(
+    asset_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    await log_action(db, current_user.id, "media_archived", "media_asset", str(asset_id))
     await archive_media_asset(db, asset_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

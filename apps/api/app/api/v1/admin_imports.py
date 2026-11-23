@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit import log_action
 from ...core.database import get_db
 from ...core.exceptions import NotFoundError, ServiceUnavailableError, ValidationError
 from ...core.features import IMPORT_TYPE_FEATURES, FeatureFlagService
@@ -345,6 +346,11 @@ async def delete_import(
     if task.celery_task_id and task.status == ImportTaskStatus.RUNNING.value:
         get_celery_client().control.revoke(task.celery_task_id, terminate=True)
 
+    await log_action(
+        db, current_user.id, "import_cancelled", "import_task", str(import_id),
+        old_value={"status": task.status},
+        new_value={"status": ImportTaskStatus.FAILED.value},
+    )
     task.status = ImportTaskStatus.FAILED.value
     task.error_message = "Cancelled by user"
     task.completed_at = datetime.now(UTC)

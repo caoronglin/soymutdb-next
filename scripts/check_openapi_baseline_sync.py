@@ -477,7 +477,11 @@ def failures(
     found: list[str] = []
 
     if tree is not None:
-        document = json.loads(tree[ARTIFACT_PATHS["snapshot"]] or "{}")
+        try:
+            document = json.loads(tree[ARTIFACT_PATHS["snapshot"]] or "{}")
+        except ValueError as exc:
+            found.append(f"injected snapshot is not JSON: {exc}")
+            return found
         generated = tree[ARTIFACT_PATHS["generated"]] or ""
         sources = {
             name: tree.get(name)

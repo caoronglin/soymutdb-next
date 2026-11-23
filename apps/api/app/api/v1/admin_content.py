@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit import log_action
 from ...core.database import get_db
 from ...core.exceptions import AuthorizationError, NotFoundError
 from ...core.sanitize import sanitize_rich_html
@@ -21,6 +22,7 @@ from ...schemas.content import (
     StaticPageDetailResponse,
     StaticPageMigrationDryRunRequest,
     StaticPageMigrationDryRunResponse,
+    StaticPageMigrationItemResponse,
     StaticPageUpdate,
 )
 from ...services.content_snapshot_cache import invalidate_mutable_content_snapshot
@@ -76,7 +78,7 @@ def _page_to_detail_response(
         title_zh=page.title_zh,
         content_en=page.content_en,
         content_zh=page.content_zh,
-        status=page.status,
+        status=PageStatus(page.status),
         category=page.category,
         summary=page.summary,
         sort_order=page.sort_order,
@@ -171,14 +173,7 @@ async def dry_run_page_builder_migration(
         skipped=report.skipped,
         invalid=report.invalid,
         items=[
-            {
-                "static_page_id": item.static_page_id,
-                "slug": item.slug,
-                "route": item.route,
-                "outcome": item.outcome,
-                "error_code": item.error_code,
-                "message": item.message,
-            }
+            StaticPageMigrationItemResponse.model_validate(item)
             for item in report.items
         ],
     )
@@ -225,7 +220,7 @@ async def create_page(
 
     published_at: datetime | None = None
     if payload.status == PageStatus.PUBLISHED:
-        published_at = datetime.now(datetime.UTC)
+        published_at = datetime.now(UTC)
 
     page = StaticPage(
         slug=payload.slug,
@@ -358,6 +353,10 @@ async def delete_page(
     if page is None:
         raise NotFoundError(f"Page {page_id} not found")
 
+    await log_action(
+        db, current_user.id, "content_page_deleted", "static_page", str(page_id),
+        old_value={"status": page.status, "title_en": page.title_en},
+    )
     await db.delete(page)
     await db.commit()
     await invalidate_mutable_content_snapshot()
@@ -383,9 +382,19 @@ async def publish_page(
     if page is None:
         raise NotFoundError(f"Page {page_id} not found")
 
+    published_before = page.published_at.isoformat() if page.published_at else None
+    previous = {"status": page.status, "published_at": published_before}
     page.status = PageStatus.PUBLISHED.value
     if page.published_at is None:
-        page.published_at = datetime.now(datetime.UTC)
+        page.published_at = datetime.now(UTC)
+    await log_action(
+        db, current_user.id, "content_page_published", "static_page", str(page_id),
+        old_value=previous,
+        new_value={
+            "status": page.status,
+            "published_at": page.published_at.isoformat(),
+        },
+    )
     await db.commit()
     await invalidate_mutable_content_snapshot()
     await db.refresh(page)
@@ -413,7 +422,10 @@ async def unpublish_page(
     if page is None:
         raise NotFoundError(f"Page {page_id} not found")
 
+    previous = page.status
     page.status = PageStatus.DRAFT.value
+    await log_action(db, current_user.id, "content_page_unpublished", "static_page", str(page_id),
+                     old_value={"status": previous}, new_value={"status": page.status})
     await db.commit()
     await invalidate_mutable_content_snapshot()
     await db.refresh(page)

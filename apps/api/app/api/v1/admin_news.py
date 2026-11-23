@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit import log_action
 from ...core.database import get_db
 from ...core.exceptions import AuthorizationError, NotFoundError
 from ...core.ratelimit import external_article_preview_rate_limiter
@@ -28,6 +29,7 @@ from ...models.auth import User
 from ...models.content import NewsArticle
 from ...schemas.news import (
     DeletedNewsListResponse,
+    ExternalArticlePlatform,
     ExternalArticlePreviewRequest,
     ExternalArticlePreviewResponse,
     NewsCreate,
@@ -135,9 +137,10 @@ async def preview_external_article(
     await external_article_preview_rate_limiter.enforce(
         user_id=str(current_user.id), client_ip=client_ip
     )
-    preview = await external_preview_service.preview(payload.platform, payload.source_url)
+    platform = ExternalArticlePlatform(payload.platform)
+    preview = await external_preview_service.preview(platform, payload.source_url)
     return ExternalArticlePreviewResponse(
-        platform=preview.platform,
+        platform=ExternalArticlePlatform(preview.platform),
         source_url=preview.source_url,
         title=preview.title,
         content_html=preview.content_html,
@@ -171,6 +174,10 @@ async def update_news(
 ) -> NewsDetailResponse:
     """Partial update; ``status``/``is_published`` stay double-written."""
     _require_content_editor(current_user)
+    await log_action(
+        db, current_user.id, "news_updated", "news_article", str(news_id),
+        new_value=payload.model_dump(exclude_unset=True),
+    )
     article = await service.update_article(db, news_id, payload, current_user.id)
     return NewsDetailResponse.model_validate(article)
 

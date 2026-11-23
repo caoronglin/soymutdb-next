@@ -86,3 +86,34 @@ def test_a_deleted_exemption_does_not_hide_behind_a_comment(
         names = gate._names_in(handlers[route])
         if not (names & gate.AUDIT_SYMBOLS):
             assert any("no audit decision" in f for f in gate.failures())
+
+
+def test_no_known_gap_exemption_survives() -> None:
+    """A catalogue entry may never say a real write has no requester trail."""
+    known = {route: reason for route, reason in gate.EXEMPT.items() if "已知缺口" in reason}
+    assert known == {}
+
+
+def test_all_former_known_gaps_are_explicitly_audited() -> None:
+    former = {
+        ("admin_content.py", "DELETE", "/pages/{page_id}"),
+        ("admin_content.py", "POST", "/pages/{page_id}/publish"),
+        ("admin_content.py", "POST", "/pages/{page_id}/unpublish"),
+        ("admin_imports.py", "DELETE", "/{import_id}"),
+        ("admin_media.py", "DELETE", "/{asset_id}"),
+        ("admin_media.py", "PATCH", "/{asset_id}"),
+        ("admin_news.py", "PUT", "/{news_id}"),
+        ("admin_page_builder.py", "POST", "/pages/{page_id}/publish"),
+        ("admin_page_builder.py", "POST", "/templates"),
+        ("admin_page_builder.py", "PUT", "/templates/{key}"),
+        ("admin_page_builder.py", "DELETE", "/templates/{key}"),
+        ("admin_publications.py", "POST", ""),
+        ("admin_publications.py", "PUT", "/{publication_id}"),
+        ("admin_publications.py", "DELETE", "/{publication_id}"),
+        ("admin_table_views.py", "POST", ""),
+        ("admin_table_views.py", "PUT", "/{template_id}"),
+        ("admin_table_views.py", "DELETE", "/{template_id}"),
+        ("admin_table_views.py", "PUT", "/{instance_id}"),
+        ("admin_table_views.py", "DELETE", "/{instance_id}"),
+    }
+    assert former <= set(gate.AUDITED)

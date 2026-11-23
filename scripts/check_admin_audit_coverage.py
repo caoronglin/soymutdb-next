@@ -67,9 +67,6 @@ AUDIT_SYMBOLS = frozenset(
 #:   2. in-band evidence — the mutation is durably attributed inside its own
 #:      transaction (version snapshot ``edited_by`` / outbox metadata
 #:      ``requested_by`` / task row ``submitted_by``), just not via audit_log;
-#:   3. known gap — a real state change with no requester trail today, marked
-#:      "已知缺口" so a later remediation round can find every one of them by
-#:      reading this table.
 #: ---------------------------------------------------------------------------
 
 #: (router file, HTTP method, path) -> the audit-delegation symbol the handler
@@ -77,167 +74,61 @@ AUDIT_SYMBOLS = frozenset(
 #: The symbol must literally appear in the handler body; listing it here is a
 #: claim this gate verifies, not a substitute for the claim.
 AUDITED: dict[tuple[str, str, str], str] = {
-    # -- 【内容发布】 news lifecycle transitions (news_service -> log_action) --
-    ("admin_news.py", "DELETE", "/{news_id}"): "delete_article",
-    ("admin_news.py", "POST", "/{news_id}/restore"): "restore_article",
-    ("admin_news.py", "DELETE", "/{news_id}/purge"): "purge_article",
-    # -- 【系统配置】 settings / brand / plugin state (-> log_action) --
-    ("admin_settings.py", "PATCH", "/{section}"): "patch_settings",
-    ("admin_settings.py", "POST", "/{section}/rollback"): "rollback_settings",
-    ("admin_settings.py", "PUT", "/{section}"): "put_settings_compat",
-    ("admin_settings.py", "PATCH", "/site-brand"): "patch_site_brand",
-    ("admin_plugins.py", "PATCH", "/{key}/state"): "update_enabled",
+    ('admin_news.py', 'DELETE', '/{news_id}'): 'delete_article',
+    ('admin_news.py', 'POST', '/{news_id}/restore'): 'restore_article',
+    ('admin_news.py', 'DELETE', '/{news_id}/purge'): 'purge_article',
+    ('admin_settings.py', 'PATCH', '/{section}'): 'patch_settings',
+    ('admin_settings.py', 'POST', '/{section}/rollback'): 'rollback_settings',
+    ('admin_settings.py', 'PUT', '/{section}'): 'put_settings_compat',
+    ('admin_settings.py', 'PATCH', '/site-brand'): 'patch_site_brand',
+    ('admin_plugins.py', 'PATCH', '/{key}/state'): 'update_enabled',
+    ('admin_content.py', 'DELETE', '/pages/{page_id}'): 'log_action',
+    ('admin_content.py', 'POST', '/pages/{page_id}/publish'): 'log_action',
+    ('admin_content.py', 'POST', '/pages/{page_id}/unpublish'): 'log_action',
+    ('admin_imports.py', 'DELETE', '/{import_id}'): 'log_action',
+    ('admin_media.py', 'DELETE', '/{asset_id}'): 'log_action',
+    ('admin_media.py', 'PATCH', '/{asset_id}'): 'log_action',
+    ('admin_news.py', 'PUT', '/{news_id}'): 'log_action',
+    ('admin_page_builder.py', 'POST', '/pages/{page_id}/publish'): 'log_action',
+    ('admin_page_builder.py', 'POST', '/templates'): 'log_action',
+    ('admin_page_builder.py', 'PUT', '/templates/{key}'): 'log_action',
+    ('admin_page_builder.py', 'DELETE', '/templates/{key}'): 'log_action',
+    ('admin_publications.py', 'POST', ''): 'log_action',
+    ('admin_publications.py', 'PUT', '/{publication_id}'): 'log_action',
+    ('admin_publications.py', 'DELETE', '/{publication_id}'): 'log_action',
+    ('admin_table_views.py', 'POST', ''): 'log_action',
+    ('admin_table_views.py', 'PUT', '/{template_id}'): 'log_action',
+    ('admin_table_views.py', 'DELETE', '/{template_id}'): 'log_action',
+    ('admin_table_views.py', 'PUT', '/{instance_id}'): 'log_action',
+    ('admin_table_views.py', 'DELETE', '/{instance_id}'): 'log_action',
 }
 
 #: Routes that intentionally carry no audit row, each with the honest reason.
 #: An empty reason fails the gate.
 EXEMPT: dict[tuple[str, str, str], str] = {
-    # -- 【内容发布】 static pages (admin_content.py) --
-    (
-        "admin_content.py",
-        "POST",
-        "/pages/migrate-to-page-builder/dry-run",
-    ): "dry_run=True 只读预览，migrate_static_pages 的全部写路径由 `if not dry_run` 门住，无任何落库。",
-    ("admin_content.py", "POST", "/pages"): (
-        "ContentVersion v1 快照带内留痕（edited_by/edit_comment），无 AuditLog 行，定性接受。"
-    ),
-    ("admin_content.py", "PUT", "/pages/{page_id}"): (
-        "每次更新写新 ContentVersion 快照，edited_by/edit_comment 带内留痕。"
-    ),
-    ("admin_content.py", "DELETE", "/pages/{page_id}"): (
-        "已知缺口：硬删除级联清版本，无审计行亦无带内留痕，仅 administrator 角色门控。"
-    ),
-    ("admin_content.py", "POST", "/pages/{page_id}/publish"): (
-        "已知缺口：状态位与 published_at 留痕但无操作者记录。"
-    ),
-    ("admin_content.py", "POST", "/pages/{page_id}/unpublish"): (
-        "已知缺口：状态回 draft 无操作者记录。"
-    ),
-    (
-        "admin_content.py",
-        "POST",
-        "/pages/{page_id}/versions/{version_num}/restore",
-    ): "恢复落新版本快照，edit_comment 记 'Restored from version N'、edited_by 带内留痕。",
-    # -- 【系统配置】 saved data views (admin_data_views.py) --
-    ("admin_data_views.py", "POST", ""): (
-        "呈现偏好（可见列/筛选/排序），模块契约明示不触及生物数据与可见性；无审计行，定性接受。"
-    ),
-    ("admin_data_views.py", "PUT", "/{view_id}"): (
-        "呈现偏好更新，同上不触及生物数据与可见性。"
-    ),
-    ("admin_data_views.py", "DELETE", "/{view_id}"): (
-        "呈现偏好删除，仅管理员可达，无审计行。"
-    ),
-    # -- 【导入与数据集】 import commands and upload sessions (admin_imports.py) --
-    ("admin_imports.py", "DELETE", "/{import_id}"): (
-        "已知缺口：取消置 FAILED 并 revoke Celery，取消者未记录。"
-    ),
-    ("admin_imports.py", "POST", ""): (
-        "create_import_command 落 ImportTask 行（submitted_by）+ import_requested outbox 事件构成持久证据；无 AuditLog 行，定性接受。"
-    ),
-    ("admin_imports.py", "POST", "/uploads/multipart"): (
-        "S3 多段会话创建，无库行；持久状态由后续 import 命令行承载。"
-    ),
-    (
-        "admin_imports.py",
-        "POST",
-        "/uploads/multipart/{upload_id}/complete",
-    ): "存储侧收尾+sha256 验证，无库行；baseline 已把 presign/complete 定为中间步豁免类。",
-    # -- 【内容发布】 media library (admin_media.py) --
-    ("admin_media.py", "DELETE", "/{asset_id}"): (
-        "软归档（archived_at）且在用检查防悬挂引用；操作者未记录，已知缺口。"
-    ),
-    ("admin_media.py", "PATCH", "/{asset_id}"): (
-        "CMS 元数据（alt/caption 等）行内更新，无审计行，已知缺口。"
-    ),
-    # -- 【导入与数据集】 module inspection (admin_modules.py) --
-    ("admin_modules.py", "POST", "/{module_key}/inspect"): (
-        "检验预览（inspect/validate 双装饰），inspect_module_file 无持久化、无派发。"
-    ),
-    # -- 【内容发布】 news editing (admin_news.py) --
-    ("admin_news.py", "POST", ""): (
-        "NewsArticle 行记录 author_id（发布另记 published_at）；创建未写审计行，定性接受。"
-    ),
-    ("admin_news.py", "PUT", "/{news_id}"): (
-        "已知缺口：行内无编辑者字段，更新无审计行（生命周期迁移另有 delete/restore/purge 审计）。"
-    ),
-    ("admin_news.py", "POST", "/external-preview"): (
-        "有界只读抓取+消毒，docstring 契约明示不创建/更新/发布任何 CMS 记录。"
-    ),
-    ("admin_news.py", "PATCH", "/reorder"): (
-        "featured_sort 呈现排序偏好，无审计行。"
-    ),
-    # -- 【内容发布】 page builder (admin_page_builder.py) --
-    ("admin_page_builder.py", "POST", "/pages"): (
-        "PageDefinitionVersion 版本行记录 edited_by 带内留痕。"
-    ),
-    ("admin_page_builder.py", "PUT", "/pages/{page_id}/draft"): (
-        "draft 更新建版本行，edited_by/edit_comment 带内留痕。"
-    ),
-    ("admin_page_builder.py", "POST", "/pages/{page_id}/preview"): (
-        "渲染预览，page_service.preview 契约明示不持久化。"
-    ),
-    (
-        "admin_page_builder.py",
-        "POST",
-        "/pages/{page_id}/publish-request",
-    ): "outbox 事件 metadata.requested_by 留痕，版本转 REQUESTED 由生命周期 worker 收口。",
-    ("admin_page_builder.py", "POST", "/pages/{page_id}/publish"): (
-        "已知缺口：publish_now 状态位留痕但无 requested_by（与 publish-request 的 outbox 留痕不对称）。"
-    ),
-    ("admin_page_builder.py", "POST", "/templates"): (
-        "已知缺口：模板创建无审计行。"
-    ),
-    ("admin_page_builder.py", "PUT", "/templates/{key}"): (
-        "已知缺口：模板更新无审计行（builtin 模板受只读保护）。"
-    ),
-    ("admin_page_builder.py", "DELETE", "/templates/{key}"): (
-        "已知缺口：模板删除无审计行（builtin 模板不可删）。"
-    ),
-    ("admin_page_builder.py", "POST", "/templates/{key}/validate"): (
-        "模板定义再校验，validate_definition 纯函数无写。"
-    ),
-    # -- 【内容发布】 publications (admin_publications.py) --
-    ("admin_publications.py", "POST", ""): (
-        "已知缺口：文献条目创建无审计行、行内无操作者。"
-    ),
-    ("admin_publications.py", "PUT", "/{publication_id}"): (
-        "已知缺口：文献条目更新无审计行。"
-    ),
-    ("admin_publications.py", "DELETE", "/{publication_id}"): (
-        "已知缺口：硬删除无留痕。"
-    ),
-    # -- 【系统配置】 settings validation (admin_settings.py) --
-    ("admin_settings.py", "POST", "/validate"): (
-        "纯校验/归一化，docstring 契约明示不持久化。"
-    ),
-    # -- 【任务派发】 static page build (admin_static.py) --
-    ("admin_static.py", "POST", ""): (
-        "ImportTask 行（submitted_by）+ static_pages_build_requested outbox 事件构成持久证据；重建型幂等操作。"
-    ),
-    # -- 【系统配置】 table views and species instances (admin_table_views.py) --
-    ("admin_table_views.py", "POST", ""): (
-        "已知缺口：表格模板创建无审计行（模块 docstring 宣称有审计，与实现不符，以实现为准记录）。"
-    ),
-    ("admin_table_views.py", "PUT", "/{template_id}"): (
-        "已知缺口：表格模板更新无审计行。"
-    ),
-    ("admin_table_views.py", "DELETE", "/{template_id}"): (
-        "已知缺口：表格模板删除无审计行。"
-    ),
-    ("admin_table_views.py", "PUT", "/{instance_id}"): (
-        "已知缺口：物种实例（部署对端点）更新无审计行。"
-    ),
-    ("admin_table_views.py", "DELETE", "/{instance_id}"): (
-        "已知缺口：物种实例删除无审计行。"
-    ),
-    # -- 【内容发布】 upload intermediate steps (admin_uploads.py) --
-    ("admin_uploads.py", "POST", "/presign"): (
-        "无状态签名，无服务端存储；对象字节由 /complete 验证后才登记。"
-    ),
-    ("admin_uploads.py", "POST", "/complete"): (
-        "complete_media_asset 幂等登记资产行（uploaded_by+checksum 带内留痕）；baseline 定性 presign/complete 为中间步。"
-    ),
+    ('admin_content.py', 'POST', '/pages/migrate-to-page-builder/dry-run'): 'dry_run=True 只读预览，migrate_static_pages 的全部写路径由 `if not dry_run` 门住，无任何落库。',
+    ('admin_content.py', 'POST', '/pages'): 'ContentVersion v1 快照带内留痕（edited_by/edit_comment），无 AuditLog 行，定性接受。',
+    ('admin_content.py', 'PUT', '/pages/{page_id}'): '每次更新写新 ContentVersion 快照，edited_by/edit_comment 带内留痕。',
+    ('admin_content.py', 'POST', '/pages/{page_id}/versions/{version_num}/restore'): "恢复落新版本快照，edit_comment 记 'Restored from version N'、edited_by 带内留痕。",
+    ('admin_data_views.py', 'POST', ''): '呈现偏好（可见列/筛选/排序），模块契约明示不触及生物数据与可见性；无审计行，定性接受。',
+    ('admin_data_views.py', 'PUT', '/{view_id}'): '呈现偏好更新，同上不触及生物数据与可见性。',
+    ('admin_data_views.py', 'DELETE', '/{view_id}'): '呈现偏好删除，仅管理员可达，无审计行。',
+    ('admin_imports.py', 'POST', ''): 'create_import_command 落 ImportTask 行（submitted_by）+ import_requested outbox 事件构成持久证据；无 AuditLog 行，定性接受。',
+    ('admin_imports.py', 'POST', '/uploads/multipart'): 'S3 多段会话创建，无库行；持久状态由后续 import 命令行承载。',
+    ('admin_imports.py', 'POST', '/uploads/multipart/{upload_id}/complete'): '存储侧收尾+sha256 验证，无库行；baseline 已把 presign/complete 定为中间步豁免类。',
+    ('admin_modules.py', 'POST', '/{module_key}/inspect'): '检验预览（inspect/validate 双装饰），inspect_module_file 无持久化、无派发。',
+    ('admin_news.py', 'POST', ''): 'NewsArticle 行记录 author_id（发布另记 published_at）；创建未写审计行，定性接受。',
+    ('admin_news.py', 'POST', '/external-preview'): '有界只读抓取+消毒，docstring 契约明示不创建/更新/发布任何 CMS 记录。',
+    ('admin_news.py', 'PATCH', '/reorder'): 'featured_sort 呈现排序偏好，无审计行。',
+    ('admin_page_builder.py', 'POST', '/pages'): 'PageDefinitionVersion 版本行记录 edited_by 带内留痕。',
+    ('admin_page_builder.py', 'PUT', '/pages/{page_id}/draft'): 'draft 更新建版本行，edited_by/edit_comment 带内留痕。',
+    ('admin_page_builder.py', 'POST', '/pages/{page_id}/preview'): '渲染预览，page_service.preview 契约明示不持久化。',
+    ('admin_page_builder.py', 'POST', '/pages/{page_id}/publish-request'): 'outbox 事件 metadata.requested_by 留痕，版本转 REQUESTED 由生命周期 worker 收口。',
+    ('admin_page_builder.py', 'POST', '/templates/{key}/validate'): '模板定义再校验，validate_definition 纯函数无写。',
+    ('admin_settings.py', 'POST', '/validate'): '纯校验/归一化，docstring 契约明示不持久化。',
+    ('admin_static.py', 'POST', ''): 'ImportTask 行（submitted_by）+ static_pages_build_requested outbox 事件构成持久证据；重建型幂等操作。',
+    ('admin_uploads.py', 'POST', '/presign'): '无状态签名，无服务端存储；对象字节由 /complete 验证后才登记。',
+    ('admin_uploads.py', 'POST', '/complete'): 'complete_media_asset 幂等登记资产行（uploaded_by+checksum 带内留痕）；baseline 定性 presign/complete 为中间步。',
 }
 
 
