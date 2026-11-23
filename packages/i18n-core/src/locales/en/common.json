@@ -826,7 +826,10 @@
     "welcomeBack": "Welcome back",
     "loginUnavailable": "Unable to sign in. Please try again.",
     "invalidCredentials": "Invalid email or password.",
-    "emailPlaceholder": "you@example.org"
+    "emailPlaceholder": "you@example.org",
+    "emailRequired": "Please enter your email",
+    "emailInvalid": "Enter a valid email address",
+    "passwordRequired": "Please enter your password"
   },
   "auth": {
     "login": "Login",

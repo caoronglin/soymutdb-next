@@ -63,6 +63,16 @@ const ROUTES = [
 const BLOCKING = ["critical", "serious"];
 
 test.describe("axe-core: no Critical/Serious on any public route", () => {
+  // The audit must judge the settled visual state. Route mount animations
+  // (route-motion.tsx) interpolate opacity 0 -> 1 via the Web Animations API
+  // with staggered delays; axe samples computed color mid-transition, which
+  // mis-blends foreground with background and reports phantom contrast
+  // failures (observed: a full-opacity panel paragraph measured as a 57%-alpha
+  // blend). The app honours prefers-reduced-motion (WCAG 2.3.3) by rendering
+  // static markup, so the audit runs in that mode -- both deterministic and
+  // the state assistive-technology users actually experience. Animations
+  // themselves are covered by the motion/route specs, not by contrast checks.
+  test.use({ reducedMotion: "reduce" });
   for (const width of [1440, 390]) {
     for (const route of ROUTES) {
       test(`${route} (${width}px)`, async ({ page }) => {

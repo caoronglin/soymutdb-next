@@ -826,7 +826,10 @@
     "welcomeBack": "欢迎回来",
     "loginUnavailable": "暂时无法登录，请稍后重试。",
     "invalidCredentials": "邮箱或密码不正确。",
-    "emailPlaceholder": "you@example.org"
+    "emailPlaceholder": "you@example.org",
+    "emailRequired": "请输入邮箱",
+    "emailInvalid": "请输入有效的邮箱地址",
+    "passwordRequired": "请输入密码"
   },
   "auth": {
     "login": "登录",
