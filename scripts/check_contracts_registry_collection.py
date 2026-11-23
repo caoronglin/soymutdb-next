@@ -192,6 +192,9 @@ REQUIRED_GUARD_CALLS: frozenset[str] = frozenset(
         "scripts/check_guard_self_test_verdict.py",
         "scripts/check_static_placeholder_scan.py",
         "scripts/check_published_route_manifest.py",
+        # B4: the human-qualified admin write-route ledger guard. Wired into
+        # the contracts layer with its ablation suite in the same change.
+        "scripts/check_admin_audit_coverage.py",
     }
 )
 
@@ -221,6 +224,7 @@ REQUIRED_GUARD_CALLS: frozenset[str] = frozenset(
 PINNED_SUITES: frozenset[str] = frozenset(
     {
         'infra/clickhouse/test_schema_contract.py',
+        'scripts/test_admin_audit_coverage.py',
         'scripts/test_api_client_base_path_guard.py',
         'scripts/test_api_error_code_fallback_declaration.py',
         'scripts/test_artifact_e2e_gate.py',

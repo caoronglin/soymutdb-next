@@ -204,7 +204,9 @@ def test_source_contract_rejects_a_bare_cargo_command(
     scanner = fake / "scripts/verify-bio-core-supply-chain.sh"
     scanner.write_text(
         scanner.read_text(encoding="utf-8").replace(
-            '(cd "${CRATE_DIR}" && cargo audit --json)',
+            # Offline-mode shape: AUDIT_FLAGS is empty online, --no-fetch
+            # offline. Planting must target the bytes as committed.
+            '(cd "${CRATE_DIR}" && cargo audit ${AUDIT_FLAGS} --json)',
             "cargo audit --json",
         ),
         encoding="utf-8",
@@ -371,7 +373,7 @@ def test_source_contract_rejects_overriding_the_deny_policy(
     scanner = fake / "scripts/verify-bio-core-supply-chain.sh"
     scanner.write_text(
         scanner.read_text(encoding="utf-8").replace(
-            "cargo deny check)",
+            "cargo deny check ${DENY_FLAGS})",
             "cargo deny check --deny warnings)",
         ),
         encoding="utf-8",
@@ -568,12 +570,12 @@ def test_source_contract_rejects_a_wrapped_cargo_invocation(
     wrappers = (
         (
             "command cargo audit --json",
-            '(cd "${CRATE_DIR}" && cargo audit --json)'
+            '(cd "${CRATE_DIR}" && cargo audit ${AUDIT_FLAGS} --json)'
             ' > "${EVIDENCE_DIR}/cargo-audit.json"',
         ),
         (
             "env cargo deny check",
-            '(cd "${CRATE_DIR}" && cargo deny check)'
+            '(cd "${CRATE_DIR}" && cargo deny check ${DENY_FLAGS})'
             ' > "${EVIDENCE_DIR}/cargo-deny.txt" 2>&1',
         ),
         (

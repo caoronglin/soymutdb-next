@@ -432,8 +432,10 @@ smoke_contracts() {
   # read bodies, and the snapshot contract compares field sets only. Pin
   # all 1076 declarations and check the generated optional markers.
   "${PYTHON_BIN}" scripts/check_openapi_required_fields.py --self-test || rc=$?
-  # The visible-text budget may fall but never rise; new hardcoded strings fail.
+  # B4: the human-qualified ledger must cover every admin write route, and
+  # every ledger claim must still match the code it audits.
   "${PYTHON_BIN}" scripts/check_admin_audit_coverage.py || rc=$?
+  # The visible-text budget may fall but never rise; new hardcoded strings fail.
   "${PYTHON_BIN}" scripts/check_visible_i18n.py --self-test || rc=$?
   # nginx security-header fragments and the locations that must re-include
   # them. Not part of the frontend gate: the configs cover the API and data

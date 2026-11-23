@@ -236,8 +236,12 @@ def test_scanner_delegates_the_verdict_to_the_checkable_module() -> None:
     assert "check_bio_core_supply_chain.py" in text
     assert 'vulnerabilities.get("found"' not in text
     assert '"error" in deny_text' not in text
-    assert "cargo deny check) >" in text and "DENY_RC=$?" in text
-    assert "cargo audit --json)" in text and "AUDIT_RC=$?" in text
+    # Offline-mode shape: DENY_FLAGS is empty online, --disable-fetch
+    # offline; the verdict still flows through DENY_RC.
+    assert "cargo deny check ${DENY_FLAGS}) >" in text and "DENY_RC=$?" in text
+    # Offline-mode shape: AUDIT_FLAGS injects --no-fetch when opted in;
+    # the verdict still flows through AUDIT_RC.
+    assert "cargo audit ${AUDIT_FLAGS} --json)" in text and "AUDIT_RC=$?" in text
     # The committed policy defines lint levels; --deny warnings overrides them.
     # Look at executable lines only, not the comment that explains why.
     commands = [ln for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]

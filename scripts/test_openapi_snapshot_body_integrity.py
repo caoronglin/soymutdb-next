@@ -385,9 +385,14 @@ _CLIENT_BODY_TOTAL = 860
 # asserting that a baseline equals itself. Recorded, not derived: recomputing
 # these from the artifacts would make the pin self-referential again, which is
 # the whole failure this file replaced.
+# Re-pinned 2026-11-23 with the families/compare route-order fix (53c19846):
+# the regenerate is a pure document-order rotation of the two comparative
+# family paths -- every count literal and _BODY_PAIR_DIGEST above is
+# unchanged; only the artifact blobs moved. Both ids re-pinned together in
+# the same commit as the artifacts, via `git hash-object`.
 _PINNED_ARTIFACTS = {
-    "snapshot_blob": "21fe196117301a8bb7d5a0cdfbaafa238a310f9c",
-    "generated_blob": "d676a3314d0c55a66d7494b5fc066c1b81791f24",
+    "snapshot_blob": "02b9a4a8862aca0c3fcedc2bc2aa368899085849",
+    "generated_blob": "2b3095aeaa338b1b237ee84e4be41d22c6c074ae",
 }
 
 # Strict topology pin. The two baselines above cannot see a permutation of two
