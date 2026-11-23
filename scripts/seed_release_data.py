@@ -21,6 +21,7 @@ fail-closed，但 --check/--plan/--emit-sql 仅用标准库即可。
 from __future__ import annotations
 
 import argparse
+import asyncio
 import csv
 import gzip
 import hashlib
@@ -29,7 +30,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 # --------------------------------------------------------------------------
 # 确定性 ID / 类型 / 效应（与 apps/worker/tasks/ingest.py 保持一致）
@@ -112,9 +113,12 @@ def pick_most_severe_annotation(ann: str) -> dict[str, str]:
 # --------------------------------------------------------------------------
 
 def _open_text(path: Path):
-    if str(path).endswith(".gz"):
-        return gzip.open(path, "rt", encoding="utf-8")
-    return open(path, "r", encoding="utf-8")
+    try:
+        if str(path).endswith(".gz"):
+            return gzip.open(path, "rt", encoding="utf-8")
+        return open(path, "r", encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"[FAIL] 无法读取 {path}: {exc}") from exc
 
 
 # --------------------------------------------------------------------------
@@ -201,7 +205,7 @@ def parse_gff3(path: Path) -> dict[str, list[dict[str, Any]]]:
             cols = line.split("\t")
             if len(cols) < 9:
                 raise SystemExit(f"[FAIL] {path.name}: 非法 GFF3 行（列数<9）: {line[:80]}")
-            seqid, source, ftype, start, end, score, strand, phase, attrs = cols[0:9]
+            seqid, _source, ftype, start, end, _score, strand, _phase, attrs = cols[0:9]
             try:
                 start_i, end_i = int(start), int(end)
             except ValueError:
@@ -378,8 +382,9 @@ def parse_mutants(path: Path, release_id: int) -> list[dict[str, Any]]:
                 raise SystemExit(f"[FAIL] {path.name}: mutant 行缺少 name")
             reject_demo(name, path.name)
             species = row.get("species") or "Glycine max"
+            public_id = (row.get("public_id") or "").strip()
             rows.append({
-                "name": name, "species": species,
+                "name": name, "public_id": public_id or None, "species": species,
                 "cultivar": row.get("cultivar") or None, "mutagen": row.get("mutagen") or None,
                 "mutagen_dose": row.get("mutagen_dose") or None,
                 "generation": row.get("generation") or None,
@@ -397,9 +402,12 @@ def parse_mutants(path: Path, release_id: int) -> list[dict[str, Any]]:
 
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
+    try:
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                h.update(chunk)
+    except OSError as exc:
+        raise SystemExit(f"[FAIL] 无法计算 {path} 的 SHA-256: {exc}") from exc
     return h.hexdigest()
 
 
@@ -440,8 +448,87 @@ def write_manifest(out_path: Path, release_id: str, assembly: str, species: str,
 
 
 # --------------------------------------------------------------------------
-# 写入（asyncpg + clickhouse_connect）—— 真实写库路径
+# 写入（PostgreSQL）—— 真实写库路径
 # --------------------------------------------------------------------------
+
+
+def _write_postgres(args: argparse.Namespace, src: Path, assembly_meta: dict[str, Any],
+                    chroms: list[dict[str, Any]], parsed_gff: dict[str, list[dict[str, Any]]],
+                    vrows: list[dict[str, Any]], mutants: list[dict[str, Any]],
+                    fasta: Path, fasta_fai: Path, gff3: Path, vcf: Path) -> int:
+    """Call the authoritative PostgreSQL writer with an explicit SQLAlchemy session."""
+    try:
+        import importlib
+
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # type: ignore[import-not-found]
+
+        api_root = Path(__file__).resolve().parents[1] / "apps" / "api"
+        if str(api_root) not in sys.path:
+            sys.path.insert(0, str(api_root))
+        writer = importlib.import_module("app.services.seed_release_writer")
+    except Exception as exc:  # noqa: BLE001 - CLI dependency boundary must fail closed
+        print(f"[FAIL] --write 依赖不可用: {exc}", file=sys.stderr)
+        return 4
+
+    dsn = args.database_url or os.environ.get("SOYMUTDB_SEED_DATABASE_URL")
+    if not dsn:
+        print("[FAIL] --write 缺少 PostgreSQL URL", file=sys.stderr)
+        return 4
+    source_hashes = {
+        "genome.fa": sha256(fasta),
+        "genome.fa.fai": sha256(fasta_fai),
+        "annotations.gff3": sha256(gff3),
+        "variants.vcf": sha256(vcf),
+    }
+    if (src / "mutants.tsv").exists():
+        source_hashes["mutants.tsv"] = sha256(src / "mutants.tsv")
+
+    async def run() -> dict[str, Any]:
+        connect_args: dict[str, Any] = {}
+        search_path = os.environ.get("SOYMUTDB_SEED_SCHEMA")
+        if search_path:
+            connect_args["server_settings"] = {"search_path": search_path}
+        engine = create_async_engine(dsn, pool_pre_ping=True, connect_args=connect_args)
+        try:
+            sessions = async_sessionmaker(engine, expire_on_commit=False)
+            async with sessions() as db, db.begin():
+                return await writer.write_release_bundle(
+                    db,
+                    source_dir=src,
+                    assembly_meta=assembly_meta,
+                    chromosomes=chroms,
+                    parsed_gff=parsed_gff,
+                    variants=vrows,
+                    mutants=mutants,
+                    file_hashes=source_hashes,
+                    release_id=args.release_id,
+                    version=args.version,
+                    name=args.name or args.version,
+                    tool=args.tool,
+                    tool_version=args.tool_version,
+                    rehearsal=args.rehearsal,
+                )
+        finally:
+            await engine.dispose()
+
+    try:
+        report = asyncio.run(run())
+    except Exception as exc:  # noqa: BLE001 - CLI write boundary must fail closed
+        print(f"[FAIL] --write 写库失败: {exc}", file=sys.stderr)
+        return 6
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def assembly_meta_rehearsal(src: Path) -> bool | None:
+    """Read only the rehearsal marker from assembly.meta, without trusting it."""
+    meta_path = src / "assembly.meta"
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return meta.get("rehearsal")
+
 
 # --------------------------------------------------------------------------
 # CLI
@@ -462,6 +549,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--emit-sql", metavar="DIR", default=None)
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--rehearsal", action="store_true",
+                    help="explicit synthetic test-fixture rehearsal; never a release source")
+    ap.add_argument("--database-url", default=None,
+                    help="PostgreSQL URL for --write (else $SOYMUTDB_SEED_DATABASE_URL)")
     _evdir = os.environ.get("SOYMUTDB_EVIDENCE_DIR", "artifacts/acceptance/data-query").rstrip("/")
     ap.add_argument("--manifest-out", default=f"{_evdir}/seed-manifest.json")
     ap.add_argument("--batch-size", type=int, default=50000)
@@ -493,16 +584,28 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[FAIL] 缺少必需输入: {rel} (在 {src})", file=sys.stderr); return 2
 
     is_write = args.write
+    if args.rehearsal and not args.write:
+        print("[FAIL] --rehearsal 只能与 --write 同用。", file=sys.stderr)
+        return 5
     if is_write:
+        if args.rehearsal and assembly_meta_rehearsal(src) is not True:
+            print("[FAIL] --rehearsal 需要 assembly.meta.rehearsal=true 且明确标记合成夹具。", file=sys.stderr); return 2
+        if (not args.rehearsal) and assembly_meta_rehearsal(src) is True:
+            print("[FAIL] 合成夹具需要显式 --rehearsal；不得作为生产数据源。", file=sys.stderr); return 2
         if os.environ.get("SOYMUTDB_SEED_ENABLED") != "1":
             print("[FAIL] --write 需要 SOYMUTDB_SEED_ENABLED=1（且需先冻结数据源/备份）。", file=sys.stderr); return 4
+        if not fasta_fai.exists() or fasta_fai.stat().st_size == 0:
+            print("[FAIL] --write 需要 genome.fa.fai（参考序列索引必须是实测文件）。", file=sys.stderr); return 2
+        if not args.database_url and not os.environ.get("SOYMUTDB_SEED_DATABASE_URL"):
+            print("[FAIL] --write 需要 --database-url 或 $SOYMUTDB_SEED_DATABASE_URL。", file=sys.stderr); return 4
 
     try:
         assembly_meta = load_assembly_meta(meta)
         chroms = parse_fasta(fasta, assembly_meta)
         parsed_gff = parse_gff3(gff3)
-        vrows = parse_vcf(vcf, str(args.release_id), args.assembly)
-        mutants = parse_mutants(mutants_path, args.release_id) if mutants_path.exists() else []
+        release_key = str(args.release_id) if args.release_id is not None else args.version
+        vrows = parse_vcf(vcf, release_key, args.assembly)
+        mutants = parse_mutants(mutants_path, args.release_id or 0) if mutants_path.exists() else []
     except SystemExit as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -533,10 +636,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if is_write:
-        print("[FAIL] --write 的 PG(asyncpg)/CH(clickhouse_connect) 写库适配器当前 fail-closed："
-              "需先冻结数据源/版本并授权（设计 route-b-seed-data-design.md §11）。"
-              "可用 --check/--plan/--emit-sql 先验证真实解析结果。", file=sys.stderr)
-        return 4
+        return _write_postgres(args, src, assembly_meta, chroms, parsed_gff, vrows, mutants,
+                               fasta, fasta_fai, gff3, vcf)
 
     print("未指定模式（--check/--plan/--emit-sql/--write）", file=sys.stderr)
     return 5
