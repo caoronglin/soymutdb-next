@@ -280,14 +280,18 @@ def _label(schema) -> str:
     if not isinstance(schema, dict):
         digest = hashlib.sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
         return "other:" + digest[:8]
-    if "$ref" in schema:
-        return "ref:" + schema["$ref"].split("/")[-1]
+    ref = schema.get("$ref")
+    if isinstance(ref, str):
+        return "ref:" + ref.split("/")[-1]
     kind = schema.get("type")
     if kind == "array":
         return "array<" + _label(schema.get("items") or {}) + ">"
     if kind == "object":
         extra = schema.get("additionalProperties")
-        inner = "*" if extra is True else _label(extra if extra is not None else {})
+        inner = (
+            "*" if isinstance(extra, bool) and extra
+            else _label(extra if extra is not None else {})
+        )
         return "object<" + inner + ">"
     if isinstance(kind, str):
         return kind
@@ -495,12 +499,15 @@ def failures(
     return found
 
 
-def _load():
-    return (
-        json.loads(SNAPSHOT.read_text(encoding="utf-8")),
-        GENERATED.read_text(encoding="utf-8"),
-        SMOKE.read_text(encoding="utf-8"),
-    )
+def _load() -> tuple[dict, str, str]:
+    try:
+        return (
+            json.loads(SNAPSHOT.read_text(encoding="utf-8")),
+            GENERATED.read_text(encoding="utf-8"),
+            SMOKE.read_text(encoding="utf-8"),
+        )
+    except (OSError, ValueError) as exc:
+        raise AssertionError(f"cannot read committed inline-body inputs: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -619,7 +626,10 @@ def test_repinning_the_client_baseline_alone_is_rejected() -> None:
 
 def _retype_one_inline_title() -> dict:
     """The decisive drift: one published inline-body title, snapshot only."""
-    document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    try:
+        document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise AssertionError(f"cannot read committed snapshot: {exc}") from exc
     schema = document["paths"]["/api/v1/health/live"]["get"]["responses"]["200"][
         "content"
     ]["application/json"]["schema"]
@@ -689,7 +699,8 @@ def test_repinning_the_title_digest_from_the_drifted_tree_is_not_enough() -> Non
 
 def test_the_title_count_door_is_load_bearing() -> None:
     found = failures(*_load(), expected_titles=_EXPECTED_INLINE_TITLES + 1)
-    assert any("inline body title count is" in problem for problem in found), found
+    marker = "inline body title count is"
+    assert any(marker in problem for problem in found), found
 
 
 def test_the_guard_source_carries_the_title_plants() -> None:
