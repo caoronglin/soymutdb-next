@@ -421,7 +421,7 @@ _CLIENT_TITLE_SEQUENCE_DIGEST = (
     "f484c215598288a0f94fc731ff0228360cc03e43e9d1a008c8d198d6992e3ef3"
 )
 _ORDER_SNAPSHOT_TITLE_SEQUENCE_DIGEST = (
-    "32cc8f69d482b0e51d5fa20edc3fe63922a8bd16021c1b718ed7b2ec1385c98f"
+    "90a9f4e58ee050b172570f0def7e5d4daeb7a3709d897b5cbdbb0e68a0b6b743"
 )
 
 def _first_plain_line(doc: str) -> str | None:

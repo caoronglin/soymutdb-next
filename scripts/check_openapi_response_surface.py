@@ -239,7 +239,7 @@ _EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 853
 #   "index|symbol" rows IN DECLARATION ORDER), read from nowhere; re-pin in the
 # same commit as an intentional, reviewed regenerate, with a reason.
 _OPERATION_SYMBOL_ORDER_DIGEST = (
-    "d12fbd98a950cc550e06d6b81af86bec1cfa55b8c5d2f058b4cd7fd3bf60dccf"
+    "fa17a7bf4b3926495f1f3fe82d777680efdfff9d26964ae01ac7cd7c3cb63db7"
 )
 _EXPECTED_OPERATION_SYMBOLS = 283
 

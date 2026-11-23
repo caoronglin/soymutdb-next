@@ -129,8 +129,8 @@ _EXPECTED_OPERATION_COUNT = 283
 # silence the other. Regenerate with _path_order_digest() after an
 # intentional, reviewed reorder and update in the same commit as both
 # artifacts, with a reason.
-_PATH_ORDER_DIGEST = "35595ad53b725937f4e96224c18f92a77d6b6982f5acf99411c6e13797c1995c"
-_CLIENT_PATH_ORDER_DIGEST = "8a88b6dc2b66aa6c43fbbf573552f13e103cb31ca0cd82e5ef2aee8acc1052fd"
+_PATH_ORDER_DIGEST = "9c45094ec761fb0b14549713306e59d4bfdf859113808be9b4dd83deed6a78bb"
+_CLIENT_PATH_ORDER_DIGEST = "f6623cbb0075a699ecb0e898a083bc8ecd5c090b99c8ac60f0a3fc2476e8433e"
 _EXPECTED_PATH_COUNT = 251
 # Reviewed, hand-written fixed point on the snapshot's HTTP method sequence.
 # sha256 of "\n".join(["soymutdb-published-method-sequence/v1"] +
@@ -165,7 +165,7 @@ _EXPECTED_METHOD_ROWS = 283
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: three GET
 # /site/* and five /admin/data-views members take the interface 268 -> 276.
 _CLIENT_OPERATION_ORDER_DIGEST = (
-    "140401356bb28698b32f691f771f3c5e496469d39768cb4670c40f84db17290e"
+    "253d9897abed50b8ba3b2466e52821f96406b7ef0c5cd274116bebe23082279f"
 )
 _EXPECTED_CLIENT_OPERATION_ROWS = 283
 

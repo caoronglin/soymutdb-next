@@ -1861,6 +1861,17 @@ _DEFINITIONS: tuple[SettingDefinition, ...] = (
 _PORTAL_CONSUMED_CONTENT_DEFINITIONS = (
     _definition(
         "content",
+        "downloads.convert.action",
+        default="Convert",
+        permission=SettingPermission.ADMINISTRATOR,
+        scope=SettingScope.GLOBAL,
+        hot_reload=True,
+        redaction=SettingRedaction.NONE,
+        requires_approval=False,
+        max_length=256,
+    ),
+    _definition(
+        "content",
         "downloads.download",
         default="Download",
         permission=SettingPermission.ADMINISTRATOR,

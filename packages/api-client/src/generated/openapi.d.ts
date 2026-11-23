@@ -4903,6 +4903,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparative/families/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Families
+         * @description Compare two families: shared members, and the members unique to each.
+         */
+        get: operations["compare_families_api_v1_comparative_families_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comparative/families/{family_id}": {
         parameters: {
             query?: never;
@@ -4919,26 +4939,6 @@ export interface paths {
          *     never an empty member list that would read as "present but empty".
          */
         get: operations["get_family_api_v1_comparative_families__family_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/comparative/families/compare": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Compare Families
-         * @description Compare two families: shared members, and the members unique to each.
-         */
-        get: operations["compare_families_api_v1_comparative_families_compare_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -26268,51 +26268,6 @@ export interface operations {
             };
         };
     };
-    get_family_api_v1_comparative_families__family_id__get: {
-        parameters: {
-            query?: {
-                assembly_id?: number | null;
-                release_id?: number | null;
-            };
-            header?: {
-                "X-SoyMutDB-Release"?: number | null;
-            };
-            path: {
-                family_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FamilyDetailResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ValidationErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     compare_families_api_v1_comparative_families_compare_get: {
         parameters: {
             query: {
@@ -26338,6 +26293,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberComparisonResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_family_api_v1_comparative_families__family_id__get: {
+        parameters: {
+            query?: {
+                assembly_id?: number | null;
+                release_id?: number | null;
+            };
+            header?: {
+                "X-SoyMutDB-Release"?: number | null;
+            };
+            path: {
+                family_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyDetailResponse"];
                 };
             };
             /** @description Validation Error */

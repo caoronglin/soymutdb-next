@@ -18806,110 +18806,6 @@
         "x-idempotent": true
       }
     },
-    "/api/v1/comparative/families/{family_id}": {
-      "get": {
-        "tags": [
-          "comparative"
-        ],
-        "summary": "Get Family",
-        "description": "One family with its members and per-species coverage.\n\n``coverage`` names the species the family knows about; a species that\ncontributed no member is ``state=\"no_data\"`` with ``member_count: null``,\nnever an empty member list that would read as \"present but empty\".",
-        "operationId": "get_family_api_v1_comparative_families__family_id__get",
-        "parameters": [
-          {
-            "name": "family_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Family Id"
-            }
-          },
-          {
-            "name": "assembly_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Assembly Id"
-            }
-          },
-          {
-            "name": "release_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Release Id"
-            }
-          },
-          {
-            "name": "X-SoyMutDB-Release",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Soymutdb-Release"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FamilyDetailResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-idempotent": true
-      }
-    },
     "/api/v1/comparative/families/compare": {
       "get": {
         "tags": [
@@ -19001,6 +18897,110 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemberComparisonResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-idempotent": true
+      }
+    },
+    "/api/v1/comparative/families/{family_id}": {
+      "get": {
+        "tags": [
+          "comparative"
+        ],
+        "summary": "Get Family",
+        "description": "One family with its members and per-species coverage.\n\n``coverage`` names the species the family knows about; a species that\ncontributed no member is ``state=\"no_data\"`` with ``member_count: null``,\nnever an empty member list that would read as \"present but empty\".",
+        "operationId": "get_family_api_v1_comparative_families__family_id__get",
+        "parameters": [
+          {
+            "name": "family_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Family Id"
+            }
+          },
+          {
+            "name": "assembly_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assembly Id"
+            }
+          },
+          {
+            "name": "release_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Release Id"
+            }
+          },
+          {
+            "name": "X-SoyMutDB-Release",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Soymutdb-Release"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyDetailResponse"
                 }
               }
             }
