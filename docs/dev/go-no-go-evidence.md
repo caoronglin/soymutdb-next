@@ -23,11 +23,11 @@
 | Phase 2 | visible i18n / interpolation 0 | `check_visible_i18n_react.mjs` → 0 finding；`check_i18n_interpolation.py` → 0 finding；`test_locale_language_purity.py` 5 passed | PASS |
 | Phase 2 | 390px 无横向溢出 | `accessibility.spec.ts` 12 passed（全量套件内）+ `/login` 390px 复探无溢出 | PASS |
 | Phase 2 | AntD 主 chunk ≤320KB gzip | `assets/ui.*.js` = 214,775 B gzip（登录页重构后复测不变） | PASS |
-| Phase 2 | 科研工作流 E2E | public 全量套件 **135/135 passed（5.5m）**：含 blast signed-in 2（回归出一个真实会话缺陷并修复：登录成功改走 `adoptSignIn`）、public-login、科研工作流 15 | PASS |
-| Phase 2 | axe-core 0 Critical/Serious | `e2e/tests/axe-core.spec.ts` 32 路由 × 1440/390 = 64 用例 **0 Critical / 0 Serious**（独立两轮一致；审计以 `prefers-reduced-motion` 落定稳定视觉态，方法学见 `phase2-portal-hf-evidence.md` 追记） | PASS |
+| Phase 2 | 科研工作流 E2E | public 全量套件 **199/199 passed（8.0m）**：含 axe 128、blast signed-in（回归出会话缺陷并修复为 `adoptSignIn`）、public-login、科研工作流 15、/browser 顶层无第二 header | PASS |
+| Phase 2 | axe-core 0 Critical/Serious | `e2e/tests/axe-core.spec.ts` 32 路由 × 1440/390 × light/dark = **128/128 passed**，0 Critical / 0 Serious；artifact freshness guard 拒绝陈旧制品（方法学见 `phase2-portal-hf-evidence.md` 追记） | PASS |
 | Phase 3 | 后台写接口越权矩阵 | `test_admin_write_authorization_matrix.py`（派生守卫集）passed；API `-k admin` 257 passed / 2 skipped；admin vitest **40 文件 / 274 tests**（2026-11-23 fresh 读数） | PASS |
 | Phase 3 | Release 生命周期闭环（真实 PG） | `test_release_lifecycle_postgres.py` → 3 passed（本轮真实 PG 复跑通过） | PASS |
-| Phase 3 | 审计台账覆盖写接口 | `check_admin_audit_coverage.py` → OK（59 写路由：8 audited / 42 exempted-with-reason / 9 代码内证据；台账头记录 rubric 与授权来源；消融自测 `test_admin_audit_coverage.py` 接入 contracts 层并钉入 PINNED_SUITES） | PASS |
+| Phase 3 | 审计台账覆盖写接口 | `check_admin_audit_coverage.py` → OK（70 写路由：27 audited / 23 exempted-with-reason；19 条原「已知缺口」已改为同事务 `log_action`，台账无 known-gap；消融自测 `test_admin_audit_coverage.py`（8 passed）接入 contracts 层） | PASS |
 | Phase 4 | MCP 表面 | **18 tools / 4 resources / 3 prompts**；`check_mcp_manifest_reconcile.py` OK（3 声明一致，2026-11-23 fresh）；`check_mcp_release_binding.py` OK（18 tools，11 pinned） | PASS |
 | Phase 4 | 契约族 | parity 族 46 passed；OpenAPI guard 家族 **12/12 OK** + `check_bio_core_openapi_fields` OK（families 路由序修复后重生成客户端并经 `repin_openapi_guard.py` 重钉 5 个顺序 digest，36 自测 OK） | PASS |
 | Phase 4 | fail-closed 三项 | 路径穿越 / 跨 token 越权 / 超 200 基因：`test_argument_fail_closed.py` 5 passed | PASS |
@@ -35,9 +35,9 @@
 | Final | 备份恢复契约 | `test_backup_restore_contracts.py` + `test_native_backup_runtime.py` → 83 passed | PASS |
 | Final | 双站制品零泄漏 | `verify-site-variant-artifacts.sh` → external 无受保护值 / internal noindex / 快照隔离 OK（2026-11-23 fresh） | PASS |
 | Final | 字体子集覆盖 | `test_portal_font_subset.py` → 5 passed（charset 6895） | PASS |
-| Final | seed --write | **重定范围**：真实数据经生产导入管线写库（48,387 基因 / 80,374 转录本 / 3,697 位点 / 160,748 序列行，FASTA+GFF3 生产写入器 + PG 集成测试族）；演示 lane `--write` 保持设计性 fail-closed（见 §5-①） | PASS（重定范围） |
+| Final | seed --write | 真实 PostgreSQL 写库适配器 + in-repo 合成夹具演练：`bash scripts/verify-seed-write-rehearsal.sh` PASS，draft→validated→ready→published→rolled_back→restored；写入 genes/transcripts/exons/aliases/mutants/variants/provenance/release_data_sets，审计 2 条 outbox；夹具明示 SYNTHETIC TEST FIXTURE，不冒充权威数据 | PASS |
 | Final | 契约注册表完备性 | `check_contracts_registry_collection.py` → OK（66 gating suites / 38 guard calls）；本轮接入的 admin-audit 门禁补钉 REQUIRED_GUARD_CALLS + PINNED_SUITES，消融 42 tests OK | PASS |
-| Final | contracts 层全绿 | `bash scripts/smoke.sh --profile contracts`（`SOYMUTDB_SMOKE_PYTHON=<repo>/apps/api/.venv/bin/python3`）→ **SMOKE PASS：failed 0 / skipped 0**（1349 passed / 60 subtests / 493s，2026-11-23 终跑） | PASS |
+| Final | contracts 层全绿 | `bash scripts/smoke.sh --profile contracts`（`SOYMUTDB_SMOKE_PYTHON=<repo>/apps/api/.venv/bin/python3`）→ **SMOKE PASS：failed 0 / skipped 0**（终跑计数见 §6） | PASS |
 
 ## 2. 原六项 BLOCKED 的解锁记录
 
@@ -54,18 +54,18 @@ svgo-browser@1.3.8`，仅构建期 SVG 压缩路径，非运行时可达）、�
 2027-02-18。pip 侧不静默抑制：pip-audit ×3 passed。
 
 **B3 · axe-core 门禁 → 解锁**。运营方批准安装 `@axe-core/playwright`；
-门禁以 64 用例（32 路由 × 双宽度）落地并两次独立复跑 **0 Critical /
-0 Serious**。根因修复而非 disable：见 `phase2-portal-hf-evidence.md`
-追记（antd 灰字 token、可访问名一致性、轮播 inert、/compare 徽标与
+门禁扩为 128 用例（32 路由 × 双宽度 × light/dark）并实跑 **128/128 passed，
+0 Critical / 0 Serious**。根因修复而非 disable：见 `phase2-portal-hf-evidence.md`
+追记（亮/暗双主题 token、可访问名一致性、轮播 inert、/compare 徽标与
 滚动区、/login 面板对比度）。唯一排除是 `/browser` 第三方 iframe，
-范围钉在 `[data-testid="browser-iframe"]` 且对"iframe 缺席"状态如实断言。
+范围钉在 `[data-testid="browser-iframe"]` 且对"iframe 缺席"状态如实断言；
+双顶栏由 standalone 布局修复并有浏览器断言。
 
-**B4 · 后台审计台账（59 条）→ 解锁**。运营方给出 rubric 后人工逐条
-定性：8 audited / 42 exempted-with-reason / 9 代码内证据，rubric 与
-授权来源记入台账头；`check_admin_audit_coverage.py` OK；消融自测
-`test_admin_audit_coverage.py` 证明 gate 对 rotted claim 有信号；
-本轮补钉 contracts 注册表（REQUIRED_GUARD_CALLS / PINNED_SUITES），
-堵上"接入未钉"的静默删除洞。
+**B4 · 后台审计台账（59 条）→ 解锁并经复审加固**。运营方给出 rubric 后
+人工定性；复审指出的 19 条「已知缺口：无审计行」已全部改为真实同事务
+`log_action` 并转 AUDITED，台账不得再出现 known-gap；当前
+`check_admin_audit_coverage.py` OK（70 写路由：27 audited / 23
+.exempted-with-reason），8 项消融自测证明 gate 对 rotted claim 有信号。
 
 **B5 · MCP 工具面 → 解锁**。11 个新只读 GET 薄投影交付
 （`mutant_lines`、`mutant_by_public_id`、`gene_search`、
@@ -76,15 +76,13 @@ svgo-browser@1.3.8`，仅构建期 SVG 压缩路径，非运行时可达）、�
 `/api/v1/news/featured`。当前 18 tools / 4 resources / 3 prompts，
 reconcile、release-binding、parity、fail-closed、限流压测全绿。
 
-**B6 · seed --write 演练 → 重定范围**。① 原门禁的演示 lane
-（route-b §11）以"数据源冻结"为先决条件，权威 Wm82v4.0 来源从未
-冻结、本机无真实大豆 VCF，不可在不伪造数据的前提下演练——演示
-`--write` 保持**设计性 fail-closed**（§5-①）。② 同一交付目标的
-强形式已由**生产路径**完成：真实 FASTA/GFF3 经生产导入管线写入 PG
-（48,387 基因 / 80,374 转录本 / 3,697 位点 / 160,748 序列行），
-且真实 PG 集成测试族（release 生命周期 3 passed、写库适配器
-PG 集成测试族）持续复跑。以生产路径实测取代演示 seed，是证据等级
-的**提升**而非替换。
+**B6 · seed --write 演练 → 已满足**。新增 PostgreSQL 权威表写库适配器
+`apps/api/app/services/seed_release_writer.py`，CLI `--write` 接入真实数据库
+而不写已退役 ClickHouse；in-repo 合成夹具 `apps/api/tests/fixtures/seed-rehearsal/`
+明确标注 SYNTHETIC TEST FIXTURE，不冒充权威大豆数据。
+`bash scripts/verify-seed-write-rehearsal.sh` 在一次性真实 PG 上驱动
+`seed_release_data.py --write`，并断言写入计数、release status 与 active pointer：
+draft→validated→ready→published→rolled_back/restored 全部通过。
 
 ## 3. contracts 层追记（2026-11-23 终跑）
 
@@ -145,17 +143,18 @@ pytest——这两点在本轮各造成过一次假失败，已复核定位。
 
 ## 5. 已知边界（不阻断，带复审日期）
 
-1. **演示 seed lane `--write` 保持 fail-closed**：route-b §11 的先决
-   条件（权威数据源冻结、真实 VCF、mutant_line 映射表）从未满足；
-   在条件满足前不实现写库适配器是设计决定。route-b 设计早于
-   ClickHouse 退役，其 CH 写路径已属历史。
+1. **生产种子数据源仍需运营方冻结**：rehearsal 使用的是明确标注的
+   SYNTHETIC TEST FIXTURE，仅验证 `--write` 适配器与 release 生命周期；
+   权威 Wm82v4.0 FASTA/GFF3/VCF 与 mutant_line 映射未随仓库冻结，生产
+   `seed_release_data.py` 仍未种子源时 fail-closed，不伪造生物学事实。
 2. **3 个 tag 例外与 nth-check 接受项**：`review_before=2027-02-18`
    到期复审；届时应取得 quay 凭据/替换镜像，以及 svgo-browser 的
    替代方向。
 3. **`/browser` JBrowse iframe 内的发现属上游**：门禁排除范围钉在
    iframe 元素本身；上游 JBrowse 主题的对比度由上游治理。
-4. **JBrowse 双顶栏**属部署拓扑（`portalOrigin` 桥接 + jbrowse 制品
-   同源可达），静态制品无法证伪；门户侧 `headers=1` 已实测。
+4. **JBrowse iframe 内 UI** 属上游第三方；门户侧双顶栏已修复：`/browser`
+   为 standalone 布局，静态制品断言顶层 `header=0`，部署 embed spec
+   断言 iframe 自身 header 可见。iframe 内 axe 结果仍不纳入本仓库判据。
 5. **离线供应链审计模式**：`SOYMUTDB_BIO_CORE_AUDIT_OFFLINE=1`
    为显式 opt-in，RustSec advisory DB 快照 HEAD
    `d1fe6ac3eba823a3515e849045f36dc34543885d` 随证据留档；联网环境
@@ -179,7 +178,8 @@ pytest——这两点在本轮各造成过一次假失败，已复核定位。
 4. **B4 自证式豁免**：19 条原「已知缺口」写接口改为真实 `log_action` 行，
    台账改为 AUDITED，消融自测断言不得再出现 known-gap；见提交 `dac6c11d`。
 5. **陈旧文档**：`docs/dev/phase2-portal-hf-evidence.md` 的 axe/H1 状态更新为
-   实测结果；JBrowse 双顶栏保留为部署拓扑边界，不再冒充已验证。
+   实测结果；`/browser` 改走 standalone 布局，单元测试 + 静态制品 +
+   部署 embed spec 三层断言顶层不再出现第二个 header。
 
 复核命令（均 0 退出码）：
 `python3 scripts/check_admin_audit_coverage.py` → OK (70 writes, 27 audited,

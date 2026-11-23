@@ -47,20 +47,26 @@
 出现后再读，否则结论不可信。上表的**门户**结论不受影响：门户路由是静态
 预渲染的，节点在 load 时已在 DOM 中。
 
-## JBrowse 嵌入双顶栏：本环境无法测量
+## JBrowse 嵌入双顶栏：已由布局修复
 
-`/browser?assembly=1&chromosome=Gm01&position=78503&locus=…` 在静态预览
-（`:8002`，服务 `apps/web/dist/external`）下测得：`headers=1`、`iframes=0`、
-`h1=1`、`nestedMain=0`。
+初始静态预览（`:8002`，服务 `apps/web/dist/external`）测得 `headers=1`、
+`iframes=0`：门户 header 存在，但 JBrowse iframe 未挂载，所以当时的单制品
+预览不能单独证伪线上双顶栏。
 
-也就是**门户侧本身干净**，但 JBrowse iframe 根本没挂载，所以"双顶栏"
-（门户 header + JBrowse 自有 header）在这里无法证伪也无法证实。真实判据需要
-`apps/jbrowse` 的产物在同一预览里可达（`portalOrigin` 桥接指向门户），
-属于部署拓扑而非静态产物问题。
+该缺陷已按根因修复：`/browser` 与 `/login` 一样进入 standalone 根布局，
+只保留页面自身的 h1/back/new-tab 控件和 JBrowse iframe 自带的工具栏；
+门户 SiteHeader 不再渲染。回归覆盖两层：
 
-结论：该项在单制品静态预览中**未验证**；不作为交付门禁项，保留为部署拓扑边界（iframe 内的应用自有 UI 由上游治理）。
+- `apps/web/src/router/routes.test.ts` 断言 `isStandaloneRoute("/browser")`；
+- `e2e/tests/route-smoke.spec.ts` 在静态制品上断言 `/browser` 的顶层
+  `header` 计数为 0；
+- `e2e/tests/portal-browser-embed.spec.ts` 在已部署 iframe 可达时断言顶层
+  `header` 为 0，且 iframe 自己的 `header` 可见（双顶栏不再同时出现）。
 
-## 后台（phase3）待修：每页一级标题是站点名，不是页面名
+iframe 内的第三方 a11y 发现仍按 `[data-testid="browser-iframe"]` 明确排除，
+但嵌入外壳自身的双顶栏不再是「未验证边界」。
+
+## 后台（phase3）：每页一级标题曾读成站点名，现已修复
 
 用「等目标节点出现」的正确等待策略重测 16 条后台路由，结果**全部**
 `lvl1=1` —— 但标题文本一律是「管理大豆突变数据库」。DOM 取证：
@@ -76,8 +82,10 @@ aria-level=1`，理应同时存在两条）。这与 `routes/__root.tsx:17` 的�
 
 **危害**：读屏用户在后台每一页听到的是同一个一级标题，等于导航信息为零。
 
-**状态**：已由 `@/lib/antd` 的 `PageContainer` wrapper 将标题节点暴露为 `role="heading" aria-level=1`，页面名随路由标题变化；原探针等待策略不可靠，见 test regression。
-下一步应搜 `apps/admin` 全局的 `Typography.Title` 与 antd `Layout` 标题属性。
+**状态：已修复**。`@/lib/antd` 的 `PageContainer` wrapper 将标题节点暴露为
+`role="heading" aria-level=1`，页面名随路由标题变化；原探针在 lazy 路由挂载前
+读到的是外壳文本，属于等待策略缺陷。`apps/admin/src/regression/` 的标题与导航
+回归覆盖此项；后台 a11y 判据必须继续校验标题**文本**与页面一致，不能只数个数。
 
 **注意**：`lvl1===1` 这种计数判据会把这个缺陷判成"通过"。后台的 a11y 判据
 必须同时断言标题**文本**与页面一致，不能只数个数。
@@ -122,7 +130,8 @@ iframe 不存在、无可排除对象，这一状态被如实断言而非强制�
 （WCAG 2.3.3）渲染静态标记，审计因此落定在**稳定视觉态**，这也是辅助
 技术用户实际体验的状态；动画本身由 motion/route 专项用例覆盖。
 
-终态：**64/64 通过，0 Critical / 0 Serious**（独立复跑两轮一致）。
+当时终态：**64/64 通过，0 Critical / 0 Serious**（独立复跑两轮一致）。
+2026-11-24 双主题扩展后的终态见下文，为 **128/128**。
 
 ## 追记（2026-11-23）：登录页重构与一个真实会话缺陷
 
@@ -163,7 +172,7 @@ E2E 复跑把一个**真实产品缺陷**顶了出来：登录成功路径用裸
   `openapi.json` + 客户端（纯顺序旋转，operationId/schema 不变），五个
   顺序 digest 经 `repin_openapi_guard.py --write`（guard 自身 failures()
   为唯一权威）重钉，12 个 guard 全 OK + bio-core 字段 guard OK、36 自测 OK。
-- public 全量套件（含 axe 64、blast signed-in、public-login）：
-  **135/135 passed（5.5m）**；`verify-site-variant-artifacts.sh` OK；
+- public 全量套件（含 axe 128、blast signed-in、public-login）：
+  **199/199 passed（8.0m）**；`verify-site-variant-artifacts.sh` OK；
   route manifest 34 路由 OK + 快照模式（demo 配对）OK；
   AntD 主 chunk 214,775 B 不变。

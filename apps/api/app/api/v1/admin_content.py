@@ -173,7 +173,14 @@ async def dry_run_page_builder_migration(
         skipped=report.skipped,
         invalid=report.invalid,
         items=[
-            StaticPageMigrationItemResponse.model_validate(item)
+            StaticPageMigrationItemResponse(
+                static_page_id=item.static_page_id,
+                slug=item.slug,
+                route=item.route,
+                outcome=item.outcome,
+                error_code=item.error_code,
+                message=item.message,
+            )
             for item in report.items
         ],
     )

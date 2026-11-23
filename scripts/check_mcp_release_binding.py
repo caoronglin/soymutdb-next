@@ -83,6 +83,18 @@ def _read(path: Path) -> str:
         raise GuardError(f"missing source file: {path}") from exc
 
 
+def _load_spec() -> dict:
+    """Read the pinned OpenAPI snapshot, converting malformed JSON into a verdict.
+
+    A guard that crashes on malformed input cannot report a contract violation;
+    the previous direct ``json.loads`` calls were an unchecked failure path.
+    """
+    try:
+        return json.loads(_read(OPENAPI_JSON))
+    except json.JSONDecodeError as exc:
+        raise GuardError(f"malformed OpenAPI snapshot: {exc}") from exc
+
+
 def strip_python_line_comments(source: str, *, keep_comments: bool = False) -> str:
     """Drop docstrings (and, unless asked, ``#`` comments) so prose never counts.
 
@@ -262,7 +274,7 @@ def check(spec: dict, manifest_source: str, server_source: str) -> list[str]:
 
 def run_self_test() -> int:
     """Inject one-sided drifts and assert each is caught."""
-    spec = json.loads(_read(OPENAPI_JSON))
+    spec = _load_spec()
     manifest_source = _read(MANIFEST_PY)
     server_source = _read(SERVER_PY)
 
@@ -396,7 +408,7 @@ def main() -> int:
     if args.self_test:
         return run_self_test()
 
-    spec = json.loads(_read(OPENAPI_JSON))
+    spec = _load_spec()
     try:
         failures = check(spec, _read(MANIFEST_PY), _read(SERVER_PY))
     except GuardError as exc:

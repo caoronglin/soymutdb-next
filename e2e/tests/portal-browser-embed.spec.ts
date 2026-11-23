@@ -165,6 +165,16 @@ test.describe("portal /browser — JBrowse iframe embed", () => {
         .getByText("SoyMutDB", { exact: true }),
     ).toBeVisible({ timeout: 15_000 });
 
+    // The embedded shell owns the only toolbar. A portal header above it was
+    // the double-top-bar defect; the shell's own <header> must remain present.
+    expect(
+      await page.locator("header").count(),
+      "the portal must not add a second header above the embedded browser",
+    ).toBe(0);
+    await expect(
+      page.frameLocator('[data-testid="browser-iframe"]').locator("header").first(),
+    ).toBeVisible();
+
     // No URL in the embed may expose a private persistence identifier.
     expectNoInternalIdentifiers(page.url(), "the portal /browser URL");
     expectNoInternalIdentifiers(shellUrl.toString(), "the shell iframe src");

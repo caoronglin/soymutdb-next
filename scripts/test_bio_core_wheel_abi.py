@@ -1081,8 +1081,13 @@ def test_source_contract_rejects_a_missing_version_probe(
     scanner = fake / "scripts/verify-bio-core-supply-chain.sh"
     original = scanner.read_text(encoding="utf-8")
     assert "cargo audit --version" in original
+    # Remove every observation of the audit scanner version, including the
+    # offline preflight that now also calls `--version`. Removing only the
+    # recorded probe would leave the offline branch silently unguarded.
+    # Drop the probes entirely. Replacing with `--version-removed` still
+    # contains the guarded substring `--version`, so the plant was a no-op.
     scanner.write_text(
-        original.replace('(cd "${CRATE_DIR}" && cargo audit --version) > "${AUDIT_VERSION_FILE}" 2>/dev/null || \\\n  fail "cannot read the installed cargo-audit version"\n', "", 1),
+        original.replace("cargo audit --version", "cargo audit --probe-removed"),
         encoding="utf-8",
     )
     monkeypatch.setattr(guard, "ROOT", fake)

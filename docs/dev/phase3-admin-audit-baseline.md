@@ -1,6 +1,8 @@
 # Phase 3 基线：后台写接口的审计覆盖
 
-工具：`scripts/check_admin_audit_coverage.py`（本次新增，**尚未接入 CI**）。
+工具：`scripts/check_admin_audit_coverage.py`（已接入 contracts CI，并钉入
+`check_contracts_registry_collection.py` 的 guard/suite 清单）。本文保留发现
+阶段的原始口径与历史计数；当前计数见 `docs/dev/go-no-go-evidence.md`。
 
 ## 先说结论里最容易搞错的一件事
 
@@ -21,12 +23,14 @@
 2. 处理器调用了某个函数，而该函数（在 `apps/api/app/**/*.py` 范围内）体内构造了 `AuditLog(...)`；
 3. 处理器体内出现其他已知审计符号。
 
-当前结果：**9/59** 有静态证据，50 条需要人工定性。
+发现阶段结果：**9/59** 有静态证据，50 条需要人工定性。复审后 19 条原
+「已知缺口」写接口已补真实 `log_action`，当前门禁为 70 写路由 / 27 audited /
+23 exempted-with-reason，且台账禁止 known-gap。
 
 **9 只是下界**：服务层审计通过不同的调用链、包装函数或仓储层发生时，
 静态扫描看不到。真实覆盖率必须由人工逐条确认，不能直接引用这个数字。
 
-## 待人工定性的 50 条
+## 待人工定性的 50 条（历史发现阶段记录）
 
 | 路由（文件 / 方法 / 路径） |
 | --- |
@@ -130,6 +134,9 @@ apps/admin  pnpm vitest run        40 files / 274 tests  passed
 apps/api    pytest -k admin        257 passed, 2 skipped
 ```
 
-两条都是 0 failed。注意：这证明的是**现有**后台测试全绿，不等于 phase3 的
-新模块（IAM / 种子审批 / 队列与 BLAST 运维 / 实体治理 / Token / 系统存储）
-已经落地——那些模块尚不存在，其测试自然也还不存在。
+两条都是 0 failed。该读数是 2026-11-21 的**历史基线**，不是当前模块清单。
+2026-11-24 复审后，IAM / 种子审批 / 队列与 BLAST 运维 / 实体治理 / Token /
+系统存储六个模块已由 `4b6a8b9c` 落地（API routes / schema / service /
+migration / client / admin 页面 / RBAC），并由
+`apps/api/tests/test_admin_governance_modules.py`（真实 PG）覆盖；当前口径
+见 `docs/dev/go-no-go-evidence.md`。

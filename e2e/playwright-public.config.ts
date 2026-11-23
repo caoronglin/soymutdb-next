@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 
 /**
  * Local E2E for the Phase 4/8 public UI (homepage/search/genes/accessibility/
@@ -13,6 +14,11 @@ import { defineConfig } from "@playwright/test";
  * Run from e2e/:  npx playwright test -c playwright-public.config.ts
  */
 const baseURL = "http://localhost:4173/";
+// Playwright does not guarantee the webServer child inherits this config's
+// directory as its cwd. Resolve the artifact from the config file's own path
+// so a relative `../apps/web/dist/external` cannot be lifted a directory.
+const WEB_DIST = fileURLToPath(new URL("../apps/web/dist/external", import.meta.url));
+process.env.E2E_DIST_DIR ??= WEB_DIST;
 
 export default defineConfig({
   testDir: "./tests",
@@ -45,7 +51,7 @@ export default defineConfig({
     // site variants to dist/external and dist/internal, so the dist root is a
     // stale single-site leftover rather than the portal under test. Mirrors
     // playwright-internal.config.ts, which already passes its own root.
-    command: "node static-server.mjs ../apps/web/dist/external 4173 /",
+    command: `node static-server.mjs ${JSON.stringify(WEB_DIST)} 4173 /`,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

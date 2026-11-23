@@ -11,6 +11,7 @@ import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { PORTAL_ROUTES } from "./routes";
+import { isStandaloneRoute } from "../lib/standalone-routes";
 
 const ROUTES_DIR = resolve(__dirname, "../routes");
 
@@ -44,5 +45,14 @@ describe("portal route table", () => {
       (route) => route.path.includes(":") && route.meta.prerender,
     ).map((route) => route.path);
     expect(wrong, "a dynamic path cannot become one static document").toEqual([]);
+  });
+
+  it("renders /browser without the portal chrome that duplicates JBrowse's toolbar", () => {
+    // The browser search params are not part of `location.pathname`, so query
+    // deep links must stay on the same standalone layout.
+    expect(isStandaloneRoute("/browser")).toBe(true);
+    expect(isStandaloneRoute("/login")).toBe(true);
+    expect(isStandaloneRoute("/genes")).toBe(false);
+    expect(isStandaloneRoute("/browserish")).toBe(false);
   });
 });

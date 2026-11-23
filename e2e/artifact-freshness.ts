@@ -57,21 +57,28 @@ export async function assertServedArtifactIsCurrent(
         `the gate cannot measure an artifact it cannot load`,
     );
   }
-  const served = readEntryScripts(await response.text());
+  const servedHtml = await response.text();
+  const served = readEntryScripts(servedHtml);
   if (served.length === 0) {
     throw new Error(
       `artifact freshness: ${baseURL} served no entry script; ` +
         `is something other than the built artifact listening on that port?`,
     );
   }
-  const same =
-    served.length === expected.entries.length &&
-    served.every((entry, index) => entry === expected.entries[index]);
-  if (!same) {
+  // Compare the whole index fingerprint, not only the entry names. Two builds
+  // can share a hashed bundle filename while changing prerendered route text,
+  // metadata or inline boot state; that is still a different artifact and must
+  // not be audited as the current one.
+  const servedDigest = createHash("sha256")
+    .update(served.join("\n"))
+    .update("\n--index--\n")
+    .update(servedHtml)
+    .digest("hex");
+  if (servedDigest !== expected.digest) {
     throw new Error(
       `artifact freshness: ${baseURL} serves a DIFFERENT build than ${distDir}.\n` +
-        `  served:  ${served.join(", ")}\n` +
-        `  current: ${expected.entries.join(", ")}\n` +
+        `  served:  ${served.join(", ")} (${servedDigest})\n` +
+        `  current: ${expected.entries.join(", ")} (${expected.digest})\n` +
         `Stop the stale server on that port (or rebuild the artifact) before ` +
         `trusting this run.`,
     );

@@ -3,7 +3,9 @@
 Date: 2026-11-24
 Status: Accepted
 Goal: `mwp4f804-hsx4dq`
-Git commit: $(cat /tmp/head.sha)
+Git commit: d7f803e3 (the commit that introduced this ADR). The operator
+identity is the goal session recorded in the completion audit, not a Git
+identity inferred from a commit signature; no signature is claimed here.
 
 ## Decision
 
@@ -22,6 +24,15 @@ They do not weaken security contracts, suppress audits, fabricate data, or
 extend any exception's expiry. Acceptance records in
 `security/advisory-acceptances.json` and `scripts/check-toolchain-pins.py`
 must still carry their own rationale, accepted_by, and review deadlines.
+
+## Source provenance
+
+The directives above are copied verbatim from the user turns in goal
+`mwp4f804-hsx4dq` (the independent completion audit is
+`54b59017-3d2a-448a-926e-ea527a245b65`). They are not inferred from a commit
+author, a file label, or the executor's own interpretation. The goal audit
+trail is the authoritative operator source available to this repository; no
+SSH/GPG signature is asserted because none was supplied with those turns.
 
 ## Consequences
 
