@@ -256,6 +256,8 @@ def request_bodies(document: dict) -> dict[str, int]:
 # in this table stays put; ``_BODY_PAIR_DIGEST`` in the body guard is a digest
 # over the same rows and would move, but it is re-pinned in the same reviewed
 # act as the counts, which is precisely the escape hatch this gate closes.
+# Re-pinned from this guard's own `body_pair_set()` after the six governance
+# modules landed: the row count is unchanged at 944 while the digest moves.
 _BODY_PAIR_SET = {
     "rows": 944,
     "digest": "7b415f30df47aa7adaa8c58126617533108a44a3e189314fd5a6a671fcda15ef",

@@ -182,9 +182,9 @@ def test_the_co_revert_re_pin_pair_is_load_bearing() -> None:
     snapshot, generated = _co_revert()
     document = json.loads(snapshot)
     rows = (
-        guard._snapshot_map(document)
+        getattr(guard, "_snapshot_map")(document)
         if hasattr(guard, "_snapshot_map")
-        else guard._snapshot_parameters(document)
+        else getattr(guard, "_snapshot_parameters")(document)
     )
     # A reviewed rename moves a generated ``operations`` member key, so the
     # declaration-order literal must move in the same commit too.
@@ -238,7 +238,7 @@ def test_the_order_literals_are_module_level_strings() -> None:
         assert name in assigned, name
         value = ast.literal_eval(assigned[name])
         assert isinstance(value, str) and len(value) == 64
-    assert guard._EXPECTED_PATH_COUNT == 251
+    assert guard._EXPECTED_PATH_COUNT == 273
 
 
 def test_a_coordinated_path_block_swap_is_rejected() -> None:
@@ -438,7 +438,7 @@ def test_committed_operation_member_sequence_matches_the_literal() -> None:
     sequence = guard._generated_operation_sequence(
         guard.GENERATED.read_text(encoding="utf-8")
     )
-    assert len(sequence) == guard._EXPECTED_CLIENT_OPERATION_ROWS == 283
+    assert len(sequence) == guard._EXPECTED_CLIENT_OPERATION_ROWS == 308
     assert (
         guard._client_operation_order_digest(sequence)
         == guard._CLIENT_OPERATION_ORDER_DIGEST
