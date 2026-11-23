@@ -29,7 +29,7 @@
 | Phase 3 | Release 生命周期闭环（真实 PG） | `test_release_lifecycle_postgres.py` → 3 passed（本轮真实 PG 复跑通过） | PASS |
 | Phase 3 | 审计台账覆盖写接口 | `check_admin_audit_coverage.py` → OK（59 写路由：8 audited / 42 exempted-with-reason / 9 代码内证据；台账头记录 rubric 与授权来源；消融自测 `test_admin_audit_coverage.py` 接入 contracts 层并钉入 PINNED_SUITES） | PASS |
 | Phase 4 | MCP 表面 | **18 tools / 4 resources / 3 prompts**；`check_mcp_manifest_reconcile.py` OK（3 声明一致，2026-11-23 fresh）；`check_mcp_release_binding.py` OK（18 tools，11 pinned） | PASS |
-| Phase 4 | 契约族 | parity 族 46 passed；OpenAPI guard 家族 **11/11 OK**（families 路由序修复后重生成客户端并经 `repin_openapi_guard.py` 重钉 5 个顺序 digest，36 自测 OK） | PASS |
+| Phase 4 | 契约族 | parity 族 46 passed；OpenAPI guard 家族 **12/12 OK** + `check_bio_core_openapi_fields` OK（families 路由序修复后重生成客户端并经 `repin_openapi_guard.py` 重钉 5 个顺序 digest，36 自测 OK） | PASS |
 | Phase 4 | fail-closed 三项 | 路径穿越 / 跨 token 越权 / 超 200 基因：`test_argument_fail_closed.py` 5 passed | PASS |
 | Phase 4 | 压测：按 token 独立限流 | `g3-mcp-stress.sh`（真实 API + Redis）→ 5/5 PASS；双凭据独立预算实测；拒答 p50 5ms / max 7ms；mcp-server suite 105 passed | PASS |
 | Final | 备份恢复契约 | `test_backup_restore_contracts.py` + `test_native_backup_runtime.py` → 83 passed | PASS |

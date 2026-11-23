@@ -152,7 +152,7 @@ E2E 复跑把一个**真实产品缺陷**顶了出来：登录成功路径用裸
 - `families/compare` 路由序 P0 修复后 OpenAPI 制品未再生成：本批重生成
   `openapi.json` + 客户端（纯顺序旋转，operationId/schema 不变），五个
   顺序 digest 经 `repin_openapi_guard.py --write`（guard 自身 failures()
-  为唯一权威）重钉，11 个 guard 全 OK、36 自测 OK。
+  为唯一权威）重钉，12 个 guard 全 OK + bio-core 字段 guard OK、36 自测 OK。
 - public 全量套件（含 axe 64、blast signed-in、public-login）：
   **135/135 passed（5.5m）**；`verify-site-variant-artifacts.sh` OK；
   route manifest 34 路由 OK + 快照模式（demo 配对）OK；
