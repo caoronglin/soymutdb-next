@@ -117,10 +117,11 @@ SMOKE PASS
    重钉两个 blob id（计数与 `_BODY_PAIR_DIGEST` 均未动，说明只是文档
    顺序旋转），`openapi-snapshot-bodies: OK (19 checks)`。
 
-终跑读数：`1349 passed, 60 subtests passed in 493.32s (0:08:13)`。
+2026-11-23 读数：`1349 passed, 60 subtests passed in 493.32s (0:08:13)`；
+提交 `a0e65a19` 后的终跑计数见 §6。
 
 取证方法学注记：本机跑此层必须
-`SOYMUTDB_SMOKE_PY=<repo 绝对路径>/apps/api/.venv/bin/python3`
+`SOYMUTDB_SMOKE_PYTHON=<repo 绝对路径>/apps/api/.venv/bin/python3`
 且 venv 以绝对路径引用；相对路径会破坏 venv 的 site-packages 解析，
 `uv sync --frozen`（不带 `--all-extras`）会剥掉 dev extras 里的
 pytest——这两点在本轮各造成过一次假失败，已复核定位。
@@ -161,7 +162,7 @@ pytest——这两点在本轮各造成过一次假失败，已复核定位。
    应跑默认在线模式。
 
 
-## 5. 2026-11-24 复审补充（审计二次返工）
+## 6. 2026-11-24 复审补充（审计二次返工）
 
 独立审计发现五个实质缺口，均已由代码/门禁而非文字说明修复：
 
@@ -186,3 +187,24 @@ pytest——这两点在本轮各造成过一次假失败，已复核定位。
 23 exempted with reason)；`pytest scripts/test_admin_audit_coverage.py -q` →
 8 passed；`python3 -m unittest discover -s scripts -p 'test_openapi_*.py' -q`
 → 36 OK；全部 `check_openapi_*` OK。
+
+## 7. 2026-11-24 终态复跑（提交 a0e65a19）
+
+以下读数均在提交 `a0e65a19` 的工作树上复跑，且不再并发重建 `dist`：
+
+| 门禁 | 命令 | 结果 |
+| --- | --- | --- |
+| contracts 层 | `SOYMUTDB_SMOKE_PYTHON=$PWD/apps/api/.venv/bin/python3 bash scripts/smoke.sh --profile contracts` | **SMOKE PASS**；1351 passed / 60 subtests，failed 0 / skipped 0，525.22s；环境附属套件 10 passed |
+| public E2E | `cd e2e && npx playwright test -c playwright-public.config.ts` | **199 passed（8.0m）**；含 axe 双配色 128、双宽度 route smoke 与 `/browser` 顶层 `header=0` 断言 |
+| backend | `bash scripts/verify-backend-tests.sh` | API **3113 passed / 17 skipped**；worker **895 passed / 22 skipped**；`backend verification passed` |
+| 前端单测 | `pnpm --filter @soymutdb/web exec vitest run` 与 admin vitest | web **99 文件 / 806 tests**；admin **40 文件 / 274 tests** |
+| 质量门 | `pnpm lint && pnpm typecheck` | 13/13 Turbo tasks successful |
+| Go 网关 | `gofmt` + `go vet` + `go build` + `go test`（vendor / GOPROXY=off / Go 1.27.4） | 全绿 |
+| seed `--write` | `bash scripts/verify-seed-write-rehearsal.sh` | PASS：draft→validated→ready→published→rolled_back/restored；outbox_events=2 |
+| 制品 | `verify-site-variant-artifacts.sh` + `verify-frontend-artifacts.sh` | 全绿 |
+| MCP / 供应链 | MCP pytest 105 passed；`verify-bio-core-supply-chain.sh`（离线模式） | 全绿 |
+| 其他静态门 | toolchain pins / admin audit / MCP reconcile+release binding / registry / OpenAPI guards | 全绿；admin audit 70 writes / 27 audited / 23 exempted-with-reason |
+
+审计员指出的五个 objection 已分别由 §6 的代码/门禁修复和本节终态复跑闭环。遗留的
+生产数据源冻结、第三方 iframe 内部 a11y、例外到期复审仍是**有日期的边界**，
+不再冒充已完成，也不阻断本轮 Go 判定。
