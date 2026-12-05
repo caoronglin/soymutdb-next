@@ -7,6 +7,8 @@
 
 | 想知道 | 读这份 |
 | --- | --- |
+| 每个模块怎么实现、技术栈是什么、还缺什么 | [`agents/ms/`](agents/ms/README.md)（模块档案：apps + packages + 支撑层） |
+| 下一代优化方向、决策项与任务顺序 | [`superpowers/specs/2026-12-05-next-gen-optimization-design.md`](superpowers/specs/2026-12-05-next-gen-optimization-design.md)（设计 v8.0）· [`aegis/plans/2026-12-05-next-gen-optimization-execution.md`](aegis/plans/2026-12-05-next-gen-optimization-execution.md)（执行 T0–T14） |
 | 现在到底是什么状态（门禁数字、红灯、缺口） | [`dev/project-status.md`](dev/project-status.md) |
 | 2026-10-17 非 Docker 验收、真实服务演练与剩余生产边界 | [`dev/native-validation-20261017.md`](dev/native-validation-20261017.md) |
 | 改代码前的双基线、需求判据、七维复审 | [`aegis/baseline/2026-10-01-react-only-baseline.md`](aegis/baseline/2026-10-01-react-only-baseline.md) |

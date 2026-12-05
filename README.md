@@ -30,9 +30,11 @@
           ▼
 ┌──────────┐ ┌────────────┐ ┌────────────┐ ┌─────────┐
 │PostgreSQL│ │ClickHouse  │ │MinIO(S3)   │ │  Redis  │
-│ 权威数据 │ │ 分析/变体  │ │ 对象存储    │ │cache/限流│
+│ 权威数据 │ │仅历史迁移源│ │ 对象存储    │ │cache/限流│
 └──────────┘ └────────────┘ └────────────┘ └─────────┘
 ```
+
+> 图中 ClickHouse 只表示显式 `legacy-migration` profile 的历史迁移源；默认拓扑不启动它，新运行时查询和写入均走 PostgreSQL。
 
 ### 隔离边界
 
@@ -231,7 +233,7 @@ apps/
 │       ├── core/            # 数据库、配置、鉴权、任务契约
 │       ├── models/          # ORM（content、publication、page_builder、data_publishing、...）
 │       ├── services/        # 业务逻辑（publication_service、content_snapshot_service、release_service…）
-│       └── migrations/      # Alembic（versions/0001…0017）
+│       └── migrations/      # Alembic（versions/0001…0062）
 │
 ├── worker/            # Celery workers（多队列）
 │   └── src/soymutdb_worker/
@@ -246,7 +248,7 @@ packages/
 ├── api-client/        # 类型化 Fetch API client（+ 生成的 openapi.d.ts）
 ├── charts/            # React/ECharts 图表 facade
 ├── genome-data/       # 基因组数据源/适配器（@soymutdb/genome-data）
-├── genome-view/       # 旧 Vue 基因组视图组件（待迁移清理）
+├── genome-view/       # React/SVG 自研基因组视图（Vue 已退役）
 ├── genome-view-model/ # 浏览器 viewport 状态模型
 ├── i18n-core/         # en/zh 字典与 i18next 绑定
 ├── import-protocol/   # 导入任务契约

@@ -1,0 +1,247 @@
+# 下一代优化执行计划（v8.0 · 任务规划）
+
+> 关联设计：[`docs/superpowers/specs/2026-12-05-next-gen-optimization-design.md`](../../superpowers/specs/2026-12-05-next-gen-optimization-design.md)
+> 基线：`0760a581`（本分支 HEAD）；工作树 278 项 / 226 已跟踪文件有 diff / 52 未跟踪。
+> 约束：H-01–H-18、H01–H12、D-01/D-08/D-10 全部继续生效。
+> 本文件是**任务规划**（谁做、按什么顺序、做到什么算完、怎么验、怎么退），不是执行记录，也不是授权。
+> 状态：`NOT_STARTED` / `IN_PROGRESS` / `IMPLEMENTED_UNVERIFIED` / `BLOCKED_DECISION` / `BLOCKED_ENVIRONMENT` / `VERIFIED`。
+
+## 0. 任务树
+
+```text
+Wave 0  取证与冻结
+  └─ T0  基线冻结 + 脏工作树归类
+
+Wave 1  写入单一所有者与能力诚实（可并行三线）
+  ├─ T1  导入写入单一所有者（count-only 退役）      ← 最高优先级
+  ├─ T3  SRA 契约词汇与 docstring 对齐
+  ├─ T11 文档/门禁真相修复（DRIFT 清单）
+  ├─ T14 enrichment-core 实验状态固化
+  └─ T2  导入开关与文案对齐                        ← BLOCKED: D10
+
+Wave 2  检索测量与发布闭环
+  ├─ T5  检索合规 A/B + 计划形状门禁               ← 必须早于 T6
+  ├─ T6  无 assembly 歧义 + crosswalk 展示          ← BLOCKED: D3/D4
+  ├─ T7  public_id 语义冻结 + 内部检索授权名单      ← BLOCKED: D1/D2
+  └─ T8  远端静态目标回滚语义                       ← BLOCKED: D8
+
+Wave 3  网关与远端能力（仅决策通过后）
+  ├─ T9  网关镜像进入发布契约                       ← BLOCKED: D7
+  └─ T10 网关公开搜索                               ← BLOCKED: D7 + T6
+
+Wave 4  性能、供应链与 CI
+  ├─ T12 CI 关键路径测量 + 遗留 lane 处置           ← D9
+  └─ T13 bio-core 其他遗传密码表                    ← 建议本代不做
+
+交付
+  └─ T15 文档基线推送 GitHub（docs-only 提交）
+```text
+
+## 1. 依赖图
+
+```
+T0 ─┬─> T1 ─┬─> T2(D10)
+    ├─> T3
+    ├─> T11
+    ├─> T14
+    ├─> T5 ──> T6(D3,D4) ──> T10(D7,T9)
+    ├─> T7(D1,D2)
+    ├─> T8(D8)
+    ├─> T9(D7)
+    ├─> T12(D9)
+    └─> T13
+T15 独立（仅文档）
+```
+
+规则：T5 未产出合规 A/B 记录前，T6 不得改动查询执行路径；T6/T9 未完成前，T10 不得开工。
+
+## 2. 任务卡
+
+### T0 · 基线冻结与脏工作树归类
+
+- **目的**：让后续每一条结论都有"从哪棵树、什么环境、什么数字"的来源。
+- **前置**：无。
+- **写范围**：`docs/aegis/work/2026-12-05-next-gen/`（新建证据目录）、`docs/dev/project-status.md`（仅追加一节）。
+- **步骤**：
+  1. `git status --short` 全量导出，按 `apps/api / apps/worker / apps/admin / apps/web / packages / docs / scripts` 与 `M / ??` 分桶；
+  2. 标注每桶归属（本轮可改 / 他人未提交 / 生成物），冲突文件列表单列；
+  3. 复跑最小基线：`bash scripts/smoke.sh --profile contracts`；`pnpm lint && pnpm typecheck && pnpm test`；`bash scripts/verify-backend-tests.sh`（需一次性 PostgreSQL）；`cd apps/gateway-go && GOFLAGS=-mod=vendor GOPROXY=off go test ./...`；
+  4. 记录环境版本（node / pnpm / python / go / PostgreSQL）与是否具备 Docker；
+  5. 处理既有尾随空白（`apps/api/app/schemas/__init__.py`、`apps/worker/src/soymutdb_worker/utils/s3.py`）——单独提交，不与逻辑改动混。
+- **验收命令**：上述四条 + `git diff --check`（仅允许本轮改动为 0）。
+- **证据**：命令、退出码、通过/失败/跳过计数、环境表、脏工作树归属表。
+- **回滚**：仅新增证据文件，删除即可。
+
+### T1 · 导入写入单一所有者（最高优先级）
+
+- **目的**：任何导入路径都不能在没有持久化行的情况下报告成功。
+- **前置**：T0。
+- **写范围**：`apps/worker/src/soymutdb_worker/tasks/ingest.py`、`scripts/check-worker-task-registry.py`、`packages/jobs-py/src/soymutdb_jobs/contract.py`、`apps/api/app/core/task_contract.py`、`apps/worker/tests/`、`apps/api/tests/test_admin_import_retry_dispatch.py`。
+- **步骤**：
+  1. 确认 `ingest.import_gff3` / `ingest.import_mutant_lines` 的现存调用方（本轮实读：API 只投递 `IMPORT_ADAPTER_TASK`，两者仅被注册表守卫与测试引用）；
+  2. 二选一实现：**(a)** 改为 fail-closed 并说明"请走 adapter 路径"；**(b)** 重定向到 `run_import_adapter` 等价路径。默认取 (a)，因为 (b) 会复制 owner；
+  3. 保留任务名注册以兼容在途消息（不删 Celery `name=`，避免 redelivery 变成 unregistered）；
+  4. 同步注册表期望集合、`jobs-py` 常量、API `task_contract` 与相关测试；
+  5. 新增守卫测试：每个已启用 adapter kind 的"成功"结果必须能被读回（`chromosomes` / `genes` / `variant_facts` / `import_manifests`）。
+- **验收命令**：
+  - `python3 scripts/check-worker-task-registry.py`
+  - `cd apps/worker && .venv/bin/python -m pytest tests -q`
+  - `cd apps/api && .venv/bin/python -m pytest tests/test_admin_import_retry_dispatch.py tests/test_admin_imports.py -q`（文件存在性以实际为准）
+- **完成判据**：不存在"只计数"的成功路径；每个启用 kind 有写入后可读回的 PG 集成测试。
+- **回滚**：恢复原任务体 + 注册表集合，复跑同一组测试。
+
+### T2 · 导入开关与文案对齐（BLOCKED: D10）
+
+- **目的**：开关默认值、注释、docstring、Admin 文案说的是同一件事。
+- **前置**：T0；D10（FASTA/GFF3/VCF 默认值）。
+- **写范围**：`apps/api/app/core/features.py`、`apps/worker/.../tasks/data_adapters.py`、`apps/admin/src/routes/imports/*`、`apps/api/tests/test_capabilities*.py`、`packages/i18n-core/src/locales/{en,zh}/common.json`。
+- **步骤**：
+  1. 按 D10 设定默认值；未验收的 kind 保持 OFF 但文案写"写入器已实现、待验收开启"；
+  2. 修正 `features.py` 顶部"durable persistence writers are not implemented"（已不成立）；
+  3. 修正 `VcfAdapter.run` 中 "real-ClickHouse acceptance" 与 `import_vcf` "real PostgreSQL acceptance" 的矛盾（G21）；
+  4. 同步 en/zh 文案键（键对等）。
+- **验收**：`pnpm --filter @soymutdb/admin test`、`cd apps/api && .venv/bin/python -m pytest tests -q -k "feature or capabilit"`、locale key 守卫。
+- **回滚**：`system_settings` 覆盖回旧值 + 代码回退。
+
+### T3 · SRA 契约词汇与 docstring 对齐
+
+- **前置**：T0。**写范围**：`packages/api-client/src/sra.ts`、`apps/api/app/api/v1/sra.py`、两端测试。
+- **步骤**：客户端 `source` 联合类型改为 `"ncbi" | "demo"`；删除从不产生的 `fallback`/`stub`；修正 `get_sra_run` docstring（实际为 503 fail-closed）；补"未知 accession → 503"与"demo 模式仅服务自身 accession"两条测试。
+- **验收**：`pnpm --filter @soymutdb/api-client test`、`cd apps/api && .venv/bin/python -m pytest tests -k sra -q`、`pnpm --filter @soymutdb/api-client typecheck`。
+
+### T4 · analyses 去留（BLOCKED: D5）
+
+- **变体 A（暴露最小入口）**：复用既有 researcher RBAC + `useIsResearcher` + 导出控件模式，新增一个门户入口与最小作业列表/详情；写范围 `apps/web/src/routes/`、`apps/web/src/lib/use-*.ts`、i18n。
+- **变体 B（退役）**：移除 `apps/api/app/api/v1/analyses.py`、`services/analyses_service.py`、`models/analysis_job.py`、worker `tasks/analyses/*`、`packages/api-client/src/analyses.ts`、`packages/shared/src/analyses-*.ts`、注册表条目与全部测试；补迁移说明（表保留或单独迁移）。
+- **共同**：修正 `analyses_service` docstring（G19）。
+- **完成判据**：不存在"有能力、无入口、文档含糊"的第三态。
+
+### T5 · 检索合规 A/B 与计划形状门禁
+
+- **前置**：T0。**写范围**：`scripts/`（复用 `run_db_ab_experiment.py`）、`docs/dev/` 证据文档。
+- **步骤**：
+  1. 在受控主机 + 数据副本上跑：两臂同 SQL、同参数、对称 `ANALYZE`、`--rounds 5` 以上、交替执行、记录 `EXPLAIN (ANALYZE, BUFFERS, TIMING)` JSON 与根节点读数；
+  2. 记录 spread；若两臂结果集不一致则实验作废；
+  3. 只有"计划形状改变 + 稳定收益"同时成立才提出索引/改写；
+  4. 把**计划形状断言**（非耗时）做成窄门禁，防回归成全表扫描。
+- **验收**：`bash scripts/verify-db-ab-harness.sh`（可复现性）+ 本次真实 A/B 记录；新门禁 `exit 0` 且消融可翻转。
+- **禁止**：引用 CI runner 上的比值；单次计时；把 `db-ab` 当性能门禁。
+
+### T6 · 无 assembly 歧义与 crosswalk 展示（BLOCKED: D3/D4）
+
+- **前置**：T0、T5、D3、D4。**写范围**：`apps/api/app/services/search_service.py`、`api/v1/{search,genes}.py`、`schemas/search.py`、`apps/web/src/routes/{search,genes}`、`packages/api-client`、契约与 PG 测试。
+- **步骤**：按 D3 实现"按 assembly 分组"或"显式歧义错误"；按 D4 只展示带 provenance 的 crosswalk；`match_type` 区分 exact/alias/cross-version；缓存键补齐上下文。
+- **验收**：契约矩阵 ASM-01…05、CTX-01…03、UI-01/02、E2E-01/02（无 skip/xfail）；`pnpm --filter @soymutdb/api-client check:contract`。
+
+### T7 · public_id 语义冻结与内部检索授权（BLOCKED: D1/D2）
+
+- **前置**：D1、D2。**写范围**：迁移、`core/public_ids.py`、`services/public_id_service.py`、`search_service.internal_search` 调用点、契约测试。
+- **步骤**：冻结格式/签发时点/alias 保留期；把内部角色名单显式化并写测试；补齐 ID-01…05 正负例。**未冻结前禁止生产回填或兼容性迁移。**
+- **验收**：迁移 upgrade/downgrade + PG 集成；ID-01…05 全绿；负向泄漏断言覆盖响应体/URL/日志/`dist/external`。
+
+### T8 · 远端静态目标回滚（BLOCKED: D8）
+
+- **前置**：D8。**写范围**：`apps/worker/.../publication/{github_pages,cloudflare_pages}.py`、`apps/api/app/api/v1/admin_publication*.py`、`apps/admin/src/routes/`、`docs/ops/data-import-and-release.md`。
+- **步骤**：二选一——实现（需远端原子指针语义 + 验证）或正式声明不支持；三处（API 契约 / Admin UI / 运维手册）一致；删除任何返回旧 `remote_id` 伪装成功的分支。
+- **验收**：worker publication 测试、`0062` 指针断言、Admin 页面测试；不支持时 UI 不得展示可点击的回滚按钮。
+
+### T9 · 网关镜像进入发布契约（BLOCKED: D7）
+
+- **前置**：D7。**写范围**：`scripts/list-images.sh`、`build-release-image.sh`、`release-contract.golden.sh`、`deploy/.env.example`、`.cnb.yml` + `.github/workflows`（仅调用共享脚本）、`docs/dev/go-gateway.md`。
+- **步骤**：登记镜像 → 构建/扫描/SBOM/签名/attest → manifest 与 `.env.example` digest → CI Go builder → 去掉 "NOT DONE" 章节并写实际证据。
+- **验收**：`bash scripts/ci-job-steps.sh run image-build` 覆盖该镜像；`bash scripts/smoke.sh --profile images`；未通过则保持 staged 并在文档声明。
+
+### T10 · 网关公开搜索（BLOCKED: D7 + T6）
+
+- **前置**：T6、T9。**写范围**：`apps/gateway-go/internal/readmodel/`、parity 脚本、OpenAPI/客户端。
+- **步骤**：OpenAPI 先行 → 复用 keyset cursor → 只返回已发布/公开/`public_id` 非空 → parity + 负向泄漏测试进发布证据 → 最后才切流。
+- **验收**：`bash apps/gateway-go/scripts/check-read-parity.sh <route>` 覆盖新增路由；失败查询 503 而非空数组；未发布 assembly 404。
+
+### T11 · 文档与门禁真相修复
+
+- **前置**：T0。**写范围**：`docs/agents/ms/gap-register.md` 所列文件、`docs/aegis/INDEX.md`。
+- **步骤**：逐条关闭 G13/G14/G15/G17…G21（G14/G15 已在本轮修正）；修正 `tasks/blast.py` 与 `test_blast_engine_programs.py` 中"Python 2 语法"的过期说法（未加括号 `except A, B:` 是 PEP 758，Python ≥3.14 合法）；修正 MCP `pyproject` 的 "tool stubs"。
+- **验收**：`git grep` 复核无残留错误表述；`python3 -m pytest scripts/test_ci_job_contracts.py -q`（若涉及）。
+
+### T12 · CI 关键路径测量与遗留 lane 处置（D9）
+
+- **前置**：T0、D9。**步骤**：先测 12 个 job 的实际耗时与关键路径，再决定合并/并行/缓存；`clickhouse-migration` 与 `migrate-clickhouse` 镜像按 D9 保留或单独审计移除。
+- **禁止**：为压缩时间削弱门禁；把 job body 逻辑写进 workflow。
+
+### T13 · bio-core 其他遗传密码表（建议本代不做）
+
+- **前置**：科学来源（NCBI 表号）+ golden 错误码。**判据**：出现真实需求才立项；否则保持"仅表 1 + 如实广告"。
+
+### T14 · enrichment-core 状态固化
+
+- **步骤**：在 README 与依赖治理中明确"实验、未接线、不进镜像"；确认 `knip`/dependency-governance 不会把它当生产依赖。
+
+### T15 · 文档基线推送 GitHub
+
+- **范围**：仅本轮文档（`README.md`、`docs/README.md`、`docs/aegis/INDEX.md`、`docs/dev/project-status.md`、`docs/agents/ms/*`、两份 2026-12-05 设计/计划）。
+- **步骤**：显式 `git add` 上述路径 → Conventional Commit（`docs(v8): …`）→ 推送到 `github pr/08-e2e`（本地领先 53、落后 0，快进）。
+- **禁止**：把 226 个他人未提交改动混入同一提交；`--force`。
+
+## 3. 缺口映射
+
+| 缺口 | 任务 | 状态 |
+| --- | --- | --- |
+| G01 `blast_db` 写入器 | 本代不做（D6） | — |
+| G02 `seed_data` 业务键 | 本代不做（D6） | — |
+| G03 FASTA/GFF3 开关与注释漂移 | T2 + T11 | BLOCKED_DECISION |
+| G04 远端回滚 | T8 | BLOCKED_DECISION |
+| G05 网关镜像不在发布契约 | T9 | BLOCKED_DECISION |
+| G06 网关公开搜索 | T10 | BLOCKED_DECISION |
+| G07/G08 WeCom 投递与回调 | 本代不做 | — |
+| G09 导出过滤词表 | 本代不做 | — |
+| G10 Primer 启发式 | 保持标注 | — |
+| G11 bio-core 密码表 | T13 | 建议不做 |
+| G12 enrichment-core | T14 | 保持实验 |
+| G13 MCP "tool stubs" | T11 | NOT_STARTED |
+| G14/G15 根 README 漂移 | 已修正 | 已完成（本轮） |
+| G16 分析页 demo 数据 | 保持 opt-in | — |
+| G17 count-only 遗留任务 | T1 | NOT_STARTED |
+| G18 SRA 词汇/docstring | T3 + T11 | NOT_STARTED |
+| G19 analyses 无入口 + docstring | T4 + T11 | BLOCKED_DECISION |
+| G20 PEP 758 过期说法 | T11 | NOT_STARTED |
+| G21 VCF docstring 自相矛盾 | T2 + T11 | BLOCKED_DECISION |
+
+## 4. 验收总表（对应 goal 的 8 条标准）
+
+| # | 标准 | 检查方式 | 相关任务 |
+| --- | --- | --- | --- |
+| 1 | 导入"成功"必可读回，注册表无 count-only | 注册表守卫 + PG 读回测试 | T1 |
+| 2 | 开关/注释/docstring/客户端类型一致；G17–G21 关闭 | `gap-register.md` 逐条 + 契约测试 | T2/T3/T4/T11 |
+| 3 | 性能结论仅来自合规 A/B；`db-ab` 只证可复现 | A/B 记录 + `verify-db-ab-harness.sh` | T5 |
+| 4 | 公开边界 P0 矩阵全绿无 skip/xfail | `database-core-contract.md` Gate 0–6 | T6/T7 |
+| 5 | 远端回滚可验证或三处一致声明不支持 | worker + Admin + 手册一致性 | T8 |
+| 6 | 网关生产化前镜像/parity/泄漏进发布证据 | `list-images.sh` + parity + 泄漏测试 | T9/T10 |
+| 7 | 结论附命令/退出码/计数/路径；未运行标未验证 | 证据模板 | 全部 |
+| 8 | D1–D10 未拍板则保持 BLOCKED_DECISION | 任务状态表 | T2/T4/T6/T7/T8/T9/T10 |
+
+## 5. 阻断与升级
+
+1. 决策未拍板 → `BLOCKED_DECISION`，不得用默认值绕过。
+2. 环境缺失（Docker / PostgreSQL / Go builder）→ `BLOCKED_ENVIRONMENT`，SKIPPED 不计通过。
+3. 出现身份泄漏、数据损坏风险或证据矛盾 → 停止该任务，回到最早不确定节点（H-18）。
+4. 任何完成声明必须附本轮真实证据；历史数字只能标 `[B]`。
+
+## 6. 证据模板
+
+```markdown
+## T<n> · <任务名> · <状态>
+- 日期 / 执行者：
+- 决策依赖：D<x>（结论）
+- 实际改动文件：
+- 命令与退出码：
+- 计数（passed / failed / skipped）：
+- 证据路径：
+- 未验证项与原因：
+- 回滚动作：
+```
+
+## 7. 维护
+
+1. 状态变更必须附证据；`VERIFIED` 需本轮可复现命令。
+2. 新增任务先登记 §0 任务树与 §3 映射，再动手。
+3. 设计变更同步 v8.0 设计文档与 `docs/agents/ms/gap-register.md`。
