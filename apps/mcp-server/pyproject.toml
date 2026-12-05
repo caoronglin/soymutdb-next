@@ -1,7 +1,7 @@
 [project]
 name = "soymutdb-mcp-server"
 version = "0.1.0"
-description = "SoyMutDB MCP server (FastMCP, Streamable HTTP) - tool stubs calling the internal REST API"
+description = "SoyMutDB MCP server (FastMCP, Streamable HTTP) - read/write tools over the internal REST API"
 readme = "README.md"
 # Every workspace package declares the same license, so the dependency
 # governance license projection reports `MIT` instead of `UNKNOWN` for this

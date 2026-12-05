@@ -1,5 +1,28 @@
 # SoyMutDB 项目状态（2026-11-28 更新）
 
+## 2026-12-05 v8.0 第一轮执行（决策 D5/D7/D8 已拍板）
+
+决策：**D5 = 退役 analyses**、**D7 = 网关生产化**、**D8 = 远端回滚声明不支持**。
+
+已交付（本轮实跑）：
+
+| 项 | 结果 |
+| --- | --- |
+| 遗留 count-only 导入任务 | `ingest.import_gff3` / `import_mutant_lines` 改为 fail-closed 并保留注册名；新增 6 项守卫测试；注册表守卫 **30 tasks OK** |
+| 写入可读回 | FASTA/GFF3 写入器补 PostgreSQL 读回测试（2 项），与 CSV 集成套件同一 bootstrap → 该套件 **6 passed** |
+| Worker 受影响套件 | **71 passed / 1 skipped** |
+| SRA 契约 | 客户端 `source` 收窄为 `"ncbi" \| "demo"`，UI 只渲染 demo 标签，docstring 改为 503 fail-closed；API **27 passed / 1 skipped** |
+| 网关进入发布契约 | `scripts/list-images.sh` 增加 `gateway`；构建脚本加无数据库硬冒烟；`docker build` **exit 0**；交付契约套件 **197 passed / 5 subtests** |
+| 缺口关闭 | G03/G05/G13/G17/G18/G20/G21 已关闭（见 `docs/agents/ms/gap-register.md`） |
+
+阻塞（不在本轮伪造通过）：
+
+- **T4 analyses 退役** 与 **T8 远端回滚声明** 均为 `BLOCKED_CONFLICT`：相关文件（17 个 publication 文件、4 个 analyses 文件、`docs/ops/data-import-and-release.md`）带未提交改动，删除/重写会覆盖在途工作（H-01）。
+- **前端门禁**：本机 `node v22.23.3`，仓库 pin `26.13.1` → vitest/turbo 未运行。
+- **镜像全链**（9 镜像 + Trivy + SBOM）与 **T0 完整五组基线**未跑。
+
+执行视图与逐项证据：[`aegis/plans/2026-12-05-next-gen-optimization-execution.md`](../aegis/plans/2026-12-05-next-gen-optimization-execution.md) §8。
+
 ## 2026-12-05 全模块盘点入口（文档增量，未重跑门禁）
 
 按当前工作树（基线 `0760a581`，223 个已跟踪文件有 diff）逐模块盘点了 `apps/` 8 个应用与

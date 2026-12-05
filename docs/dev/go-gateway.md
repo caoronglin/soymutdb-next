@@ -387,17 +387,27 @@ Both profiles are required: `api` and `postgres` live in `core`, and
 (`GOFLAGS=-mod=vendor GOPROXY=off`, `CGO_ENABLED=0`, `-trimpath`) onto
 `alpine:3.21` with `ca-certificates`.
 
-### NOT DONE: the image is not in the release contract
+### The image is in the release contract (2026-12-05)
 
-Nothing in this repository builds, scans, signs or attests this image today:
-there is no `gateway` entry in `scripts/list-images.sh`, so the release
-pipeline does not build it, `trivy` does not scan it, the SBOM does not include
-it, and the release manifest does not attest it. `GATEWAY_IMAGE_REF` in
-`docker-compose.yml` is a normal fail-closed `image@sha256` reference, but the
-digest must currently be produced **out-of-band** by building
-`apps/gateway-go/Dockerfile` yourself. Promoting the gateway into the release
-contract (image list, scan, SBOM, signing, manifest, `.env.example` digest) is
-unstarted work, not a completed change.
+`scripts/list-images.sh` now lists a `gateway` entry
+(`gateway|apps/gateway-go|apps/gateway-go/Dockerfile`), and every consumer reads
+that one list: `scripts/build-release-image.sh` builds it and runs a hard
+runtime smoke, `scripts/release-contract.golden.sh` derives the expected image
+set from the same source (so the manifest validator, `trivy`, the SBOM, the
+signing and attestation steps all include it), and `deploy/.env.example`
+already carries a fail-closed `GATEWAY_IMAGE_REF` digest placeholder.
+
+The runtime smoke is deliberately DB-free: the image-build job has no
+PostgreSQL, and the gateway needs a reachable database before it serves. The
+gate is instead that the binary starts, reads its environment and refuses to
+start without `SOYMUTDB_DATABASE_URL` (and, once that is present, without
+`SOYMUTDB_GATEWAY_UPSTREAM_URL`). Connectivity and query behaviour stay covered
+by the PostgreSQL-backed stage tests and by the parity script, which need a real
+database.
+
+Local verification of the build needs Docker (the `golang:1.27.4-alpine`
+build stage is digest-pinned); a host `go` older than the module's `go 1.27`
+directive cannot build it, which is why the CI gate runs inside the image.
 
 ## Run and verify
 

@@ -57,7 +57,7 @@ T15 独立（仅文档）
 
 ## 2. 任务卡
 
-### T0 · 基线冻结与脏工作树归类
+### T0 · 基线冻结与脏工作树归类 · IN_PROGRESS
 
 - **目的**：让后续每一条结论都有"从哪棵树、什么环境、什么数字"的来源。
 - **前置**：无。
@@ -72,7 +72,7 @@ T15 独立（仅文档）
 - **证据**：命令、退出码、通过/失败/跳过计数、环境表、脏工作树归属表。
 - **回滚**：仅新增证据文件，删除即可。
 
-### T1 · 导入写入单一所有者（最高优先级）
+### T1 · 导入写入单一所有者（最高优先级） · VERIFIED（目标门禁）
 
 - **目的**：任何导入路径都不能在没有持久化行的情况下报告成功。
 - **前置**：T0。
@@ -103,13 +103,13 @@ T15 独立（仅文档）
 - **验收**：`pnpm --filter @soymutdb/admin test`、`cd apps/api && .venv/bin/python -m pytest tests -q -k "feature or capabilit"`、locale key 守卫。
 - **回滚**：`system_settings` 覆盖回旧值 + 代码回退。
 
-### T3 · SRA 契约词汇与 docstring 对齐
+### T3 · SRA 契约词汇与 docstring 对齐 · IMPLEMENTED_UNVERIFIED
 
 - **前置**：T0。**写范围**：`packages/api-client/src/sra.ts`、`apps/api/app/api/v1/sra.py`、两端测试。
 - **步骤**：客户端 `source` 联合类型改为 `"ncbi" | "demo"`；删除从不产生的 `fallback`/`stub`；修正 `get_sra_run` docstring（实际为 503 fail-closed）；补"未知 accession → 503"与"demo 模式仅服务自身 accession"两条测试。
 - **验收**：`pnpm --filter @soymutdb/api-client test`、`cd apps/api && .venv/bin/python -m pytest tests -k sra -q`、`pnpm --filter @soymutdb/api-client typecheck`。
 
-### T4 · analyses 去留（BLOCKED: D5）
+### T4 · analyses 去留（D5 = 退役；BLOCKED_CONFLICT: H-01）
 
 - **变体 A（暴露最小入口）**：复用既有 researcher RBAC + `useIsResearcher` + 导出控件模式，新增一个门户入口与最小作业列表/详情；写范围 `apps/web/src/routes/`、`apps/web/src/lib/use-*.ts`、i18n。
 - **变体 B（退役）**：移除 `apps/api/app/api/v1/analyses.py`、`services/analyses_service.py`、`models/analysis_job.py`、worker `tasks/analyses/*`、`packages/api-client/src/analyses.ts`、`packages/shared/src/analyses-*.ts`、注册表条目与全部测试；补迁移说明（表保留或单独迁移）。
@@ -139,13 +139,13 @@ T15 独立（仅文档）
 - **步骤**：冻结格式/签发时点/alias 保留期；把内部角色名单显式化并写测试；补齐 ID-01…05 正负例。**未冻结前禁止生产回填或兼容性迁移。**
 - **验收**：迁移 upgrade/downgrade + PG 集成；ID-01…05 全绿；负向泄漏断言覆盖响应体/URL/日志/`dist/external`。
 
-### T8 · 远端静态目标回滚（BLOCKED: D8）
+### T8 · 远端静态目标回滚（D8 = 声明不支持；BLOCKED_CONFLICT: H-01）
 
 - **前置**：D8。**写范围**：`apps/worker/.../publication/{github_pages,cloudflare_pages}.py`、`apps/api/app/api/v1/admin_publication*.py`、`apps/admin/src/routes/`、`docs/ops/data-import-and-release.md`。
 - **步骤**：二选一——实现（需远端原子指针语义 + 验证）或正式声明不支持；三处（API 契约 / Admin UI / 运维手册）一致；删除任何返回旧 `remote_id` 伪装成功的分支。
 - **验收**：worker publication 测试、`0062` 指针断言、Admin 页面测试；不支持时 UI 不得展示可点击的回滚按钮。
 
-### T9 · 网关镜像进入发布契约（BLOCKED: D7）
+### T9 · 网关镜像进入发布契约（D7 = 生产化） · IMPLEMENTED_UNVERIFIED
 
 - **前置**：D7。**写范围**：`scripts/list-images.sh`、`build-release-image.sh`、`release-contract.golden.sh`、`deploy/.env.example`、`.cnb.yml` + `.github/workflows`（仅调用共享脚本）、`docs/dev/go-gateway.md`。
 - **步骤**：登记镜像 → 构建/扫描/SBOM/签名/attest → manifest 与 `.env.example` digest → CI Go builder → 去掉 "NOT DONE" 章节并写实际证据。
@@ -157,7 +157,7 @@ T15 独立（仅文档）
 - **步骤**：OpenAPI 先行 → 复用 keyset cursor → 只返回已发布/公开/`public_id` 非空 → parity + 负向泄漏测试进发布证据 → 最后才切流。
 - **验收**：`bash apps/gateway-go/scripts/check-read-parity.sh <route>` 覆盖新增路由；失败查询 503 而非空数组；未发布 assembly 404。
 
-### T11 · 文档与门禁真相修复
+### T11 · 文档与门禁真相修复 · IN_PROGRESS
 
 - **前置**：T0。**写范围**：`docs/agents/ms/gap-register.md` 所列文件、`docs/aegis/INDEX.md`。
 - **步骤**：逐条关闭 G13/G14/G15/G17…G21（G14/G15 已在本轮修正）；修正 `tasks/blast.py` 与 `test_blast_engine_programs.py` 中"Python 2 语法"的过期说法（未加括号 `except A, B:` 是 PEP 758，Python ≥3.14 合法）；修正 MCP `pyproject` 的 "tool stubs"。
@@ -245,3 +245,46 @@ T15 独立（仅文档）
 1. 状态变更必须附证据；`VERIFIED` 需本轮可复现命令。
 2. 新增任务先登记 §0 任务树与 §3 映射，再动手。
 3. 设计变更同步 v8.0 设计文档与 `docs/agents/ms/gap-register.md`。
+
+## 8. 执行记录 · 2026-12-05 第一轮
+
+决策已拍板：**D5 = 退役 analyses**、**D7 = 网关生产化**、**D8 = 远端回滚声明不支持**（D1–D4、D6、D9、D10 仍未决）。
+
+### 已完成
+
+| 任务 | 实际改动 | 证据 |
+| --- | --- | --- |
+| T1 | `ingest.import_gff3` / `ingest.import_mutant_lines` 改为 fail-closed 且保留注册名；移除随之无用的 `csv`/`io`/`stream_s3_file`；新增 `tests/test_retired_count_only_tasks.py`（6 项）；为 FASTA/GFF3 写入器补 PostgreSQL 读回测试（2 项，并入 CSV 集成模块以复用同一 bootstrap） | `pytest -k "ingest or data_adapter or retired_count or blast_engine_programs or lazy_task"` → **71 passed / 1 skipped**；`check-worker-task-registry.py` → **30 tasks OK, exit 0**；PG 集成 → **6 passed**（含 2 项读回） |
+| T3 | 客户端 `source` 收窄为 `"ncbi" \| "demo"`；门户只渲染 `demo` 标签；locale 键改为 `sra.status.demo`（en/zh）；`get_sra_run` docstring 改为 503 fail-closed | `pytest -k "sra or feature"` → **27 passed / 1 skipped**；前端 vitest 未跑 |
+| T9 | `scripts/list-images.sh` 增加 `gateway`；`build-release-image.sh` 增加无数据库依赖的硬冒烟（先拒绝缺失 `SOYMUTDB_DATABASE_URL`，再拒绝缺失 `SOYMUTDB_GATEWAY_UPSTREAM_URL`）；`apps/gateway-go/Dockerfile` 与 `docs/dev/go-gateway.md` 的 NOT DONE 改为实际接入 | `docker build` → **exit 0**；两次 fail-closed 探针实测命中；`check-dockerfile-copy.sh` → **OK**；`pytest scripts/test_ci_job_contracts.py test_platform_delivery_contracts.py test_deployment_workflows.py test_dockerfile_contracts.py test_dockerfile_copy_guard.py` → **197 passed, 5 subtests** |
+| T11 | 关闭 G03/G05/G13/G17/G18/G20/G21；补注册表缺失项 `static_publish.rollback_static_publication`（起始树上即已漂移）与该脚本的 pyright 指令；G19 随 T4 阻塞 | 见 `docs/agents/ms/gap-register.md` |
+
+### 未完成且有明确原因
+
+- **T4 → `BLOCKED_CONFLICT`（H-01）**：`apps/api/app/services/analyses_service.py`、`apps/worker/.../tasks/analyses/{fastp,input_keys,scanpy}.py`、`apps/worker/tests/test_analyses_fastp.py` 处于未提交改动中。退役要删除这些文件，会覆盖在途工作。
+- **T8 → `BLOCKED_CONFLICT`（H-01）**：`publication/*`、`admin_publication.py`、`publication_service.py`、`publication_targets.py`、`test_publication_adapters.py`、`docs/ops/data-import-and-release.md` 共 17 个文件带未提交的 live-pointer 工作。
+- **前端门禁 `BLOCKED_ENVIRONMENT`**：本机 `node v22.23.3`，仓库 pin `26.13.1`，vitest/turbo 未运行，不计通过。
+- **T0 未跑完整五组基线**：本轮只跑了受影响门禁；contracts / backend 全量待补。
+- **镜像全链未跑**：`ci-job-steps.sh run image-build`（9 镜像 + Trivy + SBOM）未执行，仅验证 gateway 单镜像。
+
+
+### 未提交（与在途改动牵连，按 H-01 留在工作树）
+
+以下文件本轮已改，但它们同时携带他人未提交的改动，单独提交会把那份工作写成本轮的一部分，因此**不纳入本轮提交**：
+
+| 文件 | 本轮改动 | 在途改动量 |
+| --- | --- | --- |
+| `apps/worker/src/soymutdb_worker/tasks/blast.py` | G20 注释改为 PEP 758 说法 | +114 / −61（NI 相关重构） |
+| `apps/worker/tests/test_blast_engine_programs.py` | 同一说法的 docstring | 与上者配套 |
+| `packages/api-client/src/sra.ts` | `source` 收窄为 `"ncbi" \| "demo"` | 仅本轮（可单独提交，但与下面两项配套） |
+| `apps/web/src/routes/sra.tsx` | 只渲染 `demo` 标签 | 仅本轮，依赖 locale 新键 |
+| `packages/i18n-core/src/locales/{en,zh}/common.json` | 新增 `sra.status.demo` | +95 / −4（他人新增键） |
+
+因此 T3 的代码状态是"工作树已一致、尚未入库"；G18 在缺口表中记 CLOSED 指的是工作树事实，提交以文件主人落定在途改动为前提。
+
+### 下一轮入口
+
+1. T4/T8：等在途改动落定后执行退役与"不支持"声明。
+2. T9 收尾：跑完整 `image-build`，把 gateway 的扫描/SBOM/attest 计入发布证据。
+3. T5：受控主机 + 数据副本完成检索 A/B（`db-ab` 只证可复现性）。
+4. D1–D4、D6、D9、D10 拍板后解锁 T2/T6/T7/T10/T12。

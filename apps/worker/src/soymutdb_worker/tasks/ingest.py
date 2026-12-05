@@ -20,9 +20,7 @@ Fixes vs. quartz reference:
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import logging
 import re
 from collections.abc import Iterator
@@ -38,7 +36,7 @@ from soymutdb_worker.config import get_setting
 from soymutdb_worker.main import celery_app
 from soymutdb_worker.tables import assemblies, releases
 from soymutdb_worker.utils.db import get_db
-from soymutdb_worker.utils.s3 import download_file, stream_s3_file
+from soymutdb_worker.utils.s3 import download_file
 
 from .clickhouse_engine import ClickHouseEngine
 from .data_adapters import ImportContext, UnsupportedImportError, get_adapter
@@ -933,53 +931,24 @@ def import_gff3(
     file_key: str,
     assembly_id: str = "",
 ) -> dict:
-    """Ingest gene models from a GFF3 file.
+    """Retired count-only entry point — fails closed (2026-12-05).
 
-    Streams from S3 and parses gene/transcript/exon features.
+    Until this retirement the task streamed the file, counted ``gene`` /
+    ``mRNA`` / ``exon`` rows and returned those counts while opening no session
+    and writing no row: a green import reported tens of thousands of genes
+    against an empty catalogue.  The durable writer is
+    ``run_import_adapter`` (``Gff3Adapter`` -> ``annotation_writers.write_gff3_annotation``),
+    which writes genes, transcripts, CDS/UTR parts and derived exons.
+
+    The task name stays registered on purpose: a message queued before this
+    change still reaches a handler that explains the retirement, instead of
+    failing as an unregistered task that looks like a deployment mistake.
     """
-    logger.info("Starting GFF3 ingestion: %s", file_key)
-
-    genes_count = 0
-    transcripts_count = 0
-    exons_count = 0
-
-    with stream_s3_file(file_key) as s3_stream:
-        import gzip as gz
-
-        if file_key.endswith(".gz"):
-            text_stream = io.TextIOWrapper(gz.GzipFile(fileobj=s3_stream), encoding="utf-8")
-        else:
-            text_stream = io.TextIOWrapper(s3_stream, encoding="utf-8")
-
-        reader = csv.reader(text_stream, delimiter="\t")
-        for row in reader:
-            if not row or row[0].startswith("#"):
-                continue
-            if len(row) < 9:
-                continue
-
-            feature_type = row[2]
-            if feature_type == "gene":
-                genes_count += 1
-            elif feature_type in ("mRNA", "transcript"):
-                transcripts_count += 1
-            elif feature_type == "exon":
-                exons_count += 1
-
-    logger.info(
-        "GFF3 ingestion complete: %d genes, %d transcripts, %d exons",
-        genes_count,
-        transcripts_count,
-        exons_count,
+    raise UnsupportedImportError(
+        "import_gff3 is retired: it counted features and persisted nothing. "
+        "Use run_import_adapter with kind='gff3', which writes genes, "
+        "transcripts, CDS/UTR parts and derived exons."
     )
-
-    return {
-        "genes": genes_count,
-        "transcripts": transcripts_count,
-        "exons": exons_count,
-        "assembly_id": assembly_id,
-        "release_id": release_id,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -995,30 +964,21 @@ def import_mutant_lines(
     release_id: str,
     file_key: str,
 ) -> dict:
-    """Ingest mutant line metadata from a TSV file.
+    """Retired count-only entry point — fails closed (2026-12-05).
 
-    The TSV should have a header row with columns: name, species, cultivar,
-    mutagen, mutagen_dose, generation, description.
+    Like ``import_gff3`` this task counted TSV data rows and returned the count
+    without persisting a single mutant line, so a successful import left the
+    catalogue empty.  Mutant lines are written through the module-import path
+    (``ModuleTsvAdapter`` / ``run_import_adapter``), which upserts by business
+    key and requires the release and assembly to be resolved first.
+
+    The name stays registered so an in-flight message gets this explanation.
     """
-    logger.info("Starting mutant line ingestion: %s", file_key)
-
-    count = 0
-
-    with stream_s3_file(file_key) as s3_stream:
-        import gzip as gz
-
-        if file_key.endswith(".gz"):
-            text_stream = io.TextIOWrapper(gz.GzipFile(fileobj=s3_stream), encoding="utf-8")
-        else:
-            text_stream = io.TextIOWrapper(s3_stream, encoding="utf-8")
-
-        reader = csv.DictReader(text_stream, delimiter="\t")
-        for _row in reader:
-            count += 1
-
-    logger.info("Mutant line ingestion complete: %d lines", count)
-
-    return {"count": count, "release_id": release_id}
+    raise UnsupportedImportError(
+        "import_mutant_lines is retired: it counted rows and persisted nothing. "
+        "Use run_import_adapter with the mutant-line module key, which upserts "
+        "by business key and requires a resolved release and assembly."
+    )
 
 
 @celery_app.task(name="soymutdb_worker.tasks.ingest.run_import_adapter", queue="ingest")

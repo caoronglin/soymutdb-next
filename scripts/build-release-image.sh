@@ -138,6 +138,36 @@ docker run --rm -e SOYMUTDB_MCP_API_TOKEN=ci-runtime-smoke-token \
   "soymutdb-mcp:ci-${ARCH}" \
   python -c "from mcp_server.server import mcp; assert mcp is not None; print('MCP server import OK')"
 
+# The gateway validates its configuration before it opens a connection, and it
+# needs a reachable database at startup. The image-build job has no PostgreSQL,
+# so this gate asserts the two fail-closed answers that need no database: the
+# binary starts, reads its environment, and names the missing required variable.
+# Connectivity is covered by the PostgreSQL-backed stage tests and by parity
+# runs against a real database, not by this smoke.
+step "Smoke test Gateway runtime image (hard gate)"
+gateway_artifact="$(mktemp -d)"
+printf '<!doctype html><title>ci smoke</title>' > "${gateway_artifact}/index.html"
+gateway_image="soymutdb-gateway:ci-${ARCH}"
+if docker run --rm "${gateway_image}" 2>&1 | grep -q 'SOYMUTDB_DATABASE_URL is required'; then
+  :
+else
+  echo "gateway image did not refuse a missing SOYMUTDB_DATABASE_URL" >&2
+  rm -rf "${gateway_artifact}"
+  exit 1
+fi
+if docker run --rm --volume "${gateway_artifact}:/srv/artifact:ro" \
+  -e SOYMUTDB_DATABASE_URL=postgresql://ci:ci@127.0.0.1:5432/soymutdb \
+  -e SOYMUTDB_GATEWAY_STATIC_DIR=/srv/artifact \
+  "${gateway_image}" 2>&1 | grep -q 'SOYMUTDB_GATEWAY_UPSTREAM_URL is required'; then
+  :
+else
+  echo "gateway image did not refuse a missing SOYMUTDB_GATEWAY_UPSTREAM_URL" >&2
+  rm -rf "${gateway_artifact}"
+  exit 1
+fi
+rm -rf "${gateway_artifact}"
+echo "Gateway runtime image validated its configuration and refused to start without it"
+
 step "Smoke test JBrowse runtime image (hard gate)"
 docker run --rm "soymutdb-jbrowse:ci-${ARCH}" \
   sh -ec 'nginx -t && test -s /usr/share/nginx/html/index.html'

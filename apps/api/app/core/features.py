@@ -40,11 +40,21 @@ FEATURES: Final[dict[str, FeatureDefinition]] = {
     "imports.local_upload": FeatureDefinition(
         "imports.local_upload", True, True, "Enable browser-direct multipart uploads."
     ),
-    # The remaining classic scientific import types default to OFF: their
-    # durable persistence writers are not implemented (data_adapters raise
-    # UnsupportedImportError; import_vcf/import_gff3/import_mutant_lines are
-    # fail-closed or count-only).  They must be hidden in Admin and rejected at
-    # the API until a writer closes the loop.  See docs/ops/first-release-data-plan.md §5.
+    # Classic scientific import types stay OFF by default, but for two
+    # different reasons that must not be conflated:
+    #
+    #   * FASTA, GFF3 and VCF have durable writers (annotation_writers writes
+    #     chromosomes / genes / transcripts / parts / exons; import_vcf stages,
+    #     verifies and finalizes variant facts in PostgreSQL behind
+    #     SOYMUTDB_ENABLE_VCF_IMPORT). They remain OFF until their acceptance
+    #     gates pass in the deployment being enabled; flipping them is an
+    #     operational decision, not a missing implementation.
+    #   * blast_db and seed_data still have no writer at all: data_adapters
+    #     raises UnsupportedImportError, so they must stay OFF and rejected.
+    #
+    # The retired count-only tasks (ingest.import_gff3, ingest.import_mutant_lines)
+    # are fail-closed; the adapter path is the only writer. See
+    # docs/ops/first-release-data-plan.md §5.
     "imports.fasta": FeatureDefinition(
         "imports.fasta",
         False,

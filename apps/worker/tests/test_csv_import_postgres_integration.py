@@ -20,7 +20,21 @@ from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from soymutdb_worker.tables import data_sets, expression_data, gene_homologs
+from soymutdb_worker.tables import (
+    chromosomes,
+    data_sets,
+    exons,
+    expression_data,
+    gene_homologs,
+    genes,
+    transcript_parts,
+    transcripts,
+)
+from soymutdb_worker.tasks.annotation_writers import (
+    assembly_gene_count,
+    write_gff3_annotation,
+    write_reference_fai,
+)
 from soymutdb_worker.tasks.data_adapters import ImportContext, get_adapter
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -378,3 +392,107 @@ def test_homolog_csv_upserts_by_natural_key(tmp_path, worker_session_factory):
         assert row.gene_id == scope["v5_gene"]
         assert row.homolog_type == "ortholog"
         assert row.source == "phytozome-v2"
+
+
+# ---------------------------------------------------------------------------
+# Annotation writers: a successful import must be re-readable
+# ---------------------------------------------------------------------------
+# `test_data_adapters` covers the rejection paths only (a missing `.fai`, a
+# malformed GFF3 row). These two tests answer the question the retirement of
+# the count-only tasks rests on: do the *reported* counts correspond to rows a
+# later SELECT can see? A writer whose numbers cannot be read back is the exact
+# failure mode the retired tasks had.
+
+FASTA_TEXT = """>Chr01 soybean chromosome 1
+ACGTACGTACGTACGTACGT
+>Chr02 soybean chromosome 2
+TTTTGGGGCCCCAAAATTTT
+"""
+
+FAI_TEXT = "Chr01\t20\t31\t20\t21\nChr02\t20\t57\t20\t21\n"
+
+GFF3_TEXT = """##gff-version 3
+Chr01\tsrc\tgene\t1\t20\t.\t+\t.\tID=gene01;Name=Gm01g001
+Chr01\tsrc\tmRNA\t1\t20\t.\t+\t.\tID=tx01;Parent=gene01
+Chr01\tsrc\tCDS\t1\t12\t.\t+\t0\tID=cds01;Parent=tx01
+Chr01\tsrc\tthree_prime_UTR\t13\t20\t.\t+\t.\tParent=tx01
+Chr02\tsrc\tgene\t1\t20\t.\t-\t.\tID=gene02
+Chr02\tsrc\tmRNA\t1\t20\t.\t-\t.\tID=tx02;Parent=gene02
+Chr02\tsrc\tCDS\t1\t20\t.\t-\t0\tID=cds02;Parent=tx02
+"""
+
+
+def _write_reference(tmp_path: Path) -> tuple[Path, Path]:
+    fasta = tmp_path / "ref.fa"
+    fasta.write_text(FASTA_TEXT, encoding="utf-8")
+    fai = tmp_path / "ref.fa.fai"
+    fai.write_text(FAI_TEXT, encoding="utf-8")
+    return fasta, fai
+
+
+def test_fasta_writer_rows_can_be_read_back(tmp_path, worker_session_factory):
+    _reset(worker_session_factory)
+    scope = _seed_scope(worker_session_factory)
+    assembly_id = scope["v4_assembly"]
+    fasta, fai = _write_reference(tmp_path)
+
+    with worker_session_factory() as session:
+        report = write_reference_fai(
+            session, assembly_id=assembly_id, fai_path=fai, fasta_path=fasta
+        )
+        session.commit()
+        stored = dict(
+            session.execute(
+                select(chromosomes.c.name, chromosomes.c.length).where(
+                    chromosomes.c.assembly_id == assembly_id
+                )
+            ).all()
+        )
+
+    assert report.chromosomes == len(stored) == 2
+    assert stored == {"Chr01": 20, "Chr02": 20}
+
+
+def test_gff3_writer_rows_can_be_read_back(tmp_path, worker_session_factory):
+    _reset(worker_session_factory)
+    scope = _seed_scope(worker_session_factory)
+    assembly_id = scope["v4_assembly"]
+    fasta, fai = _write_reference(tmp_path)
+    annotation = tmp_path / "genes.gff3"
+    annotation.write_text(GFF3_TEXT, encoding="utf-8")
+
+    with worker_session_factory() as session:
+        write_reference_fai(
+            session, assembly_id=assembly_id, fai_path=fai, fasta_path=fasta
+        )
+        session.commit()
+        report = write_gff3_annotation(
+            session, assembly_id=assembly_id, path=annotation
+        )
+        session.commit()
+
+        def count(table, *conditions) -> int:
+            statement = select(func.count()).select_from(table)
+            for condition in conditions:
+                statement = statement.where(condition)
+            return int(session.execute(statement).scalar_one())
+
+        readable = {
+            "genes": count(genes, genes.c.assembly_id == assembly_id),
+            "transcripts": count(transcripts),
+            "parts": count(transcript_parts),
+            "exons": count(exons),
+        }
+        stored_total = assembly_gene_count(session, assembly_id)
+
+    assert report.genes == 2
+    assert report.transcripts == 2
+    assert report.parts == 3
+    assert report.exons == 2
+    assert readable == {
+        "genes": report.genes,
+        "transcripts": report.transcripts,
+        "parts": report.parts,
+        "exons": report.exons,
+    }
+    assert stored_total == report.genes

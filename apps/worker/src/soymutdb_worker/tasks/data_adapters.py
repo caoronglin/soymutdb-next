@@ -292,7 +292,10 @@ class VcfAdapter:
         default OFF): while the gate is off the import raises the same
         UnsupportedImportError it did before, so the capability remains
         fail-closed (P1-2). With the gate on, this is the real production path
-        — enabling the flag is what requires real-ClickHouse acceptance.
+        -- staging, verification and finalization all run in PostgreSQL, and
+        enabling the flag is what requires real PostgreSQL acceptance. The
+        optional engine argument exists only for the historical
+        ClickHouse-shaped protocol tests; it is never used at runtime.
         """
         from .ingest import import_vcf
 
