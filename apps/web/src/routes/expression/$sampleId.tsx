@@ -146,30 +146,30 @@ function ExpressionLibraryComponent() {
 
   if (!validId) {
     return (
-      <main className="container-prose py-10 md:py-14">
+      <div className="container-prose py-10 md:py-14">
         <Empty description={t("expression.detail.notFound")} />
-      </main>
+      </div>
     );
   }
 
   if (libraryQuery.isLoading) {
     return (
-      <main className="container-prose py-10 md:py-14" aria-busy="true">
+      <div className="container-prose py-10 md:py-14" aria-busy="true">
         <Skeleton active paragraph={{ rows: 8 }} aria-label={t("expression.detail.loading")} />
-      </main>
+      </div>
     );
   }
 
   if (libraryQuery.isError || !library) {
     return (
-      <main className="container-prose py-10 md:py-14">
+      <div className="container-prose py-10 md:py-14">
         <Empty description={t("expression.detail.notFound")} />
         <div className="mt-4 text-center">
           <Link to="/expression" search={{ page: 1, tissue: "", treatment: "", assembly: "" }}>
             {t("expression.detail.back")}
           </Link>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -179,7 +179,7 @@ function ExpressionLibraryComponent() {
 
   return (
     <FadeUp>
-      <main className="container-prose py-10 md:py-14" data-testid="expression-library-detail">
+      <div className="container-prose py-10 md:py-14" data-testid="expression-library-detail">
         <Link
           to="/expression"
           search={{ page: 1, tissue: "", treatment: "", assembly: "" }}
@@ -384,7 +384,7 @@ function ExpressionLibraryComponent() {
             </>
           )}
         </section>
-      </main>
+      </div>
     </FadeUp>
   );
 }

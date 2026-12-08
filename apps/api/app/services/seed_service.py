@@ -54,8 +54,7 @@ class SeedService:
         )
         if mutant_line_public_id is not None:
             stmt = stmt.where(
-                func.upper(MutantLine.public_id)
-                == normalize_public_id(mutant_line_public_id)
+                func.upper(MutantLine.public_id) == normalize_public_id(mutant_line_public_id)
             )
         result = await db.execute(stmt)
         return [self._inv_to_response(i) for i in result.scalars().all()]
@@ -155,9 +154,7 @@ class SeedService:
         update: SeedRequestUpdate,
         reviewer_id: uuid.UUID,
     ) -> SeedRequestResponse:
-        result = await db.execute(
-            select(SeedRequest).where(SeedRequest.id == request_id)
-        )
+        result = await db.execute(select(SeedRequest).where(SeedRequest.id == request_id))
         seed_req = result.scalar_one_or_none()
         if seed_req is None:
             raise NotFoundError(f"Seed request {request_id} not found")
@@ -198,10 +195,8 @@ class SeedService:
         return SeedRequestResponse(
             id=str(req.id),
             mutant_line_public_id=(line.public_id if line is not None else ""),
-            status=req.status,
-            quantity_requested=float(req.quantity_requested)
-            if req.quantity_requested
-            else None,
+            status=SeedRequestStatus(req.status),
+            quantity_requested=float(req.quantity_requested) if req.quantity_requested else None,
             requester_name=req.requester_name,
             requester_email=req.requester_email,
             requester_institution=req.requester_institution,

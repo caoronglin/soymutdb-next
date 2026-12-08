@@ -37,6 +37,9 @@ export async function docxToHtml(
 
   // CJS interop — the browserify bundle exposes functions on module.exports.
   const mammothModule = await import("mammoth/mammoth.browser");
+  // SAFETY: the browserify bundle is CommonJS and exposes `convertToHtml` on
+  // module.exports, while the ESM typings describe a default export; the
+  // resolved module really does carry that function.
   const mammoth = (mammothModule as unknown as {
     convertToHtml: (options: {
       arrayBuffer: ArrayBuffer;

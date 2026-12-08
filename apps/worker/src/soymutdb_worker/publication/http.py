@@ -21,6 +21,17 @@ class AdapterHttpError(RuntimeError):
         self.body = body
 
 
+def _decode_json_object(raw: str) -> dict[str, Any]:
+    """Decode an adapter response, preserving non-JSON bodies for diagnostics."""
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return {"_raw": raw}
+    if not isinstance(payload, dict):
+        return {"_raw": raw}
+    return payload
+
+
 def _do(
     method: str,
     url: str,
@@ -42,10 +53,7 @@ def _do(
         raise AdapterHttpError(exc.code, detail, f"{method} {url} failed ({exc.code})") from exc
     if not raw:
         return {}
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return {"_raw": raw}
+    return _decode_json_object(raw)
 
 
 def _encode_multipart(
@@ -103,10 +111,7 @@ def post_multipart(
         ) from exc
     if not raw:
         return {}
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return {"_raw": raw}
+    return _decode_json_object(raw)
 
 
 def request_json(

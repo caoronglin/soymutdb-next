@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from celery import Task
 from soymutdb_jobs.blast_search import normalize_query
@@ -152,8 +153,13 @@ NCBI_BLAST_BIN_DIR = Path(get_setting("NCBI_BLAST_BIN_DIR", "/usr/bin"))
 
 
 def get_ncbi_db_path(
-    database: str, *, index_identity: str, fasta_sha256: str, database_type: str,
-    release_key: str, assembly_id: str,
+    database: str,
+    *,
+    index_identity: str,
+    fasta_sha256: str,
+    database_type: str,
+    release_key: str,
+    assembly_id: str,
 ) -> Path:
     """Resolve only a configured immutable index and verify frozen provenance."""
     configured = NCBI_BLAST_DATABASE_PATHS.get(database)
@@ -163,7 +169,8 @@ def get_ncbi_db_path(
     if not path.is_absolute() or path.name != "db" or path.parent.name != index_identity:
         raise ValueError("NCBI database index identity mismatch")
     verified = verify_index(
-        path.parent.parent, index_identity,
+        path.parent.parent,
+        index_identity,
         blastdbcmd_bin=NCBI_BLAST_BIN_DIR / "blastdbcmd",
     )
     request = verified["manifest"]["request"]
@@ -256,14 +263,18 @@ def validate_program(program: str, engine: str = "diamond") -> str:
     allowed = ENGINE_PROGRAMS.get(engine, ENGINE_PROGRAMS["diamond"])
     if program not in allowed:
         raise ValueError(
-            f"Unsupported program: {program!r} for engine {engine!r}; "
-            f"allowed: {sorted(allowed)}"
+            f"Unsupported program: {program!r} for engine {engine!r}; allowed: {sorted(allowed)}"
         )
     return program
 
 
 def _executable(path: Path) -> bool:
-    return path.is_file() and os.access(path, os.X_OK)
+    try:
+        return path.is_file() and os.access(path, os.X_OK)
+    except OSError:
+        # A broken path or a permission failure means "not runnable", which
+        # the callers already turn into an ops-facing error.
+        return False
 
 
 def _require_diamond() -> Path:
@@ -424,7 +435,9 @@ def get_blast_db_path(db_name: str) -> Path:
     paginator = s3.get_paginator("list_objects_v2")
     for page in paginator.paginate(Bucket=s3_bucket, Prefix=s3_prefix):
         for obj in page.get("Contents", []):
-            key = obj["Key"]
+            key = obj.get("Key")
+            if not isinstance(key, str):
+                continue
             filename = Path(key).name
             # Prefix listings can include neighbouring databases/directories.
             if filename != f"{db_name}.dmnd" or key not in {
@@ -455,10 +468,12 @@ def get_blast_db_path(db_name: str) -> Path:
 
 # `preexec_fn` runs inside the forked child, so the limits below can only be set
 # on platforms that implement them; a missing RLIMIT is expected and must not
-# abort the search. Both clauses therefore catch and ignore. This function was
-# unimportable for a while (`except ValueError, OSError:` is Python 2 syntax),
-# which is why the worker's per-child limits are only trusted after a real
-# subprocess search, not after an import check.
+# abort the search. Both clauses therefore catch and ignore. The clauses are
+# written without parentheses on purpose: PEP 758 (Python 3.14+) makes
+# `except ValueError, OSError:` legal, and this workspace declares
+# `requires-python >= 3.15`. On an older interpreter the module would not
+# import at all, which is why the worker's per-child limits are only trusted
+# after a real subprocess search, not after an import check.
 
 
 def _set_subprocess_limits() -> None:
@@ -470,12 +485,12 @@ def _set_subprocess_limits() -> None:
     mem_bytes = MAX_MEMORY_MB * 1024 * 1024
     try:
         resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
-    except (ValueError, OSError):
+    except ValueError, OSError:
         pass  # May not be supported on all platforms
     # Output file size limit
     try:
         resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_OUTPUT_SIZE, MAX_OUTPUT_SIZE))
-    except (ValueError, OSError):
+    except ValueError, OSError:
         pass
 
 
@@ -560,9 +575,7 @@ def run_blast_command(
             "word_size is a retired NCBI BLAST option; DIAMOND blastp has no equivalent"
         )
     if engine not in (None, "diamond", "auto"):
-        raise ValueError(
-            f"Unknown aligner {engine!r}; this path runs the DIAMOND backend"
-        )
+        raise ValueError(f"Unknown aligner {engine!r}; this path runs the DIAMOND backend")
     if outfmt != 15:
         raise ValueError("outfmt is fixed: DIAMOND always writes the 12-column tabular format")
     _require_diamond()
@@ -605,7 +618,11 @@ def run_blast_command(
 def _result_file_metadata(output_path: Path) -> tuple[str, int]:
     """Return ``(sha256_hex, size_bytes)`` of the raw BLAST output file."""
     digest = hashlib.sha256()
-    with open(output_path, "rb") as f:
+    try:
+        handle = open(output_path, "rb")
+    except OSError as exc:
+        raise RuntimeError(f"cannot checksum BLAST output {output_path}: {exc}") from exc
+    with handle as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest(), output_path.stat().st_size
@@ -628,7 +645,11 @@ def parse_diamond_tabular(output_path: Path) -> dict:
     """
     hits: list[dict] = []
     query_id = ""
-    with open(output_path, encoding="utf-8", errors="replace") as handle:
+    try:
+        handle = open(output_path, encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise RuntimeError(f"cannot read BLAST output {output_path}: {exc}") from exc
+    with handle:
         for line_number, raw in enumerate(handle, 1):
             line = raw.rstrip("\r\n")
             if not line or line.startswith("#"):
@@ -736,6 +757,11 @@ def run_blast(
     the worker never applies one job twice.
     """
     # ── Resolve payload (outbox contract) or legacy kwargs ────────────────
+    # ``payload_fields`` carries the outbox payload's provenance keys. It is
+    # bound in BOTH dispatch styles so no later branch can read a name that
+    # only the payload path defines: the legacy kwargs path has no provenance
+    # to carry, and the NCBI path refuses to run without one.
+    payload_fields: dict[str, Any] = {}
     if payload is not None:
         job_payload = JobPayload.model_validate(payload)
         if job_payload.task_name != BLAST_RUN_TASK:
@@ -745,17 +771,21 @@ def run_blast(
             )
         job_id = str(job_payload.job_id)
         idempotency_key = job_payload.idempotency_key
-        p = job_payload.payload
-        program = str(p["program"])
-        database = str(p["database"])
-        sequence = str(p["sequence"])
-        evalue = float(p.get("evalue", 0.001))
-        word_size = int(p["word_size"]) if p.get("word_size") is not None else None
-        max_target_seqs = int(p.get("max_target_seqs", 100))
-        parameters = p.get("parameters")
-        num_threads = int(p.get("num_threads", 1))
+        payload_fields = job_payload.payload
+        program = str(payload_fields["program"])
+        database = str(payload_fields["database"])
+        sequence = str(payload_fields["sequence"])
+        evalue = float(payload_fields.get("evalue", 0.001))
+        word_size = (
+            int(payload_fields["word_size"])
+            if payload_fields.get("word_size") is not None
+            else None
+        )
+        max_target_seqs = int(payload_fields.get("max_target_seqs", 100))
+        parameters = payload_fields.get("parameters")
+        num_threads = int(payload_fields.get("num_threads", 1))
         # Missing engine means a legacy DIAMOND job, never an implicit reroute.
-        engine = str(p.get("engine", "diamond"))
+        engine = str(payload_fields.get("engine", "diamond"))
     else:
         if job_id is None:
             raise TypeError("run_blast requires a JobPayload or a legacy job_id kwarg")
@@ -796,8 +826,12 @@ def run_blast(
                 logger.info("BLAST job %s closed (deadline passed)", job_id)
             else:
                 logger.info("BLAST job %s skipped (cancelled/expired)", job_id)
-            return {"job_id": job_id, "skipped": True, "idempotency_key": idempotency_key,
-                    "reason": "cancelled_or_expired"}
+            return {
+                "job_id": job_id,
+                "skipped": True,
+                "idempotency_key": idempotency_key,
+                "reason": "cancelled_or_expired",
+            }
         decision = store.begin_run(job_id)
     if decision == "skip":
         logger.info("BLAST job %s skipped (terminal/unknown status)", job_id)
@@ -815,12 +849,14 @@ def run_blast(
                 raise ValueError("NCBI execution requires a versioned provenance payload")
             from soymutdb_worker.ncbi_blast import validate_program_database
 
-            validate_program_database(program, p.get("database_type"))
+            validate_program_database(program, str(payload_fields.get("database_type", "")))
             db_path = get_ncbi_db_path(
-                database, index_identity=p.get("index_identity", ""),
-                fasta_sha256=p.get("fasta_sha256", ""),
-                database_type=p.get("database_type", ""),
-                release_key=p.get("release_key", ""), assembly_id=p.get("assembly_id", ""),
+                database,
+                index_identity=payload_fields.get("index_identity", ""),
+                fasta_sha256=payload_fields.get("fasta_sha256", ""),
+                database_type=payload_fields.get("database_type", ""),
+                release_key=payload_fields.get("release_key", ""),
+                assembly_id=payload_fields.get("assembly_id", ""),
             )
             cleaned = dict(parameters or {})
         self.update_state(state="STARTED", meta={"progress": 10})
@@ -839,37 +875,48 @@ def run_blast(
             # acceptance cannot differ between the two.
             if engine == "diamond":
                 try:
-                    query = parse_protein_fasta(sequence)
+                    protein_query = parse_protein_fasta(sequence)
                 except ProteinFastaError as exc:
                     raise ValueError(f"query_sequence: {exc}") from exc
-                query_path.write_text(query.to_fasta)
+                query_path.write_text(protein_query.to_fasta)
                 self.update_state(state="STARTED", meta={"progress": 15})
                 run_blast_command(
-                    program=program, db_path=db_path, query_path=query_path,
-                    output_path=output_path, evalue=evalue, word_size=word_size,
-                    max_target_seqs=max_target_seqs, extra_args=cleaned,
+                    program=program,
+                    db_path=db_path,
+                    query_path=query_path,
+                    output_path=output_path,
+                    evalue=evalue,
+                    word_size=word_size,
+                    max_target_seqs=max_target_seqs,
+                    extra_args=cleaned,
                     num_threads=num_threads,
                 )
                 parsed = parse_diamond_tabular(output_path)
-                parsed["query_len"] = query.query_length
+                parsed["query_len"] = protein_query.query_length
             else:
                 from soymutdb_worker.ncbi_blast import run_search
 
-                query = normalize_query(sequence, program, max_length=MAX_QUERY_LENGTH)
-                query_path.write_text(query.normalized_fasta)
+                normalized_query = normalize_query(sequence, program, max_length=MAX_QUERY_LENGTH)
+                query_path.write_text(normalized_query.normalized_fasta)
                 self.update_state(state="STARTED", meta={"progress": 15})
                 search_parameters = {
-                    **cleaned, "evalue": evalue, "max_target_seqs": max_target_seqs,
+                    **cleaned,
+                    "evalue": evalue,
+                    "max_target_seqs": max_target_seqs,
                     "num_threads": num_threads,
                 }
                 if word_size is not None:
                     search_parameters["word_size"] = word_size
                 parsed = run_search(
-                    program=program, db_type=p["database_type"], db_path=db_path,
-                    query_path=query_path, output_path=output_path,
-                    parameters=search_parameters, bin_dir=NCBI_BLAST_BIN_DIR,
+                    program=program,
+                    db_type=str(payload_fields.get("database_type", "")),
+                    db_path=db_path,
+                    query_path=query_path,
+                    output_path=output_path,
+                    parameters=search_parameters,
+                    bin_dir=NCBI_BLAST_BIN_DIR,
                 )
-                parsed["query_len"] = query.query_length
+                parsed["query_len"] = normalized_query.query_length
             self.update_state(state="STARTED", meta={"progress": 80})
             self.update_state(state="STARTED", meta={"progress": 90})
 
@@ -889,12 +936,11 @@ def run_blast(
             # the API re-signs on each poll with the true remaining TTL, and the
             # worker's returned URL is capped to the same bound.
             with get_db() as session:
-                download_ttl = BlastJobStore(session).download_ttl_seconds(
-                    job_id, cap=86400
-                )
+                download_ttl = BlastJobStore(session).download_ttl_seconds(job_id, cap=86400)
             presigned_url = (
                 generate_presigned_url(f"{s3_bucket}/{s3_key}", expires_in=download_ttl)
-                if download_ttl > 0 else None
+                if download_ttl > 0
+                else None
             )
 
             self.update_state(state="STARTED", meta={"progress": 100})
@@ -907,8 +953,10 @@ def run_blast(
             # unresolved is a first-class, persisted outcome.
             hits_to_store = parsed["hits"]
             if program in PROTEIN_SUBJECT_PROGRAMS and payload is not None:
-                assembly_id = _frozen_id(p.get("assembly_id"))
-                release_id = _frozen_id(p.get("release_id", p.get("release_key")))
+                assembly_id = _frozen_id(payload_fields.get("assembly_id"))
+                release_id = _frozen_id(
+                    payload_fields.get("release_id", payload_fields.get("release_key"))
+                )
                 # Only a frozen, numeric assembly/release scope can resolve a
                 # genomic locus. Missing provenance is recorded as unresolved
                 # rather than guessed from a string or a default assembly —
@@ -916,10 +964,10 @@ def run_blast(
                 if assembly_id is not None and release_id is not None:
                     with get_db() as session:
                         resolutions = BlastGenomeResolver(
-                            session, assembly_id=assembly_id, release_id=release_id,
-                        ).resolve(
-                            [str(hit.get("subject_id", "")) for hit in hits_to_store]
-                        )
+                            session,
+                            assembly_id=assembly_id,
+                            release_id=release_id,
+                        ).resolve([str(hit.get("subject_id", "")) for hit in hits_to_store])
                 else:
                     resolutions = {}
                 hits_to_store = annotate_hits(hits_to_store, resolutions)
@@ -935,9 +983,14 @@ def run_blast(
                     query_len=parsed["query_len"],
                     hit_count=parsed["total_hits"],
                     execution_metadata=(
-                        {"engine": engine, "binary": parsed["binary"],
-                         "raw_sha256": checksum, "raw_bytes": size}
-                        if engine == "ncbi_blast" and "binary" in parsed else None
+                        {
+                            "engine": engine,
+                            "binary": parsed["binary"],
+                            "raw_sha256": checksum,
+                            "raw_bytes": size,
+                        }
+                        if engine == "ncbi_blast" and "binary" in parsed
+                        else None
                     ),
                 )
 

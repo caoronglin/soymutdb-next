@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/lib/pq"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 // TestAssembliesAgainstPostgres runs inside a transaction and rolls it back,
@@ -23,7 +23,7 @@ func TestAssembliesAgainstPostgres(t *testing.T) {
 	if raw == "" {
 		t.Skip("SOYMUTDB_GATEWAY_TEST_DATABASE_URL is not set")
 	}
-	db, err := sql.Open("postgres", strings.Replace(raw, "postgresql+asyncpg://", "postgres://", 1))
+	db, err := sql.Open("pgx", strings.Replace(raw, "postgresql+asyncpg://", "postgres://", 1))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestChromosomesAgainstPostgres(t *testing.T) {
 	if raw == "" {
 		t.Skip("SOYMUTDB_GATEWAY_TEST_DATABASE_URL is not set")
 	}
-	db, err := sql.Open("postgres", strings.Replace(raw, "postgresql+asyncpg://", "postgres://", 1))
+	db, err := sql.Open("pgx", strings.Replace(raw, "postgresql+asyncpg://", "postgres://", 1))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestActiveReleaseAgainstPostgres(t *testing.T) {
 	if raw == "" {
 		t.Skip("SOYMUTDB_GATEWAY_TEST_DATABASE_URL is not set")
 	}
-	db, err := sql.Open("postgres", strings.Replace(raw, "postgresql+asyncpg://", "postgres://", 1))
+	db, err := sql.Open("pgx", strings.Replace(raw, "postgresql+asyncpg://", "postgres://", 1))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

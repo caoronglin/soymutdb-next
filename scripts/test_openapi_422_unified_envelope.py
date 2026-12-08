@@ -52,12 +52,16 @@ Each branch is mutation-tested in-file. Run directly or collect with pytest:
     python3 scripts/test_openapi_422_unified_envelope.py
     pytest scripts/test_openapi_422_unified_envelope.py -q
 """
+
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "packages/api-client/openapi.json"
@@ -75,7 +79,9 @@ METHODS = {"get", "put", "post", "patch", "delete", "options", "head", "trace"}
 # these (rather than looking for a banned string) is what makes a dropped or
 # retyped body visible even when the JSON half was reverted with it. A body
 # ADDED to both halves keeps expected == actual; the baseline below catches it.
-VALIDATION_BODY = '"application/json": components["schemas"]["ValidationErrorResponse"];'
+VALIDATION_BODY = (
+    '"application/json": components["schemas"]["ValidationErrorResponse"];'
+)
 ENVELOPE_BODY = '"application/json": components["schemas"]["ErrorResponse"];'
 
 # Exact declared error-response surface (code -> number of operations declaring
@@ -93,18 +99,48 @@ ENVELOPE_BODY = '"application/json": components["schemas"]["ErrorResponse"];'
 # 268 -> 276 (2026-11-09, site-control + multi-view): the three GET /site/*
 # operations and five /admin/data-views operations each declare a 422 and a 500
 # carrying ValidationErrorResponse. 409 and 429 are unchanged.
-_ERROR_RESPONSE_BASELINE = {"409": 3, "422": 276, "429": 1, "500": 276}
+# 276 -> 283 (2026-11-20, gene-detail contract move): the seven operations that
+# commit added each declare a 422 and a 500 carrying ValidationErrorResponse.
+# 409 and 429 are unchanged.
+_ERROR_RESPONSE_BASELINE = {"409": 3, "422": 309, "429": 1, "500": 309}
+
+# Every handler the runtime registers, as (exception class, handler symbol). The
+# door below requires *both* symbols per registration, in this order.
+HANDLER_REGISTRATIONS = (
+    ("SoyMutDBError", "soy_mut_db_exception_handler"),
+    ("HTTPException", "http_exception_handler"),
+    ("RequestValidationError", "validation_exception_handler"),
+    ("Exception", "unhandled_exception_handler"),
+)
+
+
+def _registers(main: str, error_class: str, handler: str) -> bool:
+    """Whether ``main`` registers ``handler`` for ``error_class``.
+
+    The optional ``cast(ExceptionHandler, ...)`` group is NOT slack: ``main.py``
+    wraps the narrowed handlers in that cast because Starlette types a handler's
+    second parameter as *any* ``Exception`` while ours narrow to the class it is
+    registered for. Matching only the unwrapped call left all three narrowed
+    registrations blind once that cast landed, so the group exists to see
+    through the typing fix -- do not delete it, and do not widen it past one
+    ``cast(<type>, `` prefix: both symbols are still required, in order.
+    """
+    pattern = (
+        rf"add_exception_handler\(\s*{error_class}\s*,\s*"
+        rf"(?:cast\([^,]+,\s*)?{handler}\s*[,)]"
+    )
+    return re.search(pattern, main, re.DOTALL) is not None
 
 
 def _error_code_counts(document: dict) -> dict[str, int]:
     """How many operations declare each 4xx/5xx status."""
     counts: dict[str, int] = {}
-    for path, ops in document.get("paths", {}).items():
+    for ops in document.get("paths", {}).values():
         for method, op in ops.items():
             if method not in METHODS or not isinstance(op, dict):
                 continue
             for code in op.get("responses", {}):
-                if code.startswith("4") or code.startswith("5"):
+                if code.startswith(("4", "5")):
                     counts[code] = counts.get(code, 0) + 1
     return counts
 
@@ -122,23 +158,19 @@ def _operations(document: dict) -> set[tuple[str, str]]:
 def _response_ref(response: object) -> str | None:
     if not isinstance(response, dict):
         return None
-    schema = (
-        response.get("content", {})
-        .get("application/json", {})
-        .get("schema", {})
-    )
+    schema = response.get("content", {}).get("application/json", {}).get("schema", {})
     return schema.get("$ref") if isinstance(schema, dict) else None
 
 
 def _expected_bodies(document: dict) -> dict[str, int]:
     """How many response bodies of each runtime shape the snapshot declares."""
     expected = {ENVELOPE: 0, VALIDATION: 0}
-    for path, ops in document.get("paths", {}).items():
+    for ops in document.get("paths", {}).values():
         for method, op in ops.items():
             if method not in METHODS or not isinstance(op, dict):
                 continue
             for code, response in op.get("responses", {}).items():
-                if not (code.startswith("4") or code.startswith("5")):
+                if not code.startswith(("4", "5")):
                     continue
                 ref = _response_ref(response)
                 if ref in expected:
@@ -176,9 +208,7 @@ def failures(document: dict, generated: str, main: str, smoke: str) -> list[str]
             )
 
         for code, response in responses.items():
-            if code in ("422", "500") or not (
-                code.startswith("4") or code.startswith("5")
-            ):
+            if code in ("422", "500") or not code.startswith(("4", "5")):
                 continue
             ref = _response_ref(response)
             if ref != ENVELOPE:
@@ -211,11 +241,11 @@ def failures(document: dict, generated: str, main: str, smoke: str) -> list[str]
             "coordinated edit to both artifacts cannot be seen by comparing "
             "them to each other"
         )
-    framework_body = (
-        '"application/json": components["schemas"]["HTTPValidationError"];'
-    )
+    framework_body = '"application/json": components["schemas"]["HTTPValidationError"];'
     if framework_body in generated:
-        found.append("generated client still types a response body as HTTPValidationError")
+        found.append(
+            "generated client still types a response body as HTTPValidationError"
+        )
     for ref in (VALIDATION, ENVELOPE):
         if f'components["schemas"]["{ref.split("/")[-1]}"]' not in generated:
             found.append(f"generated client no longer names {ref.split('/')[-1]}")
@@ -225,14 +255,9 @@ def failures(document: dict, generated: str, main: str, smoke: str) -> list[str]
     # actually be defined in the document.
     if 'setdefault("422"' in main:
         found.append("main.py still uses setdefault for the 422 response")
-    for handler in (
-        "SoyMutDBError, soy_mut_db_exception_handler",
-        "HTTPException, http_exception_handler",
-        "RequestValidationError, validation_exception_handler",
-        "Exception, unhandled_exception_handler",
-    ):
-        if f"add_exception_handler({handler})" not in main:
-            found.append(f"main.py no longer registers {handler}")
+    for error_class, handler in HANDLER_REGISTRATIONS:
+        if not _registers(main, error_class, handler):
+            found.append(f"main.py no longer registers {error_class}, {handler}")
     if "ValidationErrorResponse" not in main or "ErrorResponse" not in main:
         found.append("main.py no longer references both error schemas")
     schemas = document.get("components", {}).get("schemas", {})
@@ -265,8 +290,10 @@ def test_a_framework_422_is_rejected() -> None:
     document["paths"][key[0]][key[1]]["responses"]["422"]["content"][
         "application/json"
     ]["schema"]["$ref"] = FRAMEWORK
-    assert any("not the runtime's ValidationErrorResponse" in f
-               for f in failures(document, generated, main, smoke))
+    assert any(
+        "not the runtime's ValidationErrorResponse" in f
+        for f in failures(document, generated, main, smoke)
+    )
 
 
 def test_a_wrong_422_shape_is_rejected() -> None:
@@ -276,16 +303,20 @@ def test_a_wrong_422_shape_is_rejected() -> None:
     document["paths"][key[0]][key[1]]["responses"]["422"]["content"][
         "application/json"
     ]["schema"]["$ref"] = ENVELOPE
-    assert any("not the runtime's ValidationErrorResponse" in f
-               for f in failures(document, generated, main, smoke))
+    assert any(
+        "not the runtime's ValidationErrorResponse" in f
+        for f in failures(document, generated, main, smoke)
+    )
 
 
 def test_a_stale_generated_client_is_rejected() -> None:
     document, generated, main, smoke = _load()
     stale = generated.replace(VALIDATION_BODY, ENVELOPE_BODY, 1)
     assert stale != generated
-    assert any("response body(s); snapshot declares" in f
-               for f in failures(document, stale, main, smoke))
+    assert any(
+        "response body(s); snapshot declares" in f
+        for f in failures(document, stale, main, smoke)
+    )
 
 
 def test_a_dropped_500_response_is_rejected() -> None:
@@ -293,8 +324,10 @@ def test_a_dropped_500_response_is_rejected() -> None:
     document, generated, main, smoke = _load()
     key = next(iter(_operations(document)))
     del document["paths"][key[0]][key[1]]["responses"]["500"]
-    assert any("declares no 500 response" in f
-               for f in failures(document, generated, main, smoke))
+    assert any(
+        "declares no 500 response" in f
+        for f in failures(document, generated, main, smoke)
+    )
 
 
 def test_a_retyped_500_response_is_rejected() -> None:
@@ -303,8 +336,10 @@ def test_a_retyped_500_response_is_rejected() -> None:
     document["paths"][key[0]][key[1]]["responses"]["500"]["content"][
         "application/json"
     ]["schema"]["$ref"] = FRAMEWORK
-    assert any("not the runtime's ErrorResponse envelope" in f
-               for f in failures(document, generated, main, smoke))
+    assert any(
+        "not the runtime's ErrorResponse envelope" in f
+        for f in failures(document, generated, main, smoke)
+    )
 
 
 def test_a_nonunified_409_response_is_rejected() -> None:
@@ -318,8 +353,9 @@ def test_a_nonunified_409_response_is_rejected() -> None:
     document["paths"][key[0]][key[1]]["responses"]["409"]["content"][
         "application/json"
     ]["schema"]["$ref"] = FRAMEWORK
-    assert any("declares 409 as" in f
-               for f in failures(document, generated, main, smoke))
+    assert any(
+        "declares 409 as" in f for f in failures(document, generated, main, smoke)
+    )
 
 
 def test_setdefault_regression_is_rejected() -> None:
@@ -330,53 +366,85 @@ def test_setdefault_regression_is_rejected() -> None:
         1,
     )
     assert regressed != main
-    assert any("still uses setdefault" in f
-               for f in failures(document, generated, regressed, smoke))
+    assert any(
+        "still uses setdefault" in f
+        for f in failures(document, generated, regressed, smoke)
+    )
 
 
 def test_dropping_any_handler_registration_is_rejected() -> None:
     document, generated, main, smoke = _load()
+    # The committed spelling: main.py wraps the narrowed handlers in a cast, so
+    # the ablation has to remove the cast form. Removing the old unwrapped
+    # spelling would delete a string the file no longer contains.
     dropped = main.replace(
-        "app.add_exception_handler(HTTPException, http_exception_handler)",
+        "app.add_exception_handler(HTTPException, "
+        "cast(ExceptionHandler, http_exception_handler))",
         "",
         1,
     )
     assert dropped != main
-    assert any("no longer registers HTTPException" in f
-               for f in failures(document, generated, dropped, smoke))
+    assert any(
+        "no longer registers HTTPException, http_exception_handler" in f
+        for f in failures(document, generated, dropped, smoke)
+    )
+
+
+def test_dropping_a_multiline_handler_registration_is_rejected() -> None:
+    document, generated, main, smoke = _load()
+    # RequestValidationError is registered over three lines; the door must see
+    # it as one registration, and must fail when that whole span is removed.
+    dropped = main.replace(
+        "app.add_exception_handler(\n"
+        "        RequestValidationError, "
+        "cast(ExceptionHandler, validation_exception_handler)\n"
+        "    )\n",
+        "",
+        1,
+    )
+    assert dropped != main
+    assert any(
+        "no longer registers RequestValidationError" in f
+        for f in failures(document, generated, dropped, smoke)
+    )
 
 
 def test_deleting_either_schema_is_rejected() -> None:
     document, generated, main, smoke = _load()
     document["components"]["schemas"].pop("ErrorResponse", None)
-    assert any("no longer defines ErrorResponse" in f
-               for f in failures(document, generated, main, smoke))
+    assert any(
+        "no longer defines ErrorResponse" in f
+        for f in failures(document, generated, main, smoke)
+    )
 
 
 def test_dropping_smoke_wiring_is_rejected() -> None:
     document, generated, main, smoke = _load()
     unwired = smoke.replace(f"    scripts/{SELF}\n", "", 1)
     assert unwired != smoke
-    assert any("no longer invokes the error-envelope guard" in f
-               for f in failures(document, generated, main, unwired))
+    assert any(
+        "no longer invokes the error-envelope guard" in f
+        for f in failures(document, generated, main, unwired)
+    )
 
 
 def test_missing_422_response_is_rejected() -> None:
     document, generated, main, smoke = _load()
     key = next(iter(_operations(document)))
     del document["paths"][key[0]][key[1]]["responses"]["422"]
-    assert any("declares no 422" in f
-               for f in failures(document, generated, main, smoke))
+    assert any(
+        "declares no 422" in f for f in failures(document, generated, main, smoke)
+    )
 
 
 def test_a_client_with_an_extra_error_body_is_rejected() -> None:
     document, generated, main, smoke = _load()
-    injected = generated.replace(
-        ENVELOPE_BODY, ENVELOPE_BODY + "\n" + ENVELOPE_BODY, 1
-    )
+    injected = generated.replace(ENVELOPE_BODY, ENVELOPE_BODY + "\n" + ENVELOPE_BODY, 1)
     assert injected != generated
-    assert any("response body(s); snapshot declares" in f
-               for f in failures(document, injected, main, smoke))
+    assert any(
+        "response body(s); snapshot declares" in f
+        for f in failures(document, injected, main, smoke)
+    )
 
 
 def test_a_coordinated_added_error_response_is_rejected() -> None:
@@ -385,9 +453,7 @@ def test_a_coordinated_added_error_response_is_rejected() -> None:
     key = next(iter(_operations(document)))
     responses = document["paths"][key[0]][key[1]]["responses"]
     responses["418"] = json.loads(json.dumps(responses["500"]))
-    injected = generated.replace(
-        ENVELOPE_BODY, ENVELOPE_BODY + "\n" + ENVELOPE_BODY, 1
-    )
+    injected = generated.replace(ENVELOPE_BODY, ENVELOPE_BODY + "\n" + ENVELOPE_BODY, 1)
     assert injected != generated
     found = failures(document, injected, main_src, smoke)
     assert any("not the pinned" in f for f in found), found
@@ -413,6 +479,7 @@ def test_a_one_sided_added_error_response_is_rejected() -> None:
     found = failures(document, generated, main_src, smoke)
     assert any("response body(s); snapshot declares" in f for f in found), found
     assert any("not the pinned" in f for f in found), found
+
 
 # ---------------------------------------------------------------------------
 # Reachable-cause contract for the stdlib guard runners
@@ -489,13 +556,12 @@ def _repin_everything_the_drift_moves(tree: Path) -> None:
     artifact pin and the pair digest are both satisfied and the *pairing* check
     is the only one left with something to say.
     """
-    import hashlib
     import importlib.util
     import re
 
     host = tree / _DRIFT_HOST
 
-    def load() -> object:
+    def load() -> Any:
         spec = importlib.util.spec_from_file_location("drifted_guard", host)
         assert spec and spec.loader
         module = importlib.util.module_from_spec(spec)
@@ -517,8 +583,14 @@ def _repin_everything_the_drift_moves(tree: Path) -> None:
             ("snapshot_blob", "packages/api-client/openapi.json"),
             ("generated_blob", "packages/api-client/src/generated/openapi.d.ts"),
         ):
-            data = (tree / relative).read_bytes()
-            blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+            artifact = tree / relative
+            completed = subprocess.run(
+                ["git", "hash-object", "--no-filters", "--", str(artifact)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            blob = completed.stdout.strip()
             source = re.sub(
                 rf'"{name}": "[0-9a-f]+"',
                 f'"{name}": "{blob}"',
@@ -573,7 +645,7 @@ def _drift_the_snapshot_half(tree: Path) -> None:
     )
 
 
-_DRIFTS: tuple[tuple[str, object], ...] = (
+_DRIFTS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("client-half retype", _drift_the_client_half),
     ("snapshot-half declaration drop", _drift_the_snapshot_half),
 )
@@ -707,7 +779,6 @@ def test_the_reason_parser_separates_the_case_name() -> None:
     assert _reason_of(bare) == "something else entirely"
 
 
-
 # ---------------------------------------------------------------------------
 # Failure-message contract (PR #176 continued)
 #
@@ -800,8 +871,7 @@ def test_no_bare_failure_asserts_remain() -> None:
     """The committed tree must not discard any ``failures()`` reason."""
     sources = _sources()
     offenders = [
-        rel for rel, src in sources.items()
-        if rel != _SELF and _bare_assert_count(src)
+        rel for rel, src in sources.items() if rel != _SELF and _bare_assert_count(src)
     ]
     assert not offenders, f"bare assert failures(...) == [] still present: {offenders}"
 
@@ -810,7 +880,8 @@ def test_no_dead_assertion_fallback_remains() -> None:
     """No runner may format the exception object directly."""
     sources = _sources()
     offenders = [
-        rel for rel, src in sources.items()
+        rel
+        for rel, src in sources.items()
         if rel != _SELF and _dead_fallback_count(src)
     ]
     assert not offenders, f"dead 'exc or' fallback still present: {offenders}"
@@ -819,9 +890,7 @@ def test_no_dead_assertion_fallback_remains() -> None:
 def test_every_runner_uses_str_on_the_exception() -> None:
     """All eight in-file runners must make their fallback reachable."""
     sources = _sources()
-    missing = [
-        rel for rel, src in sources.items() if not _str_fallback_count(src)
-    ]
+    missing = [rel for rel, src in sources.items() if not _str_fallback_count(src)]
     assert not missing, f"runner missing str(exc) fallback: {missing}"
     # The live source of this runner itself must carry exactly one reachable
     # fallback and zero dead ones (its own docstring/ablations aside).
@@ -849,7 +918,9 @@ def test_a_dead_fallback_is_caught() -> None:
     host = "scripts/test_openapi_422_unified_envelope.py"
     line = _report_line(sources[host])
     assert line is not None
-    dead = line.replace("{str(exc) or 'assertion failed'}", "{exc or 'assertion failed'}")
+    dead = line.replace(
+        "{str(exc) or 'assertion failed'}", "{exc or 'assertion failed'}"
+    )
     mutant = sources[host].replace(line, dead, 1)
     assert mutant != sources[host]
     assert _dead_fallback_count(mutant) == 1

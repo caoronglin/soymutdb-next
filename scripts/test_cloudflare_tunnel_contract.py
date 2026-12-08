@@ -26,7 +26,7 @@ def test_cloudflare_tunnel_is_opt_in_and_uses_a_private_origin() -> None:
 
     origin = _service(compose, "tunnel-origin")
     assert 'profiles:\n      - "cloudflare-tunnel"' in origin
-    assert 'image: nginx:1.27-alpine' in origin
+    assert 'image: nginx:1.30.7-alpine' in origin
     assert 'expose:\n      - "8081"' in origin
     assert "ports:" not in origin
     assert "- default" not in origin

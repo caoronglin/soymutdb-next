@@ -1,6 +1,7 @@
 package apiproxy
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
@@ -268,5 +269,58 @@ func TestForwardedValue(t *testing.T) {
 				t.Fatalf("forwardedValue = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A stream must not be cut by the aggregate request deadline: the SSE progress
+// feed is meant to stay open for the length of a job, and an export download can
+// legitimately outlast the aggregate timeout. `ResponseHeaderTimeout` still
+// fails a silent upstream, so removing the blanket deadline loses nothing.
+func TestStreamingRequestIsNotCutByTheRequestDeadline(t *testing.T) {
+	// The handler outlives the proxy deadline but finishes on its own, so the
+	// server can be closed without waiting on a blocked goroutine.
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "event: job_update\n")
+		w.(http.Flusher).Flush()
+		time.Sleep(200 * time.Millisecond) // four times the proxy deadline
+	}))
+	defer upstream.Close()
+
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	proxy, err := New(Options{Upstream: target, Timeout: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	gateway := httptest.NewServer(proxy)
+	defer gateway.Close()
+
+	request, err := http.NewRequest(http.MethodGet, gateway.URL+"/api/v1/jobs/stream", nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	request.Header.Set("Accept", "text/event-stream")
+
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (a stream must not become a 504)", response.StatusCode)
+	}
+	// Reading the frame past the deadline is the proof: a cut stream returns EOF.
+	reader := bufio.NewReader(response.Body)
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("reading the first frame failed (stream was cut): %v", err)
+	}
+	if !strings.HasPrefix(line, "event: job_update") {
+		t.Fatalf("first frame = %q", line)
 	}
 }

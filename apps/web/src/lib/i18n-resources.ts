@@ -16,6 +16,9 @@
  */
 type TranslationResource = string | { [key: string]: TranslationResource };
 
+// Within EXTRA_RESOURCES, the pointer readout over the gene page's genome
+// view is portal-only copy: the shared genomeView bundle is merged under this
+// one with deep.
 export const EXTRA_RESOURCES: Record<string, Record<string, TranslationResource>> = {
   en: {
     nav: { mutantLines: "Mutant Lines" },
@@ -24,8 +27,6 @@ export const EXTRA_RESOURCES: Record<string, Record<string, TranslationResource>
       actionsTitle: "Explore this gene",
       actionsSections: "Jump to a data section",
     },
-    // The pointer readout over the gene page's genome view. Portal-only copy:
-    // the shared `genomeView` bundle is merged under this one with `deep`.
     genomeView: {
       hover: {
         exon: "Exon {{index}} of {{total}}",

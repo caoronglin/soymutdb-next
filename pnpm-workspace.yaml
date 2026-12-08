@@ -22,7 +22,7 @@ catalog:
   # @types/react(-dom) 19.3.1 is not published; keep 19.3.0 until it is.
   '@types/react': 19.3.0
   '@types/react-dom': 19.3.0
-  antd: 6.6.6
+  antd: 6.7.2
   '@ant-design/icons': 6.3.4
   # TweenOne (`rc-tween-one`) is the engine behind motion.ant.design; the admin
   # console uses it for page-level entrance orchestration behind its
@@ -40,7 +40,7 @@ catalog:
   # Mobile shell for the narrow-viewport public site (adopted in #18).
   antd-mobile: 5.43.0
   # Ant Design's own source linter (`antd lint`), run by the frontend gate.
-  '@ant-design/cli': 6.7.0
+  '@ant-design/cli': 6.7.2
   # Component documentation / static design-system site (apps/docs only).
   dumi: 2.4.55
   vitest: 5.0.5

@@ -42,7 +42,14 @@ export interface SraRunInfo {
 export interface SraRunResponse {
   run: SraRunInfo;
   accession: string;
-  source: "ncbi" | "fallback" | "stub";
+  /**
+   * Where the record came from. The API answers `ncbi` for a live NCBI fetch
+   * and `demo` only when `SOYMUTDB_DEMO_FIXTURES_ENABLED` is on *and* the
+   * request names the bundled fixture's own accession; any other failure is a
+   * 503 rather than a synthesised record. There is no `fallback` or `stub`
+   * value: those names described a placeholder behaviour that no longer exists.
+   */
+  source: "ncbi" | "demo";
   cached: boolean;
   error?: string;
 }

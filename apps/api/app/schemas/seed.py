@@ -7,6 +7,16 @@ from datetime import date, datetime
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from ..core.compat import StrEnum
+from ..models.seed import SeedRequestStatus
+
+__all__ = [
+    "SeedAvailability",
+    "SeedInventoryResponse",
+    "SeedRequestCreate",
+    "SeedRequestResponse",
+    "SeedRequestStatus",
+    "SeedRequestUpdate",
+]
 
 
 class SeedAvailability(StrEnum):
@@ -14,14 +24,6 @@ class SeedAvailability(StrEnum):
     LIMITED = "limited"
     UNAVAILABLE = "unavailable"
     PENDING_HARVEST = "pending_harvest"
-
-
-class SeedRequestStatus(StrEnum):
-    PENDING = "pending"
-    APPROVED = "approved"
-    SHIPPED = "shipped"
-    COMPLETED = "completed"
-    REJECTED = "rejected"
 
 
 class SeedInventoryResponse(BaseModel):

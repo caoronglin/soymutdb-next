@@ -38,7 +38,7 @@ type Homepage struct {
 // Store reads published-release aggregates. It performs no writes; the process
 // additionally opens the database with default_transaction_read_only=on.
 //
-// Both statements are prepared once. lib/pq parses and describes an unprepared
+// Both statements are prepared once. pgx parses and describes an unprepared
 // statement in a round trip of its own before it can bind parameters, and
 // PostgreSQL re-plans on every unprepared execution, so each request paid both
 // costs twice. Preparing removes them from the request path and keeps one

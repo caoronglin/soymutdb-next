@@ -48,7 +48,9 @@ class PreviewMutationSiteItem(BaseModel):
     mutant_line_name: str
     chromosome: str
     position: int = Field(ge=1)
-    confidence: Literal["H", "L"]
+    # The staging import's CHECK constraint admits H/M/L; the public preview
+    # must not reject a real `M` (medium-confidence) row.
+    confidence: Literal["H", "M", "L"]
     gene_id: str
     feature: str
     #: Operator-editable from the admin console; the import carries the stored

@@ -57,13 +57,16 @@ SOYMUTDB_IMAGES=(
   "jbrowse|.|apps/jbrowse/Dockerfile"
   "web|.|infra/docker/Dockerfile.web"
   "admin|.|infra/docker/Dockerfile.admin"
+  # The gateway builds from its own module directory: the vendored tree is the
+  # only input, so nothing outside apps/gateway-go can reach the image.
+  "gateway|apps/gateway-go|apps/gateway-go/Dockerfile"
 )
 
 # The remote repository name for a local image name.
 soymutdb_remote_image_name() {
   case "$1" in
-    mcp) printf 'mcp-server\n' ;;
-    *) printf '%s\n' "$1" ;;
+  mcp) printf 'mcp-server\n' ;;
+  *) printf '%s\n' "$1" ;;
   esac
 }
 

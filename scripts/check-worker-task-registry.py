@@ -1,5 +1,8 @@
-"""Fail unless the runtime Worker image registers every SoyMutDB task."""
-
+# pyright: reportMissingImports=false
+# This guard runs inside the worker image (build-release-image.sh mounts it
+# and calls `python /tmp/check-worker-task-registry.py`), where soymutdb_jobs
+# and soymutdb_worker are installed. Static analysis from the repository root
+# cannot resolve them; that is a configuration gap, not a broken import.
 from importlib.metadata import version
 
 import soymutdb_jobs
@@ -31,6 +34,11 @@ EXPECTED_TASKS = {
     "soymutdb_worker.tasks.release.refresh_release_pointer",
     "soymutdb_worker.tasks.static_pages.build_static_pages",
     "soymutdb_worker.tasks.static_publish.build_static_release",
+    # Rollback is a separate task on the same queue: the API only records the
+    # request and the worker moves the live pointer after it verifies the
+    # previous publication. It was missing from this registry, so the guard
+    # reported it as an untracked task on the starting tree.
+    "soymutdb_worker.tasks.static_publish.rollback_static_publication",
     "soymutdb_worker.tasks.stats.compute_chromosome_density",
     "soymutdb_worker.tasks.stats.compute_gene_burden",
     "soymutdb_worker.tasks.stats.compute_mutant_line_comparison",

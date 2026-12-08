@@ -151,7 +151,7 @@ function GeneIdSearchComponent() {
     queryKey: queryKeys.genes.search({
       q: submitted?.q,
       assemblyId: submitted?.assemblyId,
-      page: 1,
+      page,
       pageSize: PAGE_SIZE,
       releaseId,
       siteVariant: SITE_VARIANT,
@@ -160,7 +160,7 @@ function GeneIdSearchComponent() {
       searchGenes({
         q: submitted?.q || undefined,
         assembly_id: submitted?.assemblyId || undefined,
-        page: 1,
+        page,
         page_size: PAGE_SIZE,
       } as Parameters<typeof searchGenes>[0]),
     enabled: submitted != null,
@@ -620,7 +620,11 @@ function GeneIdSearchComponent() {
                   pagination={{
                     current: page,
                     pageSize: PAGE_SIZE,
-                    total: mergedRows.length,
+                    // Server total: `mergedRows` is the current page plus the
+                    // preview site rows merged into it, so its length is not
+                    // the result count and paging by it hid every page after
+                    // the first.
+                    total,
                     showSizeChanger: false,
                     showTotal: (n, range) =>
                       `${formatNumber(range[0])}–${formatNumber(range[1])} of ${formatNumber(n)}`,

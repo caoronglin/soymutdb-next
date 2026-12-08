@@ -11,6 +11,7 @@ import { SiteFooter } from "../components/site-footer";
 import { ErrorBoundary } from "../components/error-boundary";
 import { CommandPalette } from "../components/command-palette";
 import { useAnimation } from "../lib/animation-context";
+import { isStandaloneRoute } from "../lib/standalone-routes";
 const RouteMotionRuntime = React.lazy(() => import("../components/route-motion-runtime"));
 
 interface RouterContext {
@@ -20,14 +21,6 @@ interface RouterContext {
 export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootComponent,
 });
-
-const STANDALONE_ROUTE_PREFIXES = ["/login"];
-
-function isStandaloneRoute(pathname: string): boolean {
-  return STANDALONE_ROUTE_PREFIXES.some((prefix) =>
-    prefix === "/" ? pathname === "/" : pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
 
 function RootComponent() {
   const { t } = useTranslation();

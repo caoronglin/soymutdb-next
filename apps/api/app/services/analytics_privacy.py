@@ -69,6 +69,7 @@ _STATIC_PAGE_TEMPLATES: tuple[str, ...] = (
     "/downloads",
     "/expression",
     "/genes",
+    "/genome-view",
     "/guide",
     "/help",
     "/login",

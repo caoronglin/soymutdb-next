@@ -268,7 +268,7 @@ export function FooterNavigationEditor({ variant }: { variant: SiteVariant }) {
   const linkCount = countFooterLinks(document);
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       {document.groups.length === 0 && !settings.isLoading ? (
         <Alert type="info" showIcon title={t("admin.siteAppearance.footer.empty")} />
       ) : null}
@@ -392,9 +392,10 @@ export function FooterNavigationEditor({ variant }: { variant: SiteVariant }) {
                     ? DESTINATION_PRESETS
                     : [link.href, ...DESTINATION_PRESETS]
                   ).map((value) => ({ value }))}
-                  filterOption={(input, option) =>
-                    String(option?.value ?? "").toLowerCase().includes(input.toLowerCase())
-                  }
+                  showSearch={{
+                    filterOption: (input, option) =>
+                      String(option?.value ?? "").toLowerCase().includes(input.toLowerCase()),
+                  }}
                   onChange={(value) => {
                     const href = String(value ?? "");
                     updateLink(groupIndex, linkIndex, { href, target: destinationTarget(href) });

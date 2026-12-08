@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "github.com/lib/pq"
+	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"soymutdb.local/gateway/internal/apiproxy"
 	"soymutdb.local/gateway/internal/config"
@@ -51,7 +51,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	db, err := sql.Open("postgres", cfg.DatabaseURL)
+	db, err := sql.Open("pgx", cfg.DatabaseURL)
 	if err != nil {
 		logger.Error("open database", "error", err)
 		os.Exit(1)
@@ -84,6 +84,7 @@ func main() {
 	api, err := httpapi.New(httpapi.Config{
 		Stats:        store,
 		Reads:        reads,
+		CursorSecret: cfg.CursorSecret,
 		QueryTimeout: cfg.QueryTimeout,
 		StaticDir:    cfg.StaticDir,
 		Upstream: &apiproxy.Options{

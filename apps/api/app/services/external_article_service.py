@@ -237,7 +237,10 @@ def verify_external_article_preview_attestation(
 
     try:
         platform = _platform_value(decoded.get("platform"))
-        source_url = normalize_external_article_url(platform, decoded.get("source_url"))
+        raw_source_url = decoded.get("source_url")
+        if not isinstance(raw_source_url, str) or not raw_source_url:
+            raise ValidationError(invalid_message)
+        source_url = normalize_external_article_url(platform, raw_source_url)
         source_content_hash = decoded.get("source_content_hash")
         if not isinstance(source_content_hash, str) or not re.fullmatch(
             r"[a-f0-9]{64}", source_content_hash
@@ -291,9 +294,7 @@ class _MarkupComplexityGuard(HTMLParser):
             if self._depth > _EXTERNAL_ARTICLE_MAX_HTML_NESTING:
                 raise ValidationError("The external article markup is too complex")
 
-    def handle_startendtag(
-        self, tag: str, attrs: list[tuple[str, str | None]]
-    ) -> None:
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._bump()
 
     def handle_endtag(self, tag: str) -> None:
@@ -343,8 +344,7 @@ class _MetadataCollector(HTMLParser):
             if key in {"og:title", "twitter:title"} and content:
                 self._meta_titles.append(content)
             if (
-                key
-                in {"article:published_time", "og:published_time", "publishdate", "pubdate"}
+                key in {"article:published_time", "og:published_time", "publishdate", "pubdate"}
                 and content
             ):
                 self._meta_dates.append(content)
@@ -461,8 +461,9 @@ def _candidate_predicates(platform: str) -> tuple[Callable[[str, dict[str, str]]
             lambda tag, _attrs: tag == "article",
         )
     return (
-        lambda _tag, attrs: attrs.get("id", "").lower()
-        in {"article-content", "article_content", "content-detail"},
+        lambda _tag, attrs: (
+            attrs.get("id", "").lower() in {"article-content", "article_content", "content-detail"}
+        ),
         lambda _tag, attrs: bool(
             _class_tokens(attrs)
             & {"article-content", "article_content", "content-detail", "article-detail"}
@@ -581,7 +582,7 @@ class ExternalArticlePreviewService:
                         if received > self._max_bytes:
                             raise ValidationError("The external article is too large to preview")
                         chunks.append(chunk)
-        except (ValidationError, ServiceUnavailableError):
+        except ValidationError, ServiceUnavailableError:
             raise
         except httpx.HTTPError as exc:
             raise ServiceUnavailableError("The external source could not be reached") from exc

@@ -6,8 +6,9 @@ import {
   redirect,
   RouterProvider,
   Outlet,
+  useRouterState,
 } from "@tanstack/react-router";
-import { Skeleton } from "@/lib/antd";
+import { Button, PageContainer, Result, Skeleton } from "@/lib/antd";
 import { ErrorBoundary } from "./components/error-boundary";
 import { RouteErrorBoundary } from "./components/route-error-boundary";
 import AdminLayout from "./routes/__root";
@@ -28,6 +29,7 @@ const DashboardMonitorPage = lazy(() => import("./routes/dashboard/monitor"));
 const UsageGuidePage = lazy(() => import("./routes/usage-guide"));
 const LegacyUnavailablePage = lazy(() => import("./routes/legacy-unavailable"));
 const ReleasesPage = lazy(() => import("./routes/releases"));
+const StaticPublicationsPage = lazy(() => import("./routes/static-publications"));
 const PreviewTestDataPage = lazy(() => import("./routes/preview-test-data"));
 const InstancesPage = lazy(() => import("./routes/instances"));
 const SiteBrandPage = lazy(() => import("./routes/settings/brand"));
@@ -55,6 +57,12 @@ const AnalyticsSettingsPage = lazy(() => import("./routes/analytics-settings"));
 const PublicationsAdminPage = lazy(() => import("./routes/publications"));
 const TableTemplatesPage = lazy(() => import("./routes/table-templates"));
 const DataViewsPage = lazy(() => import("./routes/data-views"));
+const GovernanceIamPage = lazy(async () => ({ default: (await import("./routes/governance")).IamPage }));
+const GovernanceSeedApprovalsPage = lazy(async () => ({ default: (await import("./routes/governance")).SeedApprovalsPage }));
+const GovernanceOpsPage = lazy(async () => ({ default: (await import("./routes/governance")).OpsPage }));
+const GovernanceEntitiesPage = lazy(async () => ({ default: (await import("./routes/governance")).EntitiesPage }));
+const GovernanceTokensPage = lazy(async () => ({ default: (await import("./routes/governance")).TokensPage }));
+const GovernanceStoragePage = lazy(async () => ({ default: (await import("./routes/governance")).StoragePage }));
 
 /** Loading fallback for lazy-loaded routes. */
 function RouteLoading() {
@@ -89,7 +97,26 @@ function withSuspense(Component: React.LazyExoticComponent<React.ComponentType>)
  * the auth-guarded admin layout). No chrome here so `/login` can render
  * standalone, outside the AdminLayout.
  */
+function AdminNotFound() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  return (
+    <PageContainer title="Page not found">
+      <Result
+        status="404"
+        title="Page not found"
+        subTitle={`No admin page is registered for ${pathname}.`}
+        extra={
+          <Button type="primary" onClick={() => { window.location.assign("/"); }}>
+            Return to dashboard
+          </Button>
+        }
+      />
+    </PageContainer>
+  );
+}
+
 const rootRoute = createRootRoute({
+  notFoundComponent: AdminNotFound,
   component: () => (
     <ErrorBoundary>
       <Outlet />
@@ -161,6 +188,12 @@ const releasesRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: "/releases",
   component: () => withSuspense(ReleasesPage),
+});
+
+const staticPublicationsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/publication",
+  component: () => withSuspense(StaticPublicationsPage),
 });
 
 const instancesRoute = createRoute({
@@ -376,6 +409,37 @@ const tableViewsRedirectRoute = createRoute({
   beforeLoad: () => { throw redirect({ to: "/table-templates" }); },
 });
 
+const governanceIamRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/iam",
+  component: () => withSuspense(GovernanceIamPage),
+});
+const governanceSeedApprovalsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/seed-approvals",
+  component: () => withSuspense(GovernanceSeedApprovalsPage),
+});
+const governanceOpsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/ops",
+  component: () => withSuspense(GovernanceOpsPage),
+});
+const governanceEntitiesRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/entities",
+  component: () => withSuspense(GovernanceEntitiesPage),
+});
+const governanceTokensRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/tokens",
+  component: () => withSuspense(GovernanceTokensPage),
+});
+const governanceStorageRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/storage",
+  component: () => withSuspense(GovernanceStoragePage),
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   authLayoutRoute.addChildren([
@@ -384,6 +448,7 @@ const routeTree = rootRoute.addChildren([
     dashboardMonitorRoute,
     usageGuideRoute,
     releasesRoute,
+    staticPublicationsRoute,
     instancesRoute,
     previewTestDataRoute,
     resourceCatalogRoute,
@@ -422,6 +487,12 @@ const routeTree = rootRoute.addChildren([
     tableTemplatesRoute,
     dataViewsRoute,
     tableViewsRedirectRoute,
+    governanceIamRoute,
+    governanceSeedApprovalsRoute,
+    governanceOpsRoute,
+    governanceEntitiesRoute,
+    governanceTokensRoute,
+    governanceStorageRoute,
   ]),
 ]);
 

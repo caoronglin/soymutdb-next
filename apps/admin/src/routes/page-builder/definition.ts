@@ -116,6 +116,35 @@ export const PAGE_THEMES: PageDefinitionTheme[] = [
 
 type JsonSchema = Record<string, unknown>;
 
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+function parseJsonValue(value: unknown, depth = 0): JsonValue | undefined {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (depth >= 8) return undefined;
+  if (Array.isArray(value)) {
+    const items: JsonValue[] = [];
+    for (const item of value) {
+      const parsed = parseJsonValue(item, depth + 1);
+      if (parsed === undefined) return undefined;
+      items.push(parsed);
+    }
+    return items;
+  }
+  if (isRecord(value)) {
+    const result: { [key: string]: JsonValue } = {};
+    for (const [key, item] of Object.entries(value)) {
+      const parsed = parseJsonValue(item, depth + 1);
+      if (parsed === undefined) return undefined;
+      result[key] = parsed;
+    }
+    return result;
+  }
+  return undefined;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -189,10 +218,10 @@ export function enumValues(schema: JsonSchema): string[] {
   return typeof schema.const === "string" ? [schema.const] : [];
 }
 
-function defaultValue(schema: JsonSchema, depth = 0): unknown {
-  if (schema.default !== undefined) return schema.default;
-  if (Array.isArray(schema.enum)) return schema.enum[0];
-  if (typeof schema.const !== "undefined") return schema.const;
+function defaultValue(schema: JsonSchema, depth = 0): JsonValue | undefined {
+  if (schema.default !== undefined) return parseJsonValue(schema.default);
+  if (Array.isArray(schema.enum)) return parseJsonValue(schema.enum[0]);
+  if (typeof schema.const !== "undefined") return parseJsonValue(schema.const);
   switch (schema.type) {
     case "boolean":
       return false;
@@ -205,9 +234,12 @@ function defaultValue(schema: JsonSchema, depth = 0): unknown {
       return [];
     case "object": {
       if (depth > 2 || !isRecord(schema.properties)) return {};
-      const result: Record<string, unknown> = {};
+      const result: { [key: string]: JsonValue } = {};
       for (const [name, raw] of Object.entries(schema.properties)) {
-        if (isRecord(raw)) result[name] = defaultValue(unwrapNullable(raw), depth + 1);
+        if (isRecord(raw)) {
+          const value = defaultValue(unwrapNullable(raw), depth + 1);
+          if (value !== undefined) result[name] = value;
+        }
       }
       return result;
     }
@@ -217,8 +249,8 @@ function defaultValue(schema: JsonSchema, depth = 0): unknown {
 }
 
 /** Build props that satisfy the schema where possible (server still validates). */
-export function defaultProps(descriptor: ComponentDescriptor): Record<string, unknown> {
-  const props: Record<string, unknown> = {};
+export function defaultProps(descriptor: ComponentDescriptor): Record<string, JsonValue> {
+  const props: Record<string, JsonValue> = {};
   for (const field of listFields(descriptor)) {
     const value = defaultValue(field.schema);
     if (value !== undefined) props[field.name] = value;

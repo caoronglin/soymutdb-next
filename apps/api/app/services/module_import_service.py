@@ -22,9 +22,7 @@ class ModuleImportError(ValueError):
     """Raised when a module import cannot be completed safely."""
 
 
-async def _find_dataset(
-    db: AsyncSession, *, module_key: str, release_id: int
-) -> DataSet | None:
+async def _find_dataset(db: AsyncSession, *, module_key: str, release_id: int) -> DataSet | None:
     result = await db.execute(
         select(DataSet).where(
             DataSet.type == "module_tsv",
@@ -38,9 +36,7 @@ async def _find_dataset(
     return None
 
 
-async def count_rows(
-    db: AsyncSession, module_key: str, release_id: int
-) -> int:
+async def count_rows(db: AsyncSession, module_key: str, release_id: int) -> int:
     result = await db.execute(
         select(func.count())
         .select_from(ModuleDataRow)
@@ -110,7 +106,7 @@ async def import_rows(
             "checksum": checksum,
             "row_count": len(rows),
         }
-        dataset.status = ImportStatus.UPLOADING.value
+        dataset.status = ImportStatus.UPLOADING
 
     for index, row in enumerate(rows, start=1):
         key_parts = [str(row.get(col, "")) for col in _unique_key_columns(module_key)]
@@ -124,7 +120,7 @@ async def import_rows(
             )
         )
 
-    dataset.status = ImportStatus.READY.value
+    dataset.status = ImportStatus.READY
     dataset.manifest = {
         "module_key": module_key,
         "release_id": release_id,

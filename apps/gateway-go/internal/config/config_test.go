@@ -179,3 +179,18 @@ func TestParseUpstreamURLKeepsBasePath(t *testing.T) {
 		t.Fatalf("path = %q, want /soymutdb", parsed.Path)
 	}
 }
+
+func TestLoadReadsOptionalCursorSecret(t *testing.T) {
+	t.Setenv("SOYMUTDB_DATABASE_URL", "postgres://user:pass@localhost:5432/db")
+	t.Setenv("SOYMUTDB_GATEWAY_STATIC_DIR", t.TempDir())
+	t.Setenv("SOYMUTDB_GATEWAY_UPSTREAM_URL", "http://127.0.0.1:8010")
+	t.Setenv("SOYMUTDB_JWT_SECRET", "super-secret-value")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.CursorSecret != "super-secret-value" {
+		t.Fatalf("CursorSecret = %q, want super-secret-value", cfg.CursorSecret)
+	}
+}

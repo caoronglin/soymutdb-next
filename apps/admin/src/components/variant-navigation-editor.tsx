@@ -344,9 +344,10 @@ function SortableLinkRow({
           ? DESTINATION_PRESETS
           : [link.href, ...DESTINATION_PRESETS]
         ).map((value) => ({ value }))}
-        filterOption={(input, option) =>
-          String(option?.value ?? "").toLowerCase().includes(input.toLowerCase())
-        }
+        showSearch={{
+          filterOption: (input, option) =>
+            String(option?.value ?? "").toLowerCase().includes(input.toLowerCase()),
+        }}
         onChange={(value) => {
           const href = String(value ?? "");
           onChange({ href, target: destinationTarget(href) });
@@ -500,7 +501,7 @@ export function VariantNavigationEditor({ variant }: { variant: SiteVariant }) {
   };
 
   if (settings.isError) {
-    return <Alert type="error" message={t("admin.siteControl.nav.loadError")} />;
+    return <Alert type="error" title={t("admin.siteControl.nav.loadError")} />;
   }
 
   const featureKeys = (features.data as AdminFeaturesResponse | undefined)?.features.map(
@@ -508,11 +509,11 @@ export function VariantNavigationEditor({ variant }: { variant: SiteVariant }) {
   ) ?? [];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <Alert
         type="info"
         showIcon
-        message={t("admin.siteControl.nav.dragHint")}
+        title={t("admin.siteControl.nav.dragHint")}
       />
       <DndContext
         sensors={sensors}

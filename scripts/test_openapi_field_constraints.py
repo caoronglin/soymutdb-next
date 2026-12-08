@@ -11,15 +11,21 @@ contracts layer's ``tests=()`` array; stdlib-only, no Python 3.15 needed.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
-import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+GUARD_PATH = ROOT / "scripts" / "check_openapi_field_constraints.py"
 
-import check_openapi_field_constraints as guard
+spec = importlib.util.spec_from_file_location(
+    "check_openapi_field_constraints", GUARD_PATH
+)
+assert spec and spec.loader
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
 
 SMOKE = (ROOT / "scripts" / "smoke.sh").read_text(encoding="utf-8")
 REGISTRY = (ROOT / "scripts" / "check_contracts_registry_collection.py").read_text(
@@ -116,11 +122,11 @@ def test_coordinated_default_retype_is_rejected() -> None:
 def test_default_values_are_pinned_by_the_literal() -> None:
     """``default`` is in the pinned vocabulary, not a decorative keyword."""
     assert "default" in guard._KEYS
-    assert guard._EXPECTED_BY_KEY["default"] == 925
+    assert guard._EXPECTED_BY_KEY["default"] == 1079
     document = json.loads(guard.SNAPSHOT.read_text(encoding="utf-8"))
     defaults = [(path, key, value) for path, key, value in guard.rows(document)
                 if key == "default"]
-    assert len(defaults) == 925
+    assert len(defaults) == 1079
 
 
 def test_the_default_named_property_is_a_schema_not_a_keyword() -> None:
@@ -152,7 +158,16 @@ def _resolve(document: dict, path: str):
     return node
 
 
-def _rotate_distinct(document: dict, key: str) -> str:
+def _call_failures(target, shape: Mapping[str, object]) -> list[str]:
+    """Invoke a guard's keyword-only ``failures`` through a dynamic shape.
+
+    The exec'd copy is deliberately untyped; this boundary keeps the static
+    checker honest without changing which arguments are passed.
+    """
+    return target(**shape)
+
+
+def _rotate_distinct(document: dict, key: str) -> None:
     """Rotate three distinct values of one keyword; leave the multiset intact.
 
     Reassigning a value to *another row carrying a different value* keeps every
@@ -544,14 +559,17 @@ def test_a_repin_of_the_tag_digest_alone_stays_green() -> None:
 
 
 def test_generated_default_values_match_the_independent_literal() -> None:
-    """924 named (component, field, value) rows; one bare tag is positional."""
+    """1074 named/positional rows; two bare tags carry empty-string defaults."""
     gen = _generated_defaults()
     rows_ = guard.default_tag_values(gen)
-    assert len(rows_) == guard._EXPECTED_DEFAULT_TAGS == 924
+    assert len(rows_) == guard._EXPECTED_DEFAULT_TAGS == 1074
     assert all(name and field for name, field, _ in rows_)
     assert guard._default_tag_value_digest(rows_) == guard._DEFAULT_TAG_VALUE_DIGEST
     bare = [(c, f) for c, f, v in rows_ if v == ""]
-    assert bare == [("BlastHit", "subject_title")], bare
+    assert bare == [
+        ("AdminSeedRequestSummary", "purpose"),
+        ("BlastHit", "subject_title"),
+    ], bare
 
 
 def test_the_generated_default_value_pin_is_an_independent_literal() -> None:
@@ -614,10 +632,10 @@ def test_a_same_count_generated_value_rotation_hits_only_door_seven() -> None:
 
 
 def test_filling_the_bare_generated_default_value_is_rejected() -> None:
-    """The one empty-string default must stay a bare @default tag."""
+    """An empty-string default must stay a bare @default tag."""
     gen = _generated_defaults()
     bare = "             * @default\n"
-    assert gen.count(bare) == 1
+    assert gen.count(bare) >= 1
     filled = gen.replace(bare, "             * @default filled\n", 1)
     found = guard.failures(generated=filled)
     assert any("generated default tag values drifted" in f for f in found), found
@@ -1501,23 +1519,25 @@ def test_narrowing_the_conjunction_double_reports_a_drift() -> None:
         (
             "        actual_example_digest == pinned_example_digest\n        and ",
             "        ",
-            dict(snapshot=coordinated, generated=generated),
+            {"snapshot": coordinated, "generated": generated},
         ),
         (
             "        and len(gen_examples) == pinned_generated\n",
             "",
-            dict(
-                snapshot=coordinated,
-                generated=stray,
-                example_digest=new_digest,
-            ),
+            {
+                "snapshot": coordinated,
+                "generated": stray,
+                "example_digest": new_digest,
+            },
         ),
         (
-            "        and not example_field_drift(\n"
-            "            example_projection(document), printed_example_rows\n"
-            "        )\n",
+            (
+                "        and not example_field_drift(\n"
+                "            example_projection(document), printed_example_rows\n"
+                "        )\n"
+            ),
             "",
-            dict(snapshot=clean_snapshot, generated=one_sided),
+            {"snapshot": clean_snapshot, "generated": one_sided},
         ),
     )
     for removed, replacement, shape in cases:
@@ -1531,11 +1551,11 @@ def test_narrowing_the_conjunction_double_reports_a_drift() -> None:
             compile(narrowed, str(ROOT / "scripts" / guard.SELF), "exec"),
             namespace,
         )
-        intact = guard.failures(**shape)
+        intact = _call_failures(guard.failures, shape)
         assert not any(
             "_GENERATED_EXAMPLE_VALUE_DIGEST" in f for f in intact
         ), (removed, intact)
-        found = namespace["failures"](**shape)
+        found = _call_failures(namespace["failures"], shape)
         assert any("_GENERATED_EXAMPLE_VALUE_DIGEST" in f for f in found), (
             removed,
             found,
@@ -1578,17 +1598,17 @@ def test_an_in_region_ghost_keeps_the_count_clause_precedence_only() -> None:
     """
     source = (ROOT / "scripts" / guard.SELF).read_text(encoding="utf-8")
     snapshot, _clean, ghost, new_digest = _generated_side_decoy_rewrite()
-    shape = dict(snapshot=snapshot, generated=ghost, example_digest=new_digest)
-    intact = guard.failures(**shape)
+    shape: dict[str, object] = {"snapshot": snapshot, "generated": ghost, "example_digest": new_digest}
+    intact = _call_failures(guard.failures, shape)
     assert len(intact) == 1, intact
     assert "tag count is" in intact[0], intact
     assert not any("_GENERATED_EXAMPLE_VALUE_DIGEST" in f for f in intact)
 
-    count_only = _narrow(source, _COUNT_CLAUSE)["failures"](**shape)
+    count_only = _call_failures(_narrow(source, _COUNT_CLAUSE)["failures"], shape)
     assert not any("_GENERATED_EXAMPLE_VALUE_DIGEST" in f for f in count_only), (
         count_only
     )
-    both = _narrow(source, _COUNT_CLAUSE, _FIELD_CLAUSE)["failures"](**shape)
+    both = _call_failures(_narrow(source, _COUNT_CLAUSE, _FIELD_CLAUSE)["failures"], shape)
     assert any("_GENERATED_EXAMPLE_VALUE_DIGEST" in f for f in both), both
     assert len(both) > len(intact), both
 
@@ -1606,13 +1626,13 @@ def test_an_out_of_region_ghost_keeps_the_count_clause_load_bearing() -> None:
         _generated_side_decoy_rewrite()
     )
     stray = generated + "\n/**\n * @example stray_outside_region\n */\n"
-    shape = dict(
-        snapshot=coordinated, generated=stray, example_digest=new_digest
-    )
-    intact = guard.failures(**shape)
+    shape: dict[str, object] = {
+        "snapshot": coordinated, "generated": stray, "example_digest": new_digest
+    }
+    intact = _call_failures(guard.failures, shape)
     assert len(intact) == 1, intact
     assert "tag count is" in intact[0], intact
-    narrowed = _narrow(source, _COUNT_CLAUSE)["failures"](**shape)
+    narrowed = _call_failures(_narrow(source, _COUNT_CLAUSE)["failures"], shape)
     assert any("_GENERATED_EXAMPLE_VALUE_DIGEST" in f for f in narrowed), (
         narrowed
     )

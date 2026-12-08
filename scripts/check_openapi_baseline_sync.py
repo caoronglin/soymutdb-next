@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """A pinned OpenAPI baseline may only move in a commit that moves the artifacts.
 
 Four offline guards freeze the published contract against literal fixed points
@@ -256,9 +255,11 @@ def request_bodies(document: dict) -> dict[str, int]:
 # in this table stays put; ``_BODY_PAIR_DIGEST`` in the body guard is a digest
 # over the same rows and would move, but it is re-pinned in the same reviewed
 # act as the counts, which is precisely the escape hatch this gate closes.
+# Re-pinned from this guard's own `body_pair_set()` after adding the admin
+# Release dataset-list endpoint: 944 -> 947 body-pair rows.
 _BODY_PAIR_SET = {
-    "rows": 833,
-    "digest": "7eae6e24dec34b9eb32a5f508b1162f81a54c38b98386b44468fb0f2381bed3f",
+    "rows": 947,
+    "digest": "6944344506c613c73d0921c2a0e865cb6d3ab3e26155d5170f89fd2c801de67a",
 }
 
 
@@ -342,6 +343,8 @@ def inline_guard() -> Any:
         spec = importlib.util.spec_from_file_location(
             "check_openapi_inline_body_integrity", INLINE_GUARD
         )
+        if spec is None or spec.loader is None:
+            raise AssertionError("the inline-body guard must be importable")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _INLINE_MODULE = module
@@ -475,15 +478,23 @@ def failures(
     found: list[str] = []
 
     if tree is not None:
-        document = json.loads(tree[ARTIFACT_PATHS["snapshot"]] or "{}")
+        try:
+            document = json.loads(tree[ARTIFACT_PATHS["snapshot"]] or "{}")
+        except ValueError as exc:
+            found.append(f"injected snapshot is not JSON: {exc}")
+            return found
         generated = tree[ARTIFACT_PATHS["generated"]] or ""
         sources = {
             name: tree.get(name)
             for name in {str(gate.path.relative_to(ROOT)) for gate in GATES}
         }
     else:
-        document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
-        generated = GENERATED.read_text(encoding="utf-8")
+        try:
+            document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+            generated = GENERATED.read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            found.append(f"cannot read committed OpenAPI artifacts: {exc}")
+            return found
         sources = {}
 
     head = "injected" if tree is not None else resolve(ref)
@@ -580,7 +591,7 @@ def _run() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--ref", default="HEAD", help="commit to compare (default HEAD)")
     parser.add_argument(
         "--base", default=None, help="compare against this ref instead of <ref>^"

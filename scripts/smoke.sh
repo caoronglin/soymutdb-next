@@ -155,6 +155,10 @@ smoke_contracts() {
     # renamed backend path can ship self-consistent artifacts while the MCP
     # tools 404. This guard reconciles them from committed bytes.
     scripts/test_mcp_openapi_parity.py
+    # B4: the admin write-route ledger is a human-qualification set. The gate
+    # proves each recorded claim still matches the code, and the self-test
+    # below proves the gate still fails on a rotted claim.
+    scripts/test_admin_audit_coverage.py
     scripts/test_backup_restore_contracts.py
     scripts/test_native_backup_runtime.py
     # One code = one sentence across the FFI boundary; guards read committed
@@ -428,6 +432,9 @@ smoke_contracts() {
   # read bodies, and the snapshot contract compares field sets only. Pin
   # all 1076 declarations and check the generated optional markers.
   "${PYTHON_BIN}" scripts/check_openapi_required_fields.py --self-test || rc=$?
+  # B4: the human-qualified ledger must cover every admin write route, and
+  # every ledger claim must still match the code it audits.
+  "${PYTHON_BIN}" scripts/check_admin_audit_coverage.py || rc=$?
   # The visible-text budget may fall but never rise; new hardcoded strings fail.
   "${PYTHON_BIN}" scripts/check_visible_i18n.py --self-test || rc=$?
   # nginx security-header fragments and the locations that must re-include

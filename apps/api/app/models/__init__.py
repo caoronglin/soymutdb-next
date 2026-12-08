@@ -69,6 +69,7 @@ from .module_data import ModuleDataRow, ModuleSchema
 from .notification import Notification
 from .outbox import OutboxEvent
 from .page_builder import PageDefinition, PageDefinitionStatus, PageDefinitionVersion
+from .personal_access_token import PersonalAccessToken
 from .publication import (
     PublicationCounter,
     PublicationStatus,
@@ -87,6 +88,7 @@ from .variant_facts import analytics_events, variant_facts, variant_facts_stagin
 
 __all__ = [
     "ArtifactType",
+    "PersonalAccessToken",
     "ComparativeArtifact",
     "ComparativeArtifactState",
     "FamilyLevel",

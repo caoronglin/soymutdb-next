@@ -8,9 +8,13 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+vi.mock("react-i18next", () => {
+  // One stable object, not a fresh one every render: a `t` that changes identity
+  // makes any component listing it in a dependency array re-run its effect each
+  // render (the failure this contract exists to prevent).
+  const translation = { t: (key: string) => key };
+  return { useTranslation: () => translation };
+});
 
 vi.mock("@/lib/antd", () => ({
   Button: ({ children, icon, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & {

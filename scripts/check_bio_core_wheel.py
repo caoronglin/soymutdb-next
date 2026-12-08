@@ -291,7 +291,7 @@ def check_runtime() -> int:
 
     cap = core.capabilities()
     assert cap["engine"] == "soymutdb-bio-core", cap
-    assert cap["genetic_codes"] == [1], "only implemented tables may be advertised"
+    assert cap["genetic_codes"] == [1, 2, 4, 5, 11], "only implemented tables may be advertised"
     assert core.reverse_complement("ATGCRY") == "RYGCAT"
     assert core.sequence_statistics("ACGTNN")["denominator"] == 4
     assert core.kmer_counts("ACGTACGTNACG", 4)["distinct_kmers"] == 3

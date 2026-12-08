@@ -4,12 +4,13 @@ Legacy fact surrogates are hashes, not mutant primary keys. Facts use the same
 release/name relation as public export; summaries have a real mutant foreign key.
 Neither public path gains private access merely because a caller is signed in.
 """
+
 from __future__ import annotations
 
 from typing import Any
 
 from sqlalchemy import Table, and_, column, exists, literal, or_, select, table
-from sqlalchemy.sql import ColumnElement
+from sqlalchemy.sql import ColumnElement, TableClause
 
 from ..models.content import Release, ReleaseStatus
 from ..models.genomic import Gene
@@ -41,8 +42,7 @@ def _published_release(fact):
     return exists(
         select(literal(1)).where(
             _FACT_RELEASES.c.id == fact.c.release_id,
-            _FACT_RELEASES.c.status
-            == literal(ReleaseStatus.PUBLISHED.value, _RELEASE_STATUS_TYPE),
+            _FACT_RELEASES.c.status == literal(ReleaseStatus.PUBLISHED.value, _RELEASE_STATUS_TYPE),
         )
     )
 
@@ -64,7 +64,7 @@ def _public_mutant_line(fact):
 
 
 def variant_fact_visibility(
-    fact: Table | None = None,
+    fact: Table | TableClause | None = None,
 ) -> ColumnElement[Any]:
     """Public visibility of ``variant_facts`` rows (expression form).
 
@@ -89,15 +89,25 @@ def public_mutant_visibility():
 
 def public_summary_visibility():
     """Equivalent scope for the normalized summary table's real foreign key."""
-    released = select(Release.id).where(
-        Release.id == VariantSummary.release_id,
-        Release.status == ReleaseStatus.PUBLISHED,
-    ).correlate(VariantSummary).exists()
-    public_mutant = select(MutantLine.id).where(
-        MutantLine.id == VariantSummary.mutant_line_id,
-        MutantLine.release_id == VariantSummary.release_id,
-        public_mutant_visibility(),
-    ).correlate(VariantSummary).exists()
+    released = (
+        select(Release.id)
+        .where(
+            Release.id == VariantSummary.release_id,
+            Release.status == ReleaseStatus.PUBLISHED,
+        )
+        .correlate(VariantSummary)
+        .exists()
+    )
+    public_mutant = (
+        select(MutantLine.id)
+        .where(
+            MutantLine.id == VariantSummary.mutant_line_id,
+            MutantLine.release_id == VariantSummary.release_id,
+            public_mutant_visibility(),
+        )
+        .correlate(VariantSummary)
+        .exists()
+    )
     return and_(released, or_(VariantSummary.mutant_line_id.is_(None), public_mutant))
 
 

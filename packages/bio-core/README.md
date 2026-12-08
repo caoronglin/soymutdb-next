@@ -22,7 +22,9 @@ Adjacent intervals do not overlap. Coverage is a union, not a record count.
 
 ## Genetic codes
 
-Only NCBI translation table 1 (`STANDARD`) is implemented. Any other id is
+NCBI translation tables `1` (Standard), `2` (Vertebrate Mitochondrial), `4`
+(Mold/Protozoan/Coelenterate Mitochondrial), `5` (Invertebrate Mitochondrial),
+and `11` (Bacterial/Archaeal/Plant Plastid) are implemented. Any other id is
 rejected with `UNKNOWN_GENETIC_CODE`; there is no silent fallback.
 
 ## Build

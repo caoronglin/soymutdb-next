@@ -173,7 +173,7 @@
 | G-20 | 制品层隔离只有"单哨兵字节扫描"，无 `internal_id` 值级负向用例；API 层有真负向测试（`test_search_database_integration.py:354,366`） | 同上 | 验证缺口 | 中 |
 | G-21 | SW 缓存名不含站点变体（`soymutdb-static-v*` / `soymutdb-runtime`）⇒ 同源多路径部署时两变体可能命中同名 cache | `apps/web/public/sw.js:26-28`、`scripts/gen-sw.js:57-59` | 缓存正确性 | 中 |
 | G-22 | `scripts/smoke.sh`（含隔离单测）**没有任何流水线调用** | `scripts/smoke.sh:112`；`.cnb.yml:472` 的 smoke 是夜间 Playwright | 验证缺口 | 中 |
-| G-23 | `nginx:1.27-alpine` 系镜像（web/admin/jbrowse）无 `USER`，PID1 为 root；API/worker/migrate 已用 uid 1000 ✅ | `infra/docker/Dockerfile.web:56-75`、`Dockerfile.admin:51-75`、`apps/jbrowse/Dockerfile:29` | 容器安全 | 中 |
+| G-23 | 旧 1.27 系（现已升级 1.30.7）alpine 镜像（web/admin/jbrowse）无 `USER`，PID1 为 root；API/worker/migrate 已用 uid 1000 ✅ | `infra/docker/Dockerfile.web:56-75`、`Dockerfile.admin:51-75`、`apps/jbrowse/Dockerfile:29` | 容器安全 | 中 |
 | G-24 | 基础镜像只用 tag、不用 digest（python/nginx/node/uv）；Trivy 只扫 `vuln`（不扫 misconfig/secret）；`.trivyignore` 38 条无逐条理由与到期日 | `scripts/build-release-image.sh:179-195`、`.trivyignore` | 供应链 | 中 |
 | G-25 | 无 secret 扫描器（pre-commit 仅 `detect-private-key`，CI 无 gitleaks/trufflehog） | `.pre-commit-config.yaml:74` | 供应链 | 中 |
 | G-26 | 无鉴权失败 / 异常登录告警（Prometheus 19 条告警中无） | `infra/monitoring/` | 可观测 | 中 |

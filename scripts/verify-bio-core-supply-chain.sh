@@ -48,6 +48,9 @@ AUDIT_VERSION="${SOYMUTDB_BIO_CORE_CARGO_AUDIT:-0.22.2}"
 # cargo-audit already needs, and it is verified against the crate's published
 # Cargo.lock -- not inferred from a caret range alone.
 DENY_VERSION="${SOYMUTDB_BIO_CORE_CARGO_DENY:-0.18.9}"
+# Opt-in offline mode is resolved before install so a seeded scanner toolchain
+# does not trigger a registry fetch. Later advisory-DB checks reuse this value.
+AUDIT_OFFLINE="${SOYMUTDB_BIO_CORE_AUDIT_OFFLINE:-0}"
 
 # This script is a separate `bash` process from verify-bio-core.sh, so none of
 # that script's `export` lines survive into this one. Resolve the SAME rustup
@@ -83,8 +86,17 @@ step "install pinned cargo audit / cargo deny"
 # install 0.22.99 while the committed declaration still reads 0.22.2. The
 # "=" operator makes it an exact requirement; the source guard keeps that "=".
 # It cannot verify the resolved version offline -- the runner log owns that.
-(cd "${CRATE_DIR}" && cargo install --locked --version "=${AUDIT_VERSION}" cargo-audit) >/dev/null
-(cd "${CRATE_DIR}" && cargo install --locked --version "=${DENY_VERSION}" cargo-deny) >/dev/null
+# In offline mode an already-installed, version-checked scanner is the seeded
+# toolchain: cargo install would try the registry even when nothing needs
+# installing. The observed --version below still fails closed on drift.
+if [[ "${AUDIT_OFFLINE}" == "1" ]] \
+  && (cd "${CRATE_DIR}" && cargo audit --version 2>/dev/null) | grep -Fq "${AUDIT_VERSION}" \
+  && (cd "${CRATE_DIR}" && cargo deny --version 2>/dev/null) | grep -Fq "${DENY_VERSION}"; then
+  step "offline mode: pinned scanners already installed"
+else
+  (cd "${CRATE_DIR}" && cargo install --locked --version "=${AUDIT_VERSION}" cargo-audit) >/dev/null
+  (cd "${CRATE_DIR}" && cargo install --locked --version "=${DENY_VERSION}" cargo-deny) >/dev/null
+fi
 
 # `=` is an exact INSTALL requirement; it cannot prove which binary produced
 # the clean verdict (a shadowed binary, an env override, or a dropped `=` all
@@ -104,9 +116,30 @@ DENY_VERSION_FILE="${EVIDENCE_DIR}/cargo-deny.version"
 # "error" and "warning" appear together; and empty deny output means the tool
 # never ran. scripts/check_bio_core_supply_chain.py owns the verdict and is
 # covered by scripts/test_bio_core_supply_chain.py.
+#
+# Offline reproduction (opt-in, default OFF): a network-isolated runner can
+# set SOYMUTDB_BIO_CORE_AUDIT_OFFLINE=1 to audit against an advisory DB
+# already seeded under $CARGO_HOME (cargo-audit: advisory-db/; cargo-deny:
+# advisory-dbs/advisory-db-*). The seeded DB's git HEAD is recorded in the
+# evidence so a reviewer can see exactly which snapshot the verdict used.
+# Fail closed: the offline mode without a seeded DB is an error, never a
+# silently skipped fetch. CI keeps the default fetch path unchanged.
+AUDIT_FLAGS=""
+DENY_FLAGS=""
+if [[ "${AUDIT_OFFLINE}" == "1" ]]; then
+  if [[ ! -d "${CARGO_HOME}/advisory-db/crates" ]]; then
+    fail "offline audit requested but ${CARGO_HOME}/advisory-db is not seeded"
+  fi
+  (cd "${CARGO_HOME}/advisory-db" && git rev-parse HEAD) \
+    > "${EVIDENCE_DIR}/advisory-db.head" 2>/dev/null || \
+    fail "offline audit requested but the seeded DB is not a git checkout"
+  AUDIT_FLAGS="--no-fetch"
+  DENY_FLAGS="--disable-fetch"
+fi
+
 step "cargo audit (RustSec advisory DB, Cargo.lock)"
 AUDIT_RC=0
-(cd "${CRATE_DIR}" && cargo audit --json) > "${EVIDENCE_DIR}/cargo-audit.json" || AUDIT_RC=$?
+(cd "${CRATE_DIR}" && cargo audit ${AUDIT_FLAGS} --json) > "${EVIDENCE_DIR}/cargo-audit.json" || AUDIT_RC=$?
 if (( AUDIT_RC != 0 )); then
   echo "bio-core supply chain: audit exited ${AUDIT_RC}; output follows" >&2
   sed -e 's/^/  /' "${EVIDENCE_DIR}/cargo-audit.json" >&2 || true
@@ -118,7 +151,7 @@ step "cargo deny check (licenses / bans / sources / advisories)"
 # packages/bio-core/deny.toml is the single source of lint levels; no
 # --deny warnings override (docs/dev/bio-core-wheel-abi-tags.md).
 DENY_RC=0
-(cd "${CRATE_DIR}" && cargo deny check) > "${EVIDENCE_DIR}/cargo-deny.txt" 2>&1 || DENY_RC=$?
+(cd "${CRATE_DIR}" && cargo deny check ${DENY_FLAGS}) > "${EVIDENCE_DIR}/cargo-deny.txt" 2>&1 || DENY_RC=$?
 if (( DENY_RC != 0 )); then
   echo "bio-core supply chain: deny exited ${DENY_RC}; output follows" >&2
   sed -e 's/^/  /' "${EVIDENCE_DIR}/cargo-deny.txt" >&2 || true

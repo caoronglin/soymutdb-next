@@ -1,0 +1,11 @@
+{
+  "include": ["src", "tests"],
+  "exclude": ["**/__pycache__"],
+  "venvPath": "../../apps/api",
+  "venv": ".venv",
+  "extraPaths": ["src"],
+  "pythonVersion": "3.15",
+  "typeCheckingMode": "basic",
+  "reportMissingTypeStubs": false,
+  "reportMissingModuleSource": false
+}

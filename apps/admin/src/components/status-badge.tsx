@@ -1,4 +1,4 @@
-import { DashOutlined, DownloadOutlined, SafetyCertificateOutlined, CheckCircleOutlined, InboxOutlined, ClockCircleOutlined, LoadingOutlined, CloseCircleOutlined, ExclamationCircleOutlined } from "@ant-design/icons";
+import { DashOutlined, DownloadOutlined, SafetyCertificateOutlined, CheckCircleOutlined, InboxOutlined, ClockCircleOutlined, LoadingOutlined, CloseCircleOutlined, ExclamationCircleOutlined, CloudUploadOutlined } from "@ant-design/icons";
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../lib/cn";
@@ -21,6 +21,22 @@ export type TaskStatus =
   | "completed"
   | "failed"
   | "cancelled";
+
+/**
+ * Import task statuses, as persisted in ``import_status_enum``.
+ *
+ * The import lifecycle is a different vocabulary from the generic job
+ * vocabulary above: an import is uploaded, validated, ingested and then ready,
+ * and it is never "cancelled" (a cancelled import is recorded as failed).
+ */
+export type ImportTaskStatus =
+  | "uploading"
+  | "validating"
+  | "ingesting"
+  | "ready"
+  | "published"
+  | "failed"
+  | "rolled_back";
 
 interface StatusConfig {
   /** i18n key for the human-readable label. */
@@ -99,9 +115,55 @@ const TASK_STATUS_CONFIG: Record<TaskStatus, StatusConfig> = {
   },
 };
 
+const IMPORT_STATUS_CONFIG: Record<ImportTaskStatus, StatusConfig> = {
+  uploading: {
+    labelKey: "admin.status.importUploading",
+    defaultLabel: "Uploading",
+    variant: "default",
+    icon: CloudUploadOutlined,
+  },
+  validating: {
+    labelKey: "admin.status.importValidating",
+    defaultLabel: "Validating",
+    variant: "warning",
+    icon: SafetyCertificateOutlined,
+  },
+  ingesting: {
+    labelKey: "admin.status.importIngesting",
+    defaultLabel: "Ingesting",
+    variant: "warning",
+    icon: LoadingOutlined,
+    className: "animate-spin",
+  },
+  ready: {
+    labelKey: "admin.status.importReady",
+    defaultLabel: "Ready",
+    variant: "success",
+    icon: CheckCircleOutlined,
+  },
+  published: {
+    labelKey: "admin.status.importPublished",
+    defaultLabel: "Published",
+    variant: "success",
+    icon: CheckCircleOutlined,
+  },
+  failed: {
+    labelKey: "admin.status.importFailed",
+    defaultLabel: "Failed",
+    variant: "error",
+    icon: CloseCircleOutlined,
+  },
+  rolled_back: {
+    labelKey: "admin.status.importRolledBack",
+    defaultLabel: "Rolled back",
+    variant: "default",
+    icon: ExclamationCircleOutlined,
+  },
+};
+
 interface StatusBadgeProps {
-  status: ReleaseStatus | TaskStatus | string;
-  type?: "release" | "task";
+  status: ReleaseStatus | TaskStatus | ImportTaskStatus | string;
+  type?: "release" | "task" | "import";
   className?: string;
 }
 
@@ -109,13 +171,17 @@ interface StatusBadgeProps {
  * Status badge with state-machine-aware colours.
  * Release states: draft → importing → validating → active → archived.
  * Task states: pending → running → completed/failed/cancelled.
+ * Import states: uploading → validating → ingesting → ready → published, with
+ * failed/rolled_back as the terminal outcomes.
  */
 export function StatusBadge({ status, type = "task", className }: StatusBadgeProps) {
   const { t } = useTranslation();
   const config =
     type === "release"
       ? RELEASE_STATUS_CONFIG[status as ReleaseStatus]
-      : TASK_STATUS_CONFIG[status as TaskStatus];
+      : type === "import"
+        ? IMPORT_STATUS_CONFIG[status as ImportTaskStatus]
+        : TASK_STATUS_CONFIG[status as TaskStatus];
 
   if (!config) {
     return (

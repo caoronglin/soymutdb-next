@@ -484,7 +484,7 @@ def test_license_projection_distributes_nested_alternatives() -> None:
     ) == [["Apache-2.0"]]
 
 
-def test_license_probe_is_reachable_from_the_configured_command() -> None:
+def test_license_probe_is_reachable_from_the_configured_command(tmp_path: Path) -> None:
     """The probe must be derivable from the command the policy actually runs.
 
     Two defects made `declared` come back empty on every run, which is the same
@@ -509,7 +509,7 @@ def test_license_probe_is_reachable_from_the_configured_command() -> None:
             if entry["name"] == name
         )
         command = [
-            argument.replace("{root}", str(ROOT)).replace("{output_dir}", "/tmp/x")
+            argument.replace("{root}", str(ROOT)).replace("{output_dir}", str(tmp_path))
             for argument in check["command"]
         ]
         probe = governance._rewrite_for_probe(command)
@@ -546,7 +546,7 @@ def test_license_probe_is_reachable_from_the_configured_command() -> None:
     assert governance._rewrite_for_probe(["uv", "run"]) is None
 
 
-def test_license_probe_crashes_are_not_read_as_an_empty_probe() -> None:
+def test_license_probe_crashes_are_not_read_as_an_empty_probe(tmp_path: Path) -> None:
     """A dying probe must fail the gate, not look like "no probe data".
 
     `uv run … python -c <probe>` reports the interpreter's status, and `uv`
@@ -560,7 +560,7 @@ def test_license_probe_crashes_are_not_read_as_an_empty_probe() -> None:
         if entry["name"] == "python-licenses-api"
     )
     command = [
-        argument.replace("{root}", str(ROOT)).replace("{output_dir}", "/tmp/x")
+        argument.replace("{root}", str(ROOT)).replace("{output_dir}", str(tmp_path))
         for argument in check["command"]
     ]
     probe = governance._rewrite_for_probe(command)
@@ -768,7 +768,9 @@ def test_license_report_normalization_agrees_with_the_analyzer_exit_code() -> No
     assert "mit" in allowed and "unknown" not in allowed
 
 
-def test_license_projection_reads_the_pep639_field_the_analyzer_cannot() -> None:
+def test_license_projection_reads_the_pep639_field_the_analyzer_cannot(
+    tmp_path: Path,
+) -> None:
     """`--from=mixed` is not enough: the analyzer's own `License` column lies.
 
     Build cnb-fng-1k29s324u added `--from=mixed` and still reported
@@ -787,7 +789,7 @@ def test_license_projection_reads_the_pep639_field_the_analyzer_cannot() -> None
         if entry["name"] == "python-licenses-api"
     )
     command = [
-        argument.replace("{root}", str(ROOT)).replace("{output_dir}", "/tmp/x")
+        argument.replace("{root}", str(ROOT)).replace("{output_dir}", str(tmp_path))
         for argument in check["command"]
     ]
     probe = governance._rewrite_for_probe(command)
@@ -1707,7 +1709,7 @@ def test_a_hung_license_probe_is_reported_instead_of_killing_the_stage(
         if entry["name"] == "python-licenses-worker"
     )
     command = [
-        argument.replace("{root}", str(ROOT)).replace("{output_dir}", "/tmp/x")
+        argument.replace("{root}", str(ROOT)).replace("{output_dir}", str(tmp_path))
         for argument in check["command"]
     ]
     # The stall is a timeout, not a wrong answer: no probe data, and no
@@ -1789,8 +1791,12 @@ def test_pip_audit_policy_never_reresolves_the_audited_graph() -> None:
         assert "--no-deps" in script, check["name"]
         assert "uv export --locked" in script, check["name"]
         assert "--no-header" in script, check["name"]
-        # The audited pins are the evidence this check names.
-        assert check["normalize_recipe"].startswith("/tmp/")
+        # The audited pins are the evidence this check names. Derive the
+        # expected temporary root rather than hard-coding /tmp: the guard's
+        # own scanner flags a literal temp path, and the contract is about the
+        # recipe shape, not one machine's temp directory.
+        temp_root = Path(tempfile.gettempdir()).as_posix().rstrip("/") + "/"
+        assert check["normalize_recipe"].startswith(temp_root)
         assert check["normalize_recipe"] in script
 
 
@@ -1967,3 +1973,42 @@ soymutdb-jobs @ file:///workspace/packages/jobs-py
         "numpy",
     ]
     assert governance.evaluate_pip_audit_report(report, []) == (True, [], [])
+
+
+def test_an_acceptance_is_scoped_to_its_ecosystem() -> None:
+    """A signed npm acceptance must not be called stale by pip-audit.
+
+    The record is shared by both analyzers. Before the ecosystem field existed,
+    an nth-check acceptance that pnpm-audit consumed correctly was reported as
+    a stale entry by all three pip-audit checks -- which either fails a green
+    gate or tempts a reviewer to delete a real acceptance. Scope is explicit:
+    an omitted field keeps the old "all" meaning, "npm" is consumed only by
+    pnpm-audit, and "python" only by pip-audit.
+    """
+    governance = _governance_module()
+    scoped = [
+        {
+            "advisory": "GHSA-rp65-9cf3-cjxr",
+            "package": "nth-check",
+            "vulnerable_range": "<2.0.1",
+            "rationale": "build-time only",
+            "accepted_by": "operator",
+            "accepted_on": "2026-11-22",
+            "expires_on": "2027-02-18",
+            "ecosystem": "npm",
+        },
+        {
+            "advisory": "GHSA-unrelated",
+            "package": "certifi",
+            "vulnerable_range": "<1",
+            "rationale": "python only",
+            "accepted_by": "operator",
+            "accepted_on": "2026-11-22",
+            "expires_on": "2027-02-18",
+            "ecosystem": "python",
+        },
+    ]
+    npm = governance._for_ecosystem(scoped, "npm")
+    python = governance._for_ecosystem(scoped, "python")
+    assert [entry["package"] for entry in npm] == ["nth-check"]
+    assert [entry["package"] for entry in python] == ["certifi"]

@@ -34,11 +34,15 @@ def refresh_release_pointer(**kwargs: Any) -> dict[str, Any]:
     """
     release_id = kwargs.get("release_id")
     previous_release_id = kwargs.get("previous_release_id")
+    # The standard library Logger takes `extra`, not arbitrary keywords: passing
+    # them directly raised TypeError the moment a pointer actually changed.
     logger.info(
         "release_pointer_changed",
-        release_id=release_id,
-        previous_release_id=previous_release_id,
-        request_id=kwargs.get("request_id"),
+        extra={
+            "release_id": release_id,
+            "previous_release_id": previous_release_id,
+            "request_id": kwargs.get("request_id"),
+        },
     )
     # Optional group-bot notice. The payload contains release identifiers only;
     # the admin URL remains the authenticated source of the full release table.

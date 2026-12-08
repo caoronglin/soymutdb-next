@@ -20,7 +20,13 @@ from prometheus_client import (
 # directly would otherwise crash with
 # `FileNotFoundError: .../gauge_mostrecent_1.db`.
 if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
-    os.makedirs(os.environ["PROMETHEUS_MULTIPROC_DIR"], exist_ok=True)
+    try:
+        os.makedirs(os.environ["PROMETHEUS_MULTIPROC_DIR"], exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError(
+            "PROMETHEUS_MULTIPROC_DIR cannot be created; "
+            "refusing to initialise metrics without durable multiprocess storage"
+        ) from exc
 
 # --------------------------------------------------------------------------- #
 # Metrics

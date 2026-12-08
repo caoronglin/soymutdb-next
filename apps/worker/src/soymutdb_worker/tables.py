@@ -15,11 +15,13 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Date,
     DateTime,
     Float,
     ForeignKey,
     Integer,
     MetaData,
+    Numeric,
     SmallInteger,
     String,
     Table,
@@ -340,6 +342,33 @@ blast_databases = Table(
     Column("provenance", JSONB),
 )
 
+mutant_lines = Table(
+    "mutant_lines",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("public_id", String(32)),
+    Column("name", String(128), nullable=False),
+    Column("release_id", Integer),
+    Column("is_public", Boolean, nullable=False),
+    Column("is_deleted", Boolean, nullable=False),
+)
+
+seed_inventory = Table(
+    "seed_inventory",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("mutant_line_id", Integer, nullable=False),
+    Column("seed_lot", String(128), nullable=False),
+    Column("quantity_grams", Numeric(10, 2), nullable=False),
+    Column("location", String(256)),
+    Column("harvest_date", Date),
+    Column("viability_pct", Numeric(5, 2)),
+    Column("notes", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint("mutant_line_id", "seed_lot", name="uq_seed_inventory_mutant_lot"),
+)
+
 blast_jobs = Table(
     "blast_jobs",
     metadata,
@@ -516,6 +545,22 @@ publication_target_leases = Table(
     metadata,
     Column("target", String(32), primary_key=True),
     Column("latest_publication_id", Integer),
+    Column("current_publication_id", Integer),
+)
+
+#: Narrow audit sink used to close publication/rollback evidence in the same
+#: transaction as the live-pointer change. The API owns schema and retention.
+audit_logs = Table(
+    "audit_logs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", UUID(as_uuid=True), nullable=True),
+    Column("action", String(64), nullable=False),
+    Column("resource_type", String(64), nullable=False),
+    Column("resource_id", String(128), nullable=True),
+    Column("old_value", JSONB, nullable=True),
+    Column("new_value", JSONB, nullable=True),
+    Column("timestamp", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )
 
 #: Import manifest control plane (ADR-0005 / Phase A).  The API owns the
@@ -568,6 +613,7 @@ def utcnow() -> datetime:
 
 __all__ = [
     "analysis_jobs",
+    "audit_logs",
     "assemblies",
     "comparative_artifacts",
     "gene_families",
@@ -587,10 +633,12 @@ __all__ = [
     "import_manifests",
     "import_tasks",
     "metadata",
+    "mutant_lines",
     "notifications",
     "page_definition_versions",
     "publication_target_leases",
     "releases",
+    "seed_inventory",
     "static_publications",
     "utcnow",
     "variant_exports",
@@ -618,4 +666,3 @@ blast_index_builds = Table(
     Column("completed_at", DateTime(timezone=True)),
     Column("updated_at", DateTime(timezone=True)),
 )
-

@@ -369,6 +369,22 @@ def test_preview_router_exposes_the_operator_maintenance_endpoints():
     assert ("/preview/test-data/mutation-sites/{source_site_key}", ("PATCH",)) in paths
 
 
+@pytest.mark.parametrize("confidence", ["H", "M", "L"])
+def test_mutation_site_schema_accepts_every_database_confidence(confidence):
+    """The preview schema mirrors the database CHECK constraint, including M."""
+    item = PreviewMutationSiteItem(
+        source_site_key=f"SOYTE1M-Gm01-{confidence}",
+        mutant_line_name="SOYTE1M00001",
+        chromosome="Gm01",
+        position=98256,
+        confidence=confidence,
+        gene_id="Glyma.01G000100.Wm82.a6.v1",
+        feature="gene|-5225.5",
+        available=True,
+    )
+    assert item.confidence == confidence
+
+
 def test_mutation_site_schema_carries_the_homolog_columns():
     """The three homolog accessions are part of the published row shape."""
     item = PreviewMutationSiteItem(

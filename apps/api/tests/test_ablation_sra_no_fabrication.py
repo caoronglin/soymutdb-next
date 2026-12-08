@@ -122,6 +122,24 @@ def test_demo_mode_does_not_answer_a_different_accession(monkeypatch, offline):
     assert excinfo.value.status_code == 503
 
 
+@pytest.mark.parametrize("cached", [b"not-json", b"[]", b"null"])
+def test_non_object_cache_entries_fall_through_to_fail_closed_fetch(
+    monkeypatch, offline, cached: bytes
+) -> None:
+    _settings(monkeypatch, demo=False)
+
+    class _CorruptRedis(_NoRedis):
+        async def get(self, key: str):
+            return cached
+
+    monkeypatch.setattr(sra_routes, "get_redis", lambda: _CorruptRedis())
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(sra_routes.get_sra_run("SRR999999"))
+
+    assert excinfo.value.status_code == 503
+
+
 def test_samples_endpoint_is_disabled_outside_demo_mode(monkeypatch):
     _settings(monkeypatch, demo=False)
 

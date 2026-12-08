@@ -22,7 +22,30 @@ const api = vi.hoisted(() => ({
   failed: false,
 }));
 
-vi.mock("react-i18next", async () => (await import("../test/mocks")).mockTranslation);
+const i18n = vi.hoisted(() => ({
+  confidenceHigh: "High",
+  t: undefined as
+    | ((key: string, options?: { defaultValue?: string; [name: string]: unknown } | string) => string)
+    | undefined,
+  setHigh: (_value: string) => undefined,
+}));
+
+vi.mock("react-i18next", async () => {
+  const { mockTranslation, stableT } = await import("../test/mocks");
+  const translation = mockTranslation.useTranslation();
+  i18n.setHigh = (value) => {
+    i18n.confidenceHigh = value;
+    // A language change gives i18next a new bound translator. Returning the
+    // old function would make this test unable to observe dependency drift.
+    i18n.t = (key, options) =>
+      key === "genes.confidence.high" ? value : stableT(key, options);
+  };
+  i18n.setHigh(i18n.confidenceHigh);
+  return {
+    ...mockTranslation,
+    useTranslation: () => ({ ...translation, t: i18n.t! }),
+  };
+});
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[]; queryFn?: () => unknown; enabled?: boolean }) => {
     // The double stands in for the observer, so it must run the factory: the
@@ -89,6 +112,7 @@ beforeEach(() => {
   api.failed = false;
   api.region = structure();
   api.getRegionStructure.mockResolvedValue(api.region);
+  i18n.setHigh("High");
 });
 afterEach(cleanup);
 
@@ -213,6 +237,20 @@ const TRANSCRIPT = {
 
 const GENE_MODEL = { ...GENE, transcripts: [TRANSCRIPT] };
 
+const MUTATION_SITE = {
+  source_site_key: "mutant-a:5200",
+  mutant_line_name: "Mutant A",
+  chromosome: "Chr01",
+  position: 5200,
+  confidence: "H" as const,
+  gene_id: GENE.gene_id,
+  feature: "missense",
+  available: true,
+  gene_v2: null,
+  gene_v4: null,
+  gene_dn53: null,
+};
+
 // `geneContextRegion()` maps the 1-based inclusive window 3000–7500 onto the
 // renderer's 0-based half-open 2999–7500.
 const REGION_START = 2999;
@@ -258,6 +296,29 @@ describe("GeneGenomeView pointer readout", () => {
     // both "where" and "what".
     expect(screen.getByTestId("genome-view-hover").textContent).toContain("5,200");
     expect(screen.getByTestId("genome-view-hover").textContent).not.toContain("Exon");
+  });
+
+  it("refreshes an open mutation readout when the translator changes", async () => {
+    const view = render(
+      <GeneGenomeView gene={GENE_MODEL} mutationSites={[MUTATION_SITE]} />,
+    );
+    const surface = screen.getByTestId("genome-view-surface");
+    stubSurfaceRect(surface);
+
+    hoverAt(surface, 5200);
+    await waitFor(() =>
+      expect(screen.getByTestId("genome-view-hover").textContent).toContain(
+        "Mutant A · High · missense",
+      ),
+    );
+
+    i18n.setHigh("Haute");
+    view.rerender(<GeneGenomeView gene={GENE_MODEL} mutationSites={[MUTATION_SITE]} />);
+
+    expect(screen.getByTestId("genome-view-hover").textContent).toContain(
+      "Mutant A · Haute · missense",
+    );
+    expect(screen.getByTestId("genome-view-hover").textContent).not.toContain("High");
   });
 
   it("names a neighbour gene and a flank, not the selected gene for everything", async () => {

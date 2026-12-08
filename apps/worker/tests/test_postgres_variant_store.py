@@ -61,10 +61,12 @@ def native_database(monkeypatch):
             connection.execute(text("CREATE TABLE assemblies (id INTEGER PRIMARY KEY)"))
             connection.execute(text("INSERT INTO releases VALUES (1,'draft'),(2,'published')"))
             connection.execute(text("INSERT INTO assemblies VALUES (4),(5)"))
-            connection.execute(text(
-                "CREATE TYPE import_manifest_status_enum AS ENUM "
-                "('created','parsing','writing','verifying','published','failed')"
-            ))
+            connection.execute(
+                text(
+                    "CREATE TYPE import_manifest_status_enum AS ENUM "
+                    "('created','parsing','writing','verifying','published','failed')"
+                )
+            )
             import_manifests.create(connection)
             revision = Path(__file__).resolve().parents[3] / (
                 "apps/api/migrations/versions/0047_native_variant_analytics.py"
@@ -73,20 +75,32 @@ def native_database(monkeypatch):
             # the API runtime or requiring Alembic in the worker environment.
             # Upgrade/downgrade themselves are exercised by the API PG suite.
             source = ast.parse(revision.read_text(encoding="utf-8"))
-            definition = next(node for node in source.body if isinstance(node, ast.Assign)
-                              and any(isinstance(target, ast.Name) and target.id == "FACT_COLUMNS"
-                                      for target in node.targets))
+            definition = next(
+                node
+                for node in source.body
+                if isinstance(node, ast.Assign)
+                and any(
+                    isinstance(target, ast.Name) and target.id == "FACT_COLUMNS"
+                    for target in node.targets
+                )
+            )
             columns = ast.literal_eval(definition.value)
-            connection.execute(text(
-                "CREATE TABLE variant_facts (" + columns
-                + ", PRIMARY KEY (release_id,assembly_id,variant_id), "
-                "UNIQUE (release_id,variant_id))"
-            ))
-            connection.execute(text(
-                "CREATE TABLE variant_facts_staging (" + columns
-                + ", import_id VARCHAR(128) NOT NULL,batch_id VARCHAR(64) NOT NULL, "
-                "PRIMARY KEY (import_id,assembly_id,variant_id))"
-            ))
+            connection.execute(
+                text(
+                    "CREATE TABLE variant_facts ("
+                    + columns
+                    + ", PRIMARY KEY (release_id,assembly_id,variant_id), "
+                    "UNIQUE (release_id,variant_id))"
+                )
+            )
+            connection.execute(
+                text(
+                    "CREATE TABLE variant_facts_staging ("
+                    + columns
+                    + ", import_id VARCHAR(128) NOT NULL,batch_id VARCHAR(64) NOT NULL, "
+                    "PRIMARY KEY (import_id,assembly_id,variant_id))"
+                )
+            )
         factory = sessionmaker(engine)
 
         @contextmanager
@@ -121,13 +135,18 @@ def test_native_retention_bounds_and_publication(native_database):
     get_db, observer = native_database
     cutoff = datetime.now(UTC) - timedelta(days=90)
     with get_db() as session:
-        session.execute(text(
-            "CREATE TABLE web_vitals (vital_pk BIGINT PRIMARY KEY, timestamp TIMESTAMPTZ)"
-        ))
-        for identity, timestamp in ((1, cutoff - timedelta(seconds=1)),
-                                    (2, cutoff - timedelta(days=1)), (3, cutoff)):
-            session.execute(text("INSERT INTO web_vitals VALUES (:id,:timestamp)"),
-                            {"id": identity, "timestamp": timestamp})
+        session.execute(
+            text("CREATE TABLE web_vitals (vital_pk BIGINT PRIMARY KEY, timestamp TIMESTAMPTZ)")
+        )
+        for identity, timestamp in (
+            (1, cutoff - timedelta(seconds=1)),
+            (2, cutoff - timedelta(days=1)),
+            (3, cutoff),
+        ):
+            session.execute(
+                text("INSERT INTO web_vitals VALUES (:id,:timestamp)"),
+                {"id": identity, "timestamp": timestamp},
+            )
     assert native_retention.prune_telemetry("web_vitals", cutoff, batch_size=1) == 1
     assert native_retention.prune_telemetry("web_vitals", cutoff, batch_size=1) == 1
     assert native_retention.prune_telemetry("web_vitals", cutoff, batch_size=1) == 0
@@ -137,7 +156,10 @@ def test_native_retention_bounds_and_publication(native_database):
     _stage(get_db, pending, [_row(2)])
     with get_db() as session:
         PostgresVariantStore(session).finalize(
-            release_id=1, assembly_id=4, import_id=published, expected_rows=1,
+            release_id=1,
+            assembly_id=4,
+            import_id=published,
+            expected_rows=1,
         )
     assert native_retention.prune_published_staging(batch_size=1) == 1
     assert native_retention.prune_published_staging(batch_size=1) == 0
@@ -150,19 +172,21 @@ def test_native_retention_bounds_and_publication(native_database):
         assert connection.execute(text("SELECT vital_pk FROM web_vitals")).scalar_one() == 3
     with pytest.raises(ValueError):
         native_retention.prune_telemetry("web_vitals;DROP TABLE releases", cutoff)
-    assert native_retention._two_years_before(
-        datetime(2024, 2, 29, tzinfo=UTC)
-    ) == datetime(2022, 2, 28, tzinfo=UTC)
+    assert native_retention._two_years_before(datetime(2024, 2, 29, tzinfo=UTC)) == datetime(
+        2022, 2, 28, tzinfo=UTC
+    )
 
 
 def test_native_backfill_dry_run_retry_and_collision_rollback(native_database):
     get_db, observer = native_database
     with get_db() as session:
         session.execute(text("ALTER TABLE releases ADD COLUMN version TEXT"))
-        session.execute(text(
-            "CREATE TABLE native_variant_backfills (release_id INTEGER PRIMARY KEY, "
-            "source_version TEXT,source_count BIGINT,payload_sha256 TEXT,assembly_map JSONB)"
-        ))
+        session.execute(
+            text(
+                "CREATE TABLE native_variant_backfills (release_id INTEGER PRIMARY KEY, "
+                "source_version TEXT,source_count BIGINT,payload_sha256 TEXT,assembly_map JSONB)"
+            )
+        )
         session.execute(text("UPDATE releases SET version='version-1' WHERE id=1"))
         session.execute(text("ALTER TABLE assemblies ADD COLUMN name TEXT"))
         session.execute(text("ALTER TABLE assemblies ADD COLUMN version TEXT"))
@@ -181,16 +205,26 @@ def test_native_backfill_dry_run_retry_and_collision_rollback(native_database):
         assert transfer_release(session, lambda: iter(rows), apply=True, **options)["matches"]
     with pytest.raises(ValueError, match="verification failed"):
         with get_db() as session:
-            transfer_release(session, lambda: iter([_row(1, position=123), _row(2), _row()]),
-                             apply=True, **options)
+            transfer_release(
+                session,
+                lambda: iter([_row(1, position=123), _row(2), _row()]),
+                apply=True,
+                **options,
+            )
     with observer.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM variant_facts")).scalar_one() == 2
-        assert connection.execute(text(
-            "SELECT source_count FROM native_variant_backfills WHERE release_id=1"
-        )).scalar_one() == 2
-        assert connection.execute(text(
-            "SELECT position FROM variant_facts WHERE variant_id=1"
-        )).scalar_one() == 100
+        assert (
+            connection.execute(
+                text("SELECT source_count FROM native_variant_backfills WHERE release_id=1")
+            ).scalar_one()
+            == 2
+        )
+        assert (
+            connection.execute(
+                text("SELECT position FROM variant_facts WHERE variant_id=1")
+            ).scalar_one()
+            == 100
+        )
     with pytest.raises(ValueError, match="Unmapped"):
         with get_db() as session:
             transfer_release(session, lambda: iter([_row(1, assembly="v5")]), **options)
@@ -205,17 +239,34 @@ def test_native_backfill_dry_run_retry_and_collision_rollback(native_database):
             transfer_release(session, changing_source, apply=True, **options)
     with pytest.raises(ValueError, match="must not be collapsed"):
         with get_db() as session:
-            transfer_release(session, lambda: iter(rows), release_id=1,
-                             source_version="version-1", assembly_map={"v4": 4, "v5": 4})
+            transfer_release(
+                session,
+                lambda: iter(rows),
+                release_id=1,
+                source_version="version-1",
+                assembly_map={"v4": 4, "v5": 4},
+            )
 
 
-def _row(identity=18446744073709551615, assembly="v4", **changes):
-    values = {name: "" for name in BASE_COLUMNS}
+def _row(identity=18446744073709551615, assembly="v4", **changes: object):
+    values: dict[str, object] = {name: "" for name in BASE_COLUMNS}
     values.update(
-        variant_id=identity, release_key="version-1", assembly_key=assembly,
-        chromosome="Chr01", position=100, ref_allele="A", alt_allele="T", variant_type="SNP",
-        length=1, gene_surrogate_id=0, mutant_line_surrogate_id=0, consequence_id=0,
-        quality_score=10.0, read_depth=12, allele_frequency=0.25, filter_status="PASS",
+        variant_id=identity,
+        release_key="version-1",
+        assembly_key=assembly,
+        chromosome="Chr01",
+        position=100,
+        ref_allele="A",
+        alt_allele="T",
+        variant_type="SNP",
+        length=1,
+        gene_surrogate_id=0,
+        mutant_line_surrogate_id=0,
+        consequence_id=0,
+        quality_score=10.0,
+        read_depth=12,
+        allele_frequency=0.25,
+        filter_status="PASS",
         zygosity="heterozygous",
     )
     values.update(changes)
@@ -225,9 +276,14 @@ def _row(identity=18446744073709551615, assembly="v4", **changes):
 def _manifest(get_db, source="a", release_id=1, assembly_id=4):
     with get_db() as session:
         manifest, _ = start_or_resume(
-            session, source_sha256=source * 64, release_id=release_id, assembly_id=assembly_id,
-            importer_version="test-1", schema_version="fact-pg-1",
-            normalization_version="norm-1", config_hash="c" * 64,
+            session,
+            source_sha256=source * 64,
+            release_id=release_id,
+            assembly_id=assembly_id,
+            importer_version="test-1",
+            schema_version="fact-pg-1",
+            normalization_version="norm-1",
+            config_hash="c" * 64,
         )
         return manifest.import_id
 
@@ -235,8 +291,11 @@ def _manifest(get_db, source="a", release_id=1, assembly_id=4):
 def _stage(get_db, import_id, rows, assembly_id=4, release_id=1):
     with get_db() as session:
         return PostgresVariantStore(session).stage_batch(
-            release_id=release_id, assembly_id=assembly_id, import_id=import_id,
-            batch_index=0, base_rows=rows,
+            release_id=release_id,
+            assembly_id=assembly_id,
+            import_id=import_id,
+            batch_index=0,
+            base_rows=rows,
         )
 
 
@@ -260,7 +319,10 @@ def test_facts_and_manifest_become_visible_in_one_commit(native_database):
     _stage(get_db, import_id, [_row()])
     with get_db() as session:
         result = PostgresVariantStore(session).finalize(
-            release_id=1, assembly_id=4, import_id=import_id, expected_rows=1,
+            release_id=1,
+            assembly_id=4,
+            import_id=import_id,
+            expected_rows=1,
         )
         assert result["written_rows"] == 1
         with observer.connect() as connection:
@@ -275,7 +337,10 @@ def test_facts_and_manifest_become_visible_in_one_commit(native_database):
         assert statuses.scalar() == "published"
     with get_db() as session:
         assert PostgresVariantStore(session).finalize(
-            release_id=1, assembly_id=4, import_id=import_id, expected_rows=1,
+            release_id=1,
+            assembly_id=4,
+            import_id=import_id,
+            expected_rows=1,
         )["idempotent"]
 
 
@@ -285,20 +350,30 @@ def test_conflicting_finalize_rolls_back_new_facts_and_manifest(native_database)
     _stage(get_db, first, [_row()])
     with get_db() as session:
         PostgresVariantStore(session).finalize(
-            release_id=1, assembly_id=4, import_id=first, expected_rows=1,
+            release_id=1,
+            assembly_id=4,
+            import_id=first,
+            expected_rows=1,
         )
     second = _manifest(get_db, "b")
     _stage(get_db, second, [_row(ref_allele="G"), _row(identity=10)])
     with pytest.raises(ValueError, match="conflicting payload"):
         with get_db() as session:
             PostgresVariantStore(session).finalize(
-                release_id=1, assembly_id=4, import_id=second, expected_rows=2,
+                release_id=1,
+                assembly_id=4,
+                import_id=second,
+                expected_rows=2,
             )
     with observer.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM variant_facts")).scalar() == 1
-        assert connection.execute(text(
-            "SELECT status FROM import_manifests WHERE import_id=:import_id"
-        ), {"import_id": second}).scalar() == "created"
+        assert (
+            connection.execute(
+                text("SELECT status FROM import_manifests WHERE import_id=:import_id"),
+                {"import_id": second},
+            ).scalar()
+            == "created"
+        )
 
 
 def test_finalize_preserves_other_assembly_and_refuses_published_release(native_database):
@@ -308,7 +383,10 @@ def test_finalize_preserves_other_assembly_and_refuses_published_release(native_
         _stage(get_db, import_id, [_row(identity, f"v{assembly}")], assembly_id=assembly)
         with get_db() as session:
             PostgresVariantStore(session).finalize(
-                release_id=1, assembly_id=assembly, import_id=import_id, expected_rows=1,
+                release_id=1,
+                assembly_id=assembly,
+                import_id=import_id,
+                expected_rows=1,
             )
     with observer.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM variant_facts")).scalar() == 2
@@ -317,23 +395,38 @@ def test_finalize_preserves_other_assembly_and_refuses_published_release(native_
     with pytest.raises(ValueError, match="immutable"):
         with get_db() as session:
             PostgresVariantStore(session).finalize(
-                release_id=2, assembly_id=4, import_id=blocked, expected_rows=1,
+                release_id=2,
+                assembly_id=4,
+                import_id=blocked,
+                expected_rows=1,
             )
 
 
 def test_native_protocol_runs_with_pool_one_and_retries_without_reparsing(
-    native_database, monkeypatch,
+    native_database,
+    monkeypatch,
 ):
     _get_db, observer = native_database
+
     def parse(*_args):
         return iter([_row(10), _row(11)])
+
     monkeypatch.setattr(ingest, "_iter_vcf_base_rows", parse)
-    args = dict(
-        release_id="version-1", assembly_key="v4", local_vcf_path="unused",
-        file_key="unused", batch_size=1, source_sha256="a" * 64,
-        release_id_int=1, assembly_id_int=4,
-    )
-    result = ingest._import_vcf_native(None, **args)
+
+    def run_import():
+        return ingest._import_vcf_native(
+            None,
+            release_id="version-1",
+            assembly_key="v4",
+            local_vcf_path="unused",
+            file_key="unused",
+            batch_size=1,
+            source_sha256="a" * 64,
+            release_id_int=1,
+            assembly_id_int=4,
+        )
+
+    result = run_import()
     assert result["written_rows"] == 2
     assert not result["idempotent"]
 
@@ -341,7 +434,7 @@ def test_native_protocol_runs_with_pool_one_and_retries_without_reparsing(
         raise AssertionError("Successful retry must not parse or stage the source again")
 
     monkeypatch.setattr(ingest, "_iter_vcf_base_rows", no_reparse)
-    assert ingest._import_vcf_native(None, **args)["idempotent"]
+    assert run_import()["idempotent"]
     with observer.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM variant_facts")).scalar() == 2
 
@@ -350,13 +443,28 @@ def test_native_statistics_keep_identical_gene_names_in_distinct_assemblies(nati
     get_db, _observer = native_database
     for source, assembly, identity in (("a", 4, 10), ("b", 5, 11)):
         import_id = _manifest(get_db, source, assembly_id=assembly)
-        _stage(get_db, import_id, [_row(
-            identity, f"v{assembly}", gene_id="shared-gene", gene_symbol="shared",
-            gene_surrogate_id=100, mutant_line_surrogate_id=200, impact="HIGH",
-        )], assembly_id=assembly)
+        _stage(
+            get_db,
+            import_id,
+            [
+                _row(
+                    identity,
+                    f"v{assembly}",
+                    gene_id="shared-gene",
+                    gene_symbol="shared",
+                    gene_surrogate_id=100,
+                    mutant_line_surrogate_id=200,
+                    impact="HIGH",
+                )
+            ],
+            assembly_id=assembly,
+        )
         with get_db() as session:
             PostgresVariantStore(session).finalize(
-                release_id=1, assembly_id=assembly, import_id=import_id, expected_rows=1,
+                release_id=1,
+                assembly_id=assembly,
+                import_id=import_id,
+                expected_rows=1,
             )
     counts = statistics.update_release_stats.run("1")
     assert counts["results"]["1"]["gene_count"] == 2
@@ -371,25 +479,65 @@ def test_native_statistics_keep_identical_gene_names_in_distinct_assemblies(nati
     assert comparison["mutant_lines"][0]["unique_variants"] == 2
 
 
+def test_native_chromosome_density_uses_integer_bin_boundaries(native_database):
+    get_db, _observer = native_database
+    import_id = _manifest(get_db)
+    _stage(
+        get_db,
+        import_id,
+        [
+            _row(1, position=9_999),
+            _row(2, position=10_000),
+            _row(3, position=10_001),
+        ],
+    )
+    with get_db() as session:
+        PostgresVariantStore(session).finalize(
+            release_id=1,
+            assembly_id=4,
+            import_id=import_id,
+            expected_rows=3,
+        )
+
+    density = statistics.compute_chromosome_density.run("1", "Chr01")
+
+    assert density["bin_count"] == 2
+    assert [(row["bin_start"], row["variant_count"]) for row in density["bins"]] == [
+        (1, 2),
+        (10_001, 1),
+    ]
+
+
 def test_native_public_export_masks_internal_names_and_unreleased_facts(native_database):
     get_db, _observer = native_database
     with get_db() as session:
-        session.execute(text(
-            "CREATE TABLE mutant_lines (id int,name text,public_id text,release_id int, "
-            "is_public boolean,is_deleted boolean)"
-        ))
-        session.execute(text(
-            "INSERT INTO mutant_lines VALUES (1,'PRIVATE_NAME','MUT-000001',1,true,false), "
-            "(2,'HIDDEN_NAME','MUT-000002',1,false,false)"
-        ))
+        session.execute(
+            text(
+                "CREATE TABLE mutant_lines (id int,name text,public_id text,release_id int, "
+                "is_public boolean,is_deleted boolean)"
+            )
+        )
+        session.execute(
+            text(
+                "INSERT INTO mutant_lines VALUES (1,'PRIVATE_NAME','MUT-000001',1,true,false), "
+                "(2,'HIDDEN_NAME','MUT-000002',1,false,false)"
+            )
+        )
     import_id = _manifest(get_db)
-    _stage(get_db, import_id, [
-        _row(10, mutant_line_name="PRIVATE_NAME"),
-        _row(11, mutant_line_name="HIDDEN_NAME"),
-    ])
+    _stage(
+        get_db,
+        import_id,
+        [
+            _row(10, mutant_line_name="PRIVATE_NAME"),
+            _row(11, mutant_line_name="HIDDEN_NAME"),
+        ],
+    )
     with get_db() as session:
         PostgresVariantStore(session).finalize(
-            release_id=1, assembly_id=4, import_id=import_id, expected_rows=2,
+            release_id=1,
+            assembly_id=4,
+            import_id=import_id,
+            expected_rows=2,
         )
     sql, parameters = exports.build_export_query({"release_key": "1", "assembly": "v4"})
     with get_db() as session:
@@ -423,7 +571,10 @@ def test_finalize_refuses_a_duplicate_identity_reaching_staging(native_database)
     with pytest.raises(ConflictingVariantRowsError) as failure:
         with get_db() as session:
             PostgresVariantStore(session).finalize(
-                release_id=1, assembly_id=4, import_id=import_id, expected_rows=2,
+                release_id=1,
+                assembly_id=4,
+                import_id=import_id,
+                expected_rows=2,
             )
     assert failure.value.conflicts == [(18446744073709551615, 2)]
     with observer.connect() as connection:
@@ -445,7 +596,8 @@ def test_derived_identity_is_persisted_as_a_number_not_a_string():
 
     identifier = 18446744073709551615
     compiled = select(literal(identifier, Numeric(20, 0))).compile(
-        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True},
+        dialect=postgresql.dialect(),
+        compile_kwargs={"literal_binds": True},
     )
     assert "18446744073709551615" in str(compiled)
     assert "::" not in str(compiled), "no text cast: the value stays numeric"

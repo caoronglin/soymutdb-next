@@ -32,12 +32,13 @@ import argparse
 import json
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 # The authoritative pins. Everything else is checked against these.
-EXPECTED_NODE = "26.13.0"
+EXPECTED_NODE = "26.13.1"
 EXPECTED_PNPM = "12.11.2"
 EXPECTED_PYTHON_MIN = (3, 15)
 
@@ -79,7 +80,7 @@ BUILD_ENV_DOCKERFILES = (
 
 # (dockerfile, tag the base image must use) for the frontend environment. It
 # starts from the Python image and installs Node from the official release
-# tarball, because `COPY --from=python:3.15` into a node:26.13.0 base cannot
+# tarball, because `COPY --from=python:3.15` into a node:26.13.1 base cannot
 # work: the two sit on different Debian generations and the copied interpreter
 # needs a glibc the older base does not have.
 FRONTEND_BUILD_ENV = ".cnb/env/Dockerfile.frontend"
@@ -91,8 +92,8 @@ FRONTEND_BUILD_ENV_BASE = "python:3.15"
 # fails when the two disagree, so a checksum can never be edited to fit a
 # tampered tarball without also editing this file and a reviewer seeing it.
 NODE_TARBALL_SHA256 = {
-    "x64": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997",
-    "arm64": "406fe3fbde1c054adff8b297c16fdb5af6659db327c1ac8acd46b56ef1af9a92",
+    "x64": "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
+    "arm64": "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd",
 }
 
 # Shared scripts that carry a SOYMUTDB_CI_*_VERSION default.
@@ -111,6 +112,21 @@ def _read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
 
+def _load_package(errors: list[str]) -> dict:
+    """Parse package.json, reporting a malformed file instead of raising.
+
+    Both pin checks read this file; a hand-edited trailing comma used to end the
+    run with a JSONDecodeError traceback and no indication of which pin failed.
+    """
+    try:
+        return json.loads(_read("package.json"))
+    except FileNotFoundError:
+        _fail(errors, "package.json is missing")
+    except json.JSONDecodeError as exc:
+        _fail(errors, f"package.json is not valid JSON: {exc}")
+    return {}
+
+
 def check_node(errors: list[str]) -> None:
     nvmrc = _read(".nvmrc").strip()
     node_version = _read(".node-version").strip()
@@ -127,7 +143,7 @@ def check_node(errors: list[str]) -> None:
 
 
 def check_pnpm(errors: list[str]) -> None:
-    package = json.loads(_read("package.json"))
+    package = _load_package(errors)
     package_manager = package.get("packageManager", "")
     if package_manager != f"pnpm@{EXPECTED_PNPM}":
         _fail(errors, f"package.json packageManager: {package_manager!r} != pnpm@{EXPECTED_PNPM}")
@@ -137,7 +153,7 @@ def check_pnpm(errors: list[str]) -> None:
 
 
 def check_node_engine(errors: list[str]) -> None:
-    package = json.loads(_read("package.json"))
+    package = _load_package(errors)
     engine = package.get("engines", {}).get("node", "")
     major = EXPECTED_NODE.split(".")[0]
     if f">={major}" not in engine or f"<{int(major) + 1}" not in engine:
@@ -169,6 +185,58 @@ def check_python(errors: list[str]) -> None:
                 f"{path.relative_to(ROOT)}: requires-python {requires!r} is below the "
                 f"CI runtime {minimum}",
             )
+
+
+def _go_version() -> str:
+    """The Go minor version apps/gateway-go/go.mod targets."""
+    go_mod = ROOT / "apps/gateway-go/go.mod"
+    if not go_mod.is_file():
+        return "?"
+    declared = re.search(r"^go (\d+\.\d+)", go_mod.read_text(encoding="utf-8"), re.MULTILINE)
+    return declared.group(1) if declared else "?"
+
+
+def check_go(errors: list[str]) -> None:
+    """The Go gateway must build on the toolchain its module declares.
+
+    Nothing checked Go before this, which is how the gateway's Dockerfile could
+    drift to a different minor version than ``go.mod`` without any gate noticing:
+    the image built, it just built on a compiler the module does not target.
+    """
+    go_mod = ROOT / "apps/gateway-go/go.mod"
+    dockerfile = ROOT / "apps/gateway-go/Dockerfile"
+    if not go_mod.is_file() or not dockerfile.is_file():
+        return
+
+    declared = re.search(r"^go (\d+\.\d+)", go_mod.read_text(encoding="utf-8"), re.MULTILINE)
+    if not declared:
+        _fail(errors, "apps/gateway-go/go.mod declares no `go` directive")
+        return
+    module_version = declared.group(1)
+
+    image = re.search(
+        r"^FROM golang:(\d+\.\d+\.\d+)-alpine(@sha256:[0-9a-f]{64})?",
+        dockerfile.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    if not image:
+        _fail(errors, "apps/gateway-go/Dockerfile: the builder must be golang:<x.y.z>-alpine")
+        return
+
+    builder_version = image.group(1)
+    builder_minor = ".".join(builder_version.split(".")[:2])
+    if builder_minor != module_version:
+        _fail(
+            errors,
+            f"apps/gateway-go/Dockerfile builds on Go {builder_version} but go.mod "
+            f"targets {module_version}",
+        )
+    if image.group(2) is None:
+        _fail(
+            errors,
+            "apps/gateway-go/Dockerfile: the golang builder image must be pinned by "
+            "@sha256 digest; a tag is a mutable pointer",
+        )
 
 
 def check_build_env_images(errors: list[str]) -> None:
@@ -229,7 +297,7 @@ def check_build_env_toolchain_tags(errors: list[str]) -> None:
 
     # The Node version must be the repository pin, not a second copy that can
     # drift from .nvmrc.
-    match = re.search(r"^ARG NODE_VERSION=(\S+)\s*$", text, re.M)
+    match = re.search(r"^ARG NODE_VERSION=(\S+)\s*$", text, re.MULTILINE)
     if not match:
         _fail(errors, f"{FRONTEND_BUILD_ENV}: no ARG NODE_VERSION default found")
     elif match.group(1) != EXPECTED_NODE:
@@ -244,7 +312,7 @@ def check_build_env_toolchain_tags(errors: list[str]) -> None:
     # a swapped pair would silently verify the wrong artifact on arm64.
     for arch, expected_sha in NODE_TARBALL_SHA256.items():
         variable = f"NODE_SHA256_{arch.upper()}"
-        match = re.search(rf"^ARG {variable}=(\S+)\s*$", text, re.M)
+        match = re.search(rf"^ARG {variable}=(\S+)\s*$", text, re.MULTILINE)
         if not match:
             _fail(errors, f"{FRONTEND_BUILD_ENV}: no ARG {variable} found")
             continue
@@ -282,7 +350,7 @@ def check_workflow_pins(errors: list[str]) -> None:
                 "corepack" in line and "pnpm@" in line
             ):
                 window = "\n".join(lines[index : index + 7])
-                inline = re.search(r"^\s*version:\s*([0-9][0-9.]*)\s*$", window, re.M)
+                inline = re.search(r"^\s*version:\s*([0-9][0-9.]*)\s*$", window, re.MULTILINE)
                 corepack = re.search(r"pnpm@([0-9][0-9.]*)", line)
                 found = inline.group(1) if inline else (corepack.group(1) if corepack else None)
                 if found is not None and found != EXPECTED_PNPM:
@@ -363,7 +431,7 @@ def check_cnb_pipeline_node_images(errors: list[str]) -> None:
             _fail(errors, f"missing CNB pipeline source: {path.name}")
             continue
         text = path.read_text(encoding="utf-8")
-        # Match a full semver only: prose like `` `node:26.13.0` `` in a comment
+        # Match a full semver only: prose like `` `node:26.13.1` `` in a comment
         # must not be scraped as an image tag with stray punctuation attached.
         for tag in sorted(set(re.findall(r"\bnode:(\d+\.\d+\.\d+)", text))):
             if tag != EXPECTED_NODE:
@@ -402,7 +470,7 @@ def check_runtime_dockerfiles(errors: list[str]) -> None:
         for found in sorted(set(re.findall(r"pnpm@([0-9]+\.[0-9]+\.[0-9]+)", text))):
             if found != EXPECTED_PNPM:
                 _fail(errors, f"{relative}: pnpm@{found} != pnpm@{EXPECTED_PNPM}")
-        match = re.search(r"^ARG PNPM_VERSION=(\S+)\s*$", text, re.M)
+        match = re.search(r"^ARG PNPM_VERSION=(\S+)\s*$", text, re.MULTILINE)
         if match and match.group(1) != EXPECTED_PNPM:
             _fail(
                 errors,
@@ -411,6 +479,135 @@ def check_runtime_dockerfiles(errors: list[str]) -> None:
         for tag in sorted(set(re.findall(r"\bFROM\s+node:([0-9]+\.[0-9]+\.[0-9]+)", text))):
             if tag != EXPECTED_NODE:
                 _fail(errors, f"{relative}: node base image {tag!r} != {EXPECTED_NODE!r}")
+
+
+# ---------------------------------------------------------------------------
+# Production compose image pins
+# ---------------------------------------------------------------------------
+
+#: Tag-only image references the operator has explicitly accepted. The
+#: registries refuse an anonymous manifest read from this environment --
+#: quay.io answers 401 for the two minio repositories and the
+#: redis-exporter repository answers "denied" -- so a digest cannot be
+#: resolved here to pin. The acceptance is narrow and expiring, exactly like
+#: an advisory acceptance: a release tag (never a floating one), a written
+#: rationale, a named accepter, and a review deadline the gate enforces.
+#: Raising this table is a reviewable diff; a digest reference stays the
+#: default everywhere else.
+TAG_PIN_EXCEPTIONS = {
+    "quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z": {
+        "rationale": (
+            "quay.io refuses anonymous manifest reads from the build "
+            "environment (401), so this digest cannot be resolved here. The "
+            "tag is a dated MinIO release; the registry had previously "
+            "answered a HEAD 200 with index digest sha256:1dce27c494a1..."
+        ),
+        "accepted_by": "operator 2026-11-22 (全部完成授权)",
+        "review_before": "2027-02-18",
+    },
+    "quay.io/minio/mc:RELEASE.2024-11-21T17-21-54Z": {
+        "rationale": (
+            "Same 401 on quay.io. Dated mc release tag; the registry had "
+            "previously answered a HEAD 200 with index digest "
+            "sha256:993e8c454a7e..."
+        ),
+        "accepted_by": "operator 2026-11-22 (全部完成授权)",
+        "review_before": "2027-02-18",
+    },
+    "oliver006/redis-exporter:v1.60.0": {
+        "rationale": (
+            "Docker Hub answers denied for this repository from the build "
+            "environment. The tag is an exact exporter release; monitoring "
+            "only, never on the data path."
+        ),
+        "accepted_by": "operator 2026-11-22 (全部完成授权)",
+        "review_before": "2027-02-18",
+    },
+}
+
+PRODUCTION_COMPOSE_FILES = (
+    "docker-compose.yml",
+    "docker-compose.preview.yml",
+)
+_IMAGE_LINE = re.compile(r"^\s*image:\s*(.+?)\s*$", re.MULTILINE)
+_DIGEST_TAIL = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+def check_compose_image_pins(errors: list[str], *, today: date | None = None) -> None:
+    """Every production compose image is digest-pinned, or explicitly accepted.
+
+    A tag is a mutable pointer, so a literal tag reference needs a signed
+    exception from TAG_PIN_EXCEPTIONS -- one with every field present and a
+    review deadline still in the future. A ``${VAR:?message}`` reference is
+    the deploy-time contract: the message itself must demand image@sha256,
+    or a requirement relaxed in the compose file would pass silently here.
+    Stale exception entries fail too: an acceptance that outlived the
+    reference it was written for is not a record of a live risk.
+    """
+    if today is None:
+        today = date.today()
+    referenced: set[str] = set()
+    for relative in PRODUCTION_COMPOSE_FILES:
+        path = ROOT / relative
+        if not path.is_file():
+            _fail(errors, f"missing production compose file: {relative}")
+            continue
+        for match in _IMAGE_LINE.finditer(path.read_text(encoding="utf-8")):
+            ref = match.group(1).strip().strip("\"'")
+            if ref.startswith("${") and ":?" in ref:
+                if "image@sha256" not in ref:
+                    _fail(
+                        errors,
+                        f"{relative}: {ref} no longer demands image@sha256 in "
+                        "its required-variable message",
+                    )
+                continue
+            if _DIGEST_TAIL.search(ref):
+                continue
+            entry = TAG_PIN_EXCEPTIONS.get(ref)
+            if entry is None:
+                _fail(
+                    errors,
+                    f"{relative}: {ref} is tag-only with no signed exception; "
+                    "pin it by @sha256 or add a TAG_PIN_EXCEPTIONS entry",
+                )
+                continue
+            referenced.add(ref)
+            missing = [
+                field
+                for field in ("rationale", "accepted_by", "review_before")
+                if not str(entry.get(field, "")).strip()
+            ]
+            if missing:
+                _fail(
+                    errors,
+                    f"{relative}: the exception for {ref} is missing "
+                    + ", ".join(missing)
+                    + "; an unsigned acceptance is not an acceptance",
+                )
+                continue
+            try:
+                review_before = date.fromisoformat(str(entry["review_before"]))
+            except ValueError:
+                _fail(
+                    errors,
+                    f"{relative}: the exception for {ref} carries a malformed "
+                    f"review_before {entry['review_before']!r}",
+                )
+                continue
+            if review_before < today:
+                _fail(
+                    errors,
+                    f"{relative}: the tag-pin acceptance for {ref} passed its "
+                    f"review deadline {review_before.isoformat()}; re-review "
+                    "and pin by digest, or renew the acceptance",
+                )
+    for ref in sorted(set(TAG_PIN_EXCEPTIONS) - referenced):
+        _fail(
+            errors,
+            f"TAG_PIN_EXCEPTIONS carries {ref} but no production compose file "
+            "references it; a stale acceptance is not a record of a live risk",
+        )
 
 
 def main() -> int:
@@ -423,6 +620,7 @@ def main() -> int:
     check_node_engine(errors)
     check_pnpm(errors)
     check_python(errors)
+    check_go(errors)
     check_uv(errors)
     check_runtime_dockerfiles(errors)
     check_build_env_images(errors)
@@ -430,6 +628,7 @@ def main() -> int:
     check_pin_sources(errors)
     check_cnb_pipeline_node_images(errors)
     check_workflow_pins(errors)
+    check_compose_image_pins(errors)
 
     if args.json:
         print(json.dumps({"ok": not errors, "errors": errors}, indent=2))
@@ -439,6 +638,7 @@ def main() -> int:
     else:
         print(
             f"toolchain pins OK (node {EXPECTED_NODE}, pnpm {EXPECTED_PNPM}, "
+            f"go {_go_version()}, "
             f"python >= {EXPECTED_PYTHON_MIN[0]}.{EXPECTED_PYTHON_MIN[1]}, "
             f"uv {EXPECTED_UV})"
         )

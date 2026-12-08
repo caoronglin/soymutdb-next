@@ -116,6 +116,16 @@ async function crawl(page: Page, baseURL: string | undefined, lang: "en" | "zh")
     state.emptyRoot = rendered.rootChildren === 0;
     expect(rendered.crashed, `route ${route} rendered the React error boundary`).toBe(false);
     expect(rendered.rootChildren, `route ${route} left #root empty`).toBeGreaterThan(0);
+
+    if (route === "/browser") {
+      // The portal shell used to put its own sticky header above the JBrowse
+      // iframe's toolbar. The standalone route must never restore it; the
+      // deployed embed spec separately asserts the iframe's own header.
+      expect(
+        await page.locator("header").count(),
+        "/browser rendered the portal header above JBrowse's toolbar",
+      ).toBe(0);
+    }
   }
 
   const broken = tracking.broken();

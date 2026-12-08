@@ -26,7 +26,24 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
-NODE_VERSION = "26.13.0"
+
+def _module_from_spec(spec: object):
+    """Execute a ``spec_from_file_location`` result under a None guard.
+
+    ``spec_from_file_location`` returns None for a path it cannot read, and the
+    follow-up ``module_from_spec(None)`` / ``None.loader`` then fail with errors
+    that hide the real cause (a moved or deleted checker script).
+    """
+    import importlib.util
+    import types
+
+    if spec is None or not hasattr(spec, "loader"):
+        raise AssertionError(f"spec_from_file_location returned {spec!r}")
+    module: types.ModuleType = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    return module
+
+NODE_VERSION = "26.13.1"
 PNPM_VERSION = "12.11.2"
 PYTHON_VERSION = "3.15"
 
@@ -245,8 +262,9 @@ class _DevAllowlist:
     def __init__(self, entries: list[str] | bool) -> None:
         self.raw = entries
         self.is_wildcard = entries is True
-        self.entries: list[str] = [] if entries is True else sorted(entries)
-        explicit = [] if entries is True else list(entries)
+        ordered: list[str] = sorted(entries) if isinstance(entries, list) else []
+        self.entries = ordered
+        explicit = list(ordered)
         self._wildcard = any(entry in ("*", "true") for entry in explicit)
         # Vite: an entry that starts with a dot means "this domain and every
         # subdomain"; every other entry is an exact host.
@@ -1015,8 +1033,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_under_test",
             ROOT / "scripts/check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         steps = (ROOT / "scripts/ci-job-steps.sh").read_text(encoding="utf-8")
         self.assertEqual(
@@ -1075,8 +1092,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_pre_path",
             ROOT / "scripts/check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         good = "CI：构建一次，消费一次"
         doc = "bio-core-wheel.md"
@@ -1140,8 +1156,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_hint_window",
             ROOT / "scripts" / "check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         doc = "docs/ops/bio-core-wheel.md"
         window = checker.PRE_PATH_WINDOW
@@ -1197,8 +1212,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_unquoted",
             ROOT / "scripts/check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         good = "CI：构建一次，消费一次"
         doc = "bio-core-wheel.md"
@@ -1239,8 +1253,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_prose",
             ROOT / "scripts/check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1285,8 +1298,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_selfscan",
             ROOT / "scripts/check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         for script in SHARED_SCRIPTS:
             self.assertEqual(
@@ -1328,8 +1340,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_label_veto",
             ROOT / "scripts/check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1404,8 +1415,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_coverage",
             ROOT / "scripts/check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         self.assertEqual(
             checker.shared_scripts(),
@@ -1466,8 +1476,8 @@ class DeliveryArchitectureTests(unittest.TestCase):
                 "import soymutdb_bio_core as c\n", encoding="utf-8",
             )
 
-            checker.ROOT = root
-            checker.CRATE = root / "packages" / "bio-core"
+            checker.__dict__["ROOT"] = root
+            checker.__dict__["CRATE"] = root / "packages" / "bio-core"
 
             # Baseline: no dangling citations anywhere -> --static green.
             self.assertEqual(checker.check_static(), 0, "synthetic tree must be clean")
@@ -1500,8 +1510,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
             "bio_core_wheel_checker_consistency",
             ROOT / "scripts/check_bio_core_wheel.py",
         )
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
+        checker = _module_from_spec(spec)
 
         original = (ROOT / "scripts/ci-job-steps.sh").read_text(encoding="utf-8")
         good = "CI：构建一次，消费一次"
@@ -1613,6 +1622,8 @@ class DeliveryArchitectureTests(unittest.TestCase):
 
         # 1. Services are a PIPELINE-level key; the archived file must place
         #    them exactly where the root config does.
+        assert root_verify is not None, "root verify pipeline missing"
+        assert archived is not None, "archived verify pipeline missing"
         self.assertEqual(
             root_verify.get("services"),
             archived.get("services"),
@@ -1862,7 +1873,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
         # with its reason redirected out of the stage log. 0.22.2 is the
         # first runner log showing the audit scan completing clean.
         audit_pin = re.search(r"SOYMUTDB_BIO_CORE_CARGO_AUDIT:-(\d+(?:\.\d+)*)", scanner)
-        self.assertIsNotNone(audit_pin, "cargo-audit version pin is gone")
+        assert audit_pin is not None, "cargo-audit version pin is gone"
         self.assertEqual(
             audit_pin.group(1),
             "0.22.2",
@@ -1876,7 +1887,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
         # release whose published Cargo.lock carries rustsec 0.31.0 -> cvss
         # 2.2.0.
         deny_pin = re.search(r"SOYMUTDB_BIO_CORE_CARGO_DENY:-(\d+(?:\.\d+)*)", scanner)
-        self.assertIsNotNone(deny_pin, "cargo-deny version pin is gone")
+        assert deny_pin is not None, "cargo-deny version pin is gone"
         self.assertEqual(
             deny_pin.group(1),
             "0.18.9",
@@ -1951,11 +1962,14 @@ class DeliveryArchitectureTests(unittest.TestCase):
         # The one license outside the allow-list is granted to exactly one
         # crate; a wholesale swap to an allow-listed SPDX id is invisible to
         # the crate/allow pair check above if the pair itself is edited.
+        exception_crates: list[str] = []
+        for entry in exceptions or []:
+            if isinstance(entry, dict):
+                crate = entry.get("crate")
+                if isinstance(crate, str):
+                    exception_crates.append(crate)
         self.assertEqual(
-            sorted(
-                entry.get("crate") for entry in (exceptions or [])
-                if isinstance(entry, dict)
-            ),
+            sorted(exception_crates),
             ["ryu@1.0.23", "unicode-ident"],
         )
         self.assertEqual(
@@ -2121,12 +2135,12 @@ class DeliveryArchitectureTests(unittest.TestCase):
         passed and two could not run.
 
         The pipeline image is the correct host: .cnb/env/Dockerfile.frontend is
-        `FROM python:3.15` with Node 26.13.0 unpacked on top, so it is the only
+        `FROM python:3.15` with Node 26.13.1 unpacked on top, so it is the only
         image in the pipeline carrying both pins.
 
         Two wrong-looking fixes are ruled out here rather than left to review:
         re-adding `python:3.15` fails the assertion, and so does swapping the
-        `FROM` to `node:26.13.0` with a copied interpreter, which cannot start
+        `FROM` to `node:26.13.1` with a copied interpreter, which cannot start
         across the glibc 2.36 / 2.38 boundary.
         """
         cnb = yaml.safe_load((ROOT / ".cnb.yml").read_text(encoding="utf-8"))
@@ -2142,11 +2156,11 @@ class DeliveryArchitectureTests(unittest.TestCase):
 
         dockerfile = (ROOT / ".cnb/env/Dockerfile.frontend").read_text(encoding="utf-8")
         base = re.search(r"(?m)^FROM\s+(\S+)", dockerfile)
-        self.assertIsNotNone(base, "Dockerfile.frontend has no FROM")
+        assert base is not None, "Dockerfile.frontend has no FROM"
         self.assertEqual(
             base.group(1), "python:3.15",
             "the pipeline image must be built FROM python:3.15 and carry Node on "
-            "top; node:26.13.0 is glibc 2.36 and cannot host a copied 3.15 "
+            "top; node:26.13.1 is glibc 2.36 and cannot host a copied 3.15 "
             "interpreter that needs 2.38",
         )
         self.assertIn("node --version", dockerfile)
@@ -2164,8 +2178,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "dep_governance_under_test", ROOT / "scripts/dependency_governance.py"
         )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _module_from_spec(spec)
         return module
 
     def _pnpm_audit_report(self, dg, tmp_path, *, advisories):
@@ -2483,7 +2496,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
         """No image build, compose service or CI job may shell out to corepack.
 
         Node 25 removed corepack from the distribution. Raising the pin to
-        26.13.0 therefore broke every path that did `corepack enable`: the CNB
+        26.13.1 therefore broke every path that did `corepack enable`: the CNB
         pipeline image failed at stage Prepare with
         `corepack: command not found` (build cnb-on5-1k4i8kkap, 2026-10-10) and
         no gate ran at all.
@@ -2997,9 +3010,9 @@ class DeliveryArchitectureTests(unittest.TestCase):
             r"useTranslation:\s*\(\s*\)\s*=>\s*\(\{[^}]*?t:\s*(?P<value>\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)",
             re.S,
         )
-        for source in sorted(ROOT.glob("apps/*/src/**/*.test.ts*")):
-            if pattern.search(source.read_text(encoding="utf-8")):
-                offenders.append(str(source.relative_to(ROOT)))
+        for test_file in sorted(ROOT.glob("apps/*/src/**/*.test.ts*")):
+            if pattern.search(test_file.read_text(encoding="utf-8")):
+                offenders.append(str(test_file.relative_to(ROOT)))
         self.assertEqual(
             offenders,
             [],
@@ -3316,7 +3329,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
         # The governance job body must bootstrap the Python modules its own
         # `pnpm deps:*` scripts import. The GitHub mirror installs
         # `PyYAML==6.0.3 uv==0.13.1` by hand; the CNB stage ran in
-        # `node:26.13.0`, which has no PyYAML and no pip, and died with
+        # `node:26.13.1`, which has no PyYAML and no pip, and died with
         # `ModuleNotFoundError: No module named 'yaml'`.
         self.assertIn("ensure_governance_python", bodies["dependency_governance_step"])
         governance_python = bodies["ensure_governance_python"]
@@ -3421,7 +3434,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
         `verify-frontend-artifacts.sh` closes with
         `pnpm --filter @soymutdb/api-client check:contract`, and that script
         exports the backend OpenAPI document from `apps/api/.venv/bin/python`.
-        CNB ran the gate in `node:26.13.0`, which carries no Python, so the venv
+        CNB ran the gate in `node:26.13.1`, which carries no Python, so the venv
         could neither exist nor be created. The GitHub mirror escaped the same
         failure only because `actions/setup-python` installs an interpreter.
 
@@ -3549,7 +3562,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
                     f"{config.name}: the frontend stage needs a dual-toolchain "
                     "image, which only a pipeline-level `docker.build` can supply",
                 )
-                dockerfile = build if isinstance(build, str) else build.get("dockerfile")
+                dockerfile = build if isinstance(build, str) else (build or {}).get("dockerfile")
                 self.assertTrue(
                     dockerfile,
                     f"{config.name}: docker.build names no Dockerfile",
@@ -3588,7 +3601,7 @@ class DeliveryArchitectureTests(unittest.TestCase):
                 f"{dockerfile_path} must carry Python for the OpenAPI contract gate",
             )
             # Node is installed from the official release tarball, not from a
-            # `FROM node:` base: python:3.15 and node:26.13.0 sit on different
+            # `FROM node:` base: python:3.15 and node:26.13.1 sit on different
             # Debian generations, and `COPY --from` cannot carry the C library
             # the copied interpreter needs, so the reverse composition dies with
             # `GLIBC_2.38 not found`. Assert the version arrives pinned AND that
@@ -3817,9 +3830,11 @@ class DeliveryArchitectureTests(unittest.TestCase):
 
         # Anything the usage text documents must be a real case label.
         usage = re.search(r"Commands:\n(.*?)\nJobs:", text, re.S)
-        self.assertIsNotNone(usage, "usage block not found")
+        assert usage is not None, "usage block not found"
         documented_commands = set(re.findall(r"^\s{2}(\w+)", usage.group(1), re.M))
-        implemented = set(re.findall(r"^\s{4}(\w+[\w-]*)\)", text, re.M))
+        dispatch = re.search(r'case "\$\{command\}" in(.*?)\n  esac', text, re.DOTALL)
+        assert dispatch is not None, "the command dispatcher was not found"
+        implemented = set(re.findall(r"^\s+(\w+[\w-]*)\)", dispatch.group(1), re.M))
         self.assertLessEqual(
             documented_commands,
             implemented,
@@ -5674,6 +5689,32 @@ def test_worker_native_suite_urls_are_exported_by_the_resolver() -> None:
     # instead of at collection time.
     assert "postgresql+psycopg2://" in resolver, (
         "the worker suite URL must use the synchronous psycopg2 driver"
+    )
+
+
+def test_api_migration_suite_url_is_exported_by_the_resolver() -> None:
+    """The API migration/privacy suites must run, not skip on a missing URL.
+
+    The shared backend gate already supplies a disposable PostgreSQL through
+    ``SOYMUTDB_TEST_DATABASE_URL``. The API's isolated-schema migration tests
+    read a separate variable; if the resolver does not derive it, release,
+    comparative and native-visibility regressions silently skip while the job
+    stays green.
+    """
+    root = Path(__file__).resolve().parents[1]
+    resolver = (root / "scripts/with-postgres-service.sh").read_text(encoding="utf-8")
+    variable = "SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL"
+    assert f"printf '{variable}=%s\\n'" in resolver, (
+        f"{variable} must be part of the resolver's exported KEY=VALUE lines"
+    )
+    assert f"export {variable}" in resolver, (
+        f"{variable} must be exported by the resolver, not only printed"
+    )
+    assert "export_api_migration_url" in resolver, (
+        "the resolver must derive the API migration URL from its test database"
+    )
+    assert "export SOYMUTDB_RUN_POSTGRES_INTEGRATION=1" in resolver, (
+        "the resolver's scoped `--` mode must export the integration flag too"
     )
 
 

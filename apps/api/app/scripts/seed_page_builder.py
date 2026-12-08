@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 
@@ -44,7 +45,7 @@ NAV_ITEMS = [
 ]
 
 # route -> (title_key, root component tree)
-SEED_PAGES: list[tuple[str, str, dict]] = [
+SEED_PAGES: list[tuple[str, str, dict[str, Any]]] = [
     (
         "/",
         "nav.home",
@@ -267,7 +268,7 @@ SEED_PAGES: list[tuple[str, str, dict]] = [
     ),
 ]
 
-BUILTIN_TEMPLATES = [
+BUILTIN_TEMPLATES: list[dict[str, Any]] = [
     {
         "key": "blank",
         "label": "Blank page",

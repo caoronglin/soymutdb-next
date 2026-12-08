@@ -10,12 +10,17 @@ a key the SQL never selects, fails here instead of at runtime as a bare
 from __future__ import annotations
 
 import asyncio
+from typing import cast
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ValidationError
+from app.models.variant_facts import variant_facts
 from app.schemas.variant import VariantFilterParams
+from app.services import postgres_variant_service
 from app.services.release_context import ReleaseContext
 from app.services.variant_repository import (
     _FIELDS,
@@ -99,7 +104,8 @@ def test_fields_string_matches_the_declared_columns():
 
 def test_response_mappers_only_read_projected_keys():
     assert_response_keys_are_projected(
-        VariantService.RESPONSE_ROW_KEYS, VariantService.DETAIL_ROW_KEYS,
+        VariantService.RESPONSE_ROW_KEYS,
+        VariantService.DETAIL_ROW_KEYS,
     )
 
 
@@ -143,7 +149,9 @@ def test_count_and_list_render_the_same_where_clause():
                 captured.append(str(statement.compile(dialect=postgresql.dialect())))
                 return _Result()
 
-        repository = VariantRepository(_Session())
+        # SAFETY: this double implements only the execute surface exercised by
+        # these statement-shape assertions; production supplies AsyncSession.
+        repository = VariantRepository(cast(AsyncSession, _Session()))
         await repository.count(filters, context=CONTEXT)
         await repository.list(filters, context=CONTEXT, limit=10)
         return captured
@@ -189,28 +197,66 @@ def test_visibility_predicate_binds_the_release_status_typed():
     # with "operator does not exist: release_status_enum = character varying".
     # The status literal must therefore carry the column's own type.
     where, _ = _where_and_values(VariantFilterParams(), CONTEXT)
-    compiled = select(func.count()).select_from(FACTS).where(where).compile(
-        dialect=postgresql.dialect(),
+    compiled = (
+        select(func.count())
+        .select_from(FACTS)
+        .where(where)
+        .compile(
+            dialect=postgresql.dialect(),
+        )
     )
     status_types = {
         type(bind.type).__name__
         for bind in compiled.binds.values()
-        if getattr(bind.value, "__class__", None) is str
-        and "published" in str(bind.value)
+        if getattr(bind.value, "__class__", None) is str and "published" in str(bind.value)
     }
     assert status_types == {"Enum"}
 
 
-def test_the_text_form_stays_correlated_to_the_outer_row():
-    """The aggregate text form must correlate, not re-declare ``variant_facts``.
+def test_the_visibility_expression_stays_correlated_to_the_outer_row():
+    """Aggregate visibility must correlate, not re-declare ``variant_facts``.
 
-    Rendered bare, the EXISTS subqueries put ``variant_facts`` in their own FROM
-    list and the predicate stops filtering (it counted every row of the table).
-    Correlation only happens inside a statement, so the text form is rendered
-    from one - and the render must not contain the surface again.
+    Rendered bare, the EXISTS subqueries put ``variant_facts`` into their own
+    FROM list and the predicate stops filtering. Compiling the expression
+    inside the aggregate statement keeps the outer surface correlated.
     """
-    from app.services.postgres_variant_service import PUBLIC_FACT_VISIBILITY_SQL
+    conditions, _ = postgres_variant_service._aggregate_scope(None)  # noqa: SLF001
+    statement = select(func.count()).select_from(variant_facts).where(*conditions)
+    rendered = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
 
-    assert "variant_facts.mutant_line_name" in PUBLIC_FACT_VISIBILITY_SQL
-    assert "FROM releases, variant_facts" not in PUBLIC_FACT_VISIBILITY_SQL
-    assert "FROM mutant_lines, variant_facts" not in PUBLIC_FACT_VISIBILITY_SQL
+    assert "variant_facts.mutant_line_name" in rendered
+    assert "FROM releases, variant_facts" not in rendered
+    assert "FROM mutant_lines, variant_facts" not in rendered
+
+
+@pytest.mark.asyncio
+async def test_aggregates_reject_an_invalid_release_key_before_querying(monkeypatch):
+    monkeypatch.setattr(
+        postgres_variant_service,
+        "get_session_factory",
+        lambda: pytest.fail("invalid release scope must fail before opening a session"),
+    )
+    service = postgres_variant_service.PostgresVariantService()
+
+    with pytest.raises(ValidationError, match="integer"):
+        await service.get_dashboard_stats("1' OR true --")
+    with pytest.raises(ValidationError, match="integer"):
+        await service.get_dashboard_distinct_counts("not-a-release")
+    with pytest.raises(ValidationError, match="integer"):
+        await service.get_variant_type_distribution("v4", "not-a-release")
+    with pytest.raises(ValidationError, match="integer"):
+        await service.get_chromosome_density("v4", "Chr01", release_key="not-a-release")
+    with pytest.raises(ValidationError, match="non-negative"):
+        await service.get_dashboard_stats("-1")
+
+
+def test_the_no_release_sentinel_is_a_valid_non_matching_scope() -> None:
+    """Release key 0 means “no published release”, not malformed input."""
+    conditions, values = postgres_variant_service._aggregate_scope("0")  # noqa: SLF001
+    assert conditions
+    assert values == {"release_id": 0}

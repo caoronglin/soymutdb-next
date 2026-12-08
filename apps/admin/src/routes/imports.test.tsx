@@ -58,7 +58,7 @@ const RUNNING_TASK = {
   id: 1,
   filename: "genes.tsv",
   type: "module_tsv",
-  status: "running",
+  status: "validating",
   progress: 10,
   total_records: 100,
   processed_records: 10,

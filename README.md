@@ -30,9 +30,11 @@
           ▼
 ┌──────────┐ ┌────────────┐ ┌────────────┐ ┌─────────┐
 │PostgreSQL│ │ClickHouse  │ │MinIO(S3)   │ │  Redis  │
-│ 权威数据 │ │ 分析/变体  │ │ 对象存储    │ │cache/限流│
+│ 权威数据 │ │仅历史迁移源│ │ 对象存储    │ │cache/限流│
 └──────────┘ └────────────┘ └────────────┘ └─────────┘
 ```
+
+> 图中 ClickHouse 只表示显式 `legacy-migration` profile 的历史迁移源；默认拓扑不启动它，新运行时查询和写入均走 PostgreSQL。
 
 ### 隔离边界
 
@@ -91,8 +93,8 @@ pnpm accept --profile static                  # 验收：静态制品 + 字节�
 
 ### Prerequisites
 
-- Node.js 26.13.0（`pnpm@12.5.1`；以 `.nvmrc` 与 `package.json` 为准）
-- Python ≥ 3.14（API 与 Worker 的受支持开发/CI 基线；依赖版本以各项目 uv.lock 为准）
+- Node.js 26.13.1（`pnpm@12.11.2`；以 `.nvmrc`、`.node-version` 与 `package.json` 为准）
+- Python ≥ 3.15（API/Worker/MCP 的 `requires-python`；依赖版本以各项目 `uv.lock` 为准）
 - Docker（数据层与生产部署；可选，另见 conda 裸进程备选路径）
 
 ### Install
@@ -104,7 +106,7 @@ pnpm install
 ### Run development servers
 
 ```bash
-# Public web portal（SSG + Vite dev）
+# Public web portal（生产构建 Umi Max 4 / webpack；Vite 8 仅用于 Vitest）
 pnpm dev:web
 
 # Admin console（web mode）
@@ -117,7 +119,7 @@ cd apps/api && uvicorn app.main:app --reload --port 8010
 cd apps/worker && celery -A soymutdb_worker.main:celery_app worker --loglevel=info
 ```
 
-Docker 开发拓扑使用生产基础文件加开发 overlay：`docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile core up --build`。它会启动 API、workers、PostgreSQL、ClickHouse、Redis、MinIO，以及 Vite web/admin（端口 5173/5174）。只需数据层时可在同一命令后指定 `postgres clickhouse redis redis-celery minio minio-init`。
+Docker 开发拓扑使用生产基础文件加开发 overlay：`docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile core up --build`。它会启动 API、workers、PostgreSQL、Redis、MinIO，以及 web/admin 开发服务器（端口 5173/5174）。只需数据层时可在同一命令后指定 `postgres redis redis-celery minio minio-init`。ClickHouse 不在任何默认拓扑中：它是只经 `docker-compose.legacy-clickhouse.yml`（`legacy-migration` profile）启用的历史迁移源，PostgreSQL 是唯一权威存储。
 
 只想用「当前 checkout」构建并运行**生产编排**（不需要 release 制品、不需要 registry）：
 
@@ -163,7 +165,7 @@ bash deploy/scripts/verify-restore.sh <backup> # 恢复演练校验
 
 **备选路径（conda 裸进程，无 docker / 离线 / 本地开发）：**
 
-- 指南：[`deploy/conda/README.md`](deploy/conda/README.md)；推荐：docker 起数据层（postgres/clickhouse/redis/redis-celery/minio）+ conda 跑应用层（api/worker/beat）。
+- 指南：[`deploy/conda/README.md`](deploy/conda/README.md)；推荐：docker 起数据层（postgres/redis/redis-celery/minio）+ conda 跑应用层（api/worker/beat）。
 - 一键准备：`bash deploy/scripts/conda-deploy.sh`。
 
 **核心功能部署（不部署 JBrowse 等可选服务）：**
@@ -222,7 +224,7 @@ apps/
 │       ├── components/      # 可复用 UI 组件
 │       └── lib/             # api-client 封装、实例上下文、主题等
 │
-├── api/               # FastAPI 后端（Python 3.13+）
+├── api/               # FastAPI 后端（Python ≥3.15）
 │   └── app/
 │       ├── api/v1/          # REST 端点（admin/*、page-definitions、content、genes、blast、...）
 │       ├── page_builder/    # 服务端组件 registry（allowlist）+ service
@@ -231,7 +233,7 @@ apps/
 │       ├── core/            # 数据库、配置、鉴权、任务契约
 │       ├── models/          # ORM（content、publication、page_builder、data_publishing、...）
 │       ├── services/        # 业务逻辑（publication_service、content_snapshot_service、release_service…）
-│       └── migrations/      # Alembic（versions/0001…0017）
+│       └── migrations/      # Alembic（versions/0001…0062）
 │
 ├── worker/            # Celery workers（多队列）
 │   └── src/soymutdb_worker/
@@ -246,19 +248,19 @@ packages/
 ├── api-client/        # 类型化 Fetch API client（+ 生成的 openapi.d.ts）
 ├── charts/            # React/ECharts 图表 facade
 ├── genome-data/       # 基因组数据源/适配器（@soymutdb/genome-data）
-├── genome-view/       # 旧 Vue 基因组视图组件（待迁移清理）
+├── genome-view/       # React/SVG 自研基因组视图（Vue 已退役）
 ├── genome-view-model/ # 浏览器 viewport 状态模型
 ├── i18n-core/         # en/zh 字典与 i18next 绑定
 ├── import-protocol/   # 导入任务契约
 ├── jobs-py/           # 共享 jobs 契约（Python，API 与 worker 共用）
 ├── query-keys/        # 查询缓存键契约
 ├── shared/            # 共享 DTO 与工具
-└── ui-vue/            # 共享 Vue 设计系统门面
+└── ui-react/          # 共享 React + Ant Design 6 设计系统门面
 
 infra/
 ├── nginx/             # Nginx 配置：gzip、静态、反代、admin allowlist
 ├── docker/            # Dockerfile（api/worker/mcp-server）+ compose
-├── clickhouse/        # ClickHouse schema/迁移
+├── clickhouse/        # 历史 ClickHouse 迁移源（仅 legacy-migration profile）
 └── monitoring/        # Prometheus 指标
 
 tools/
@@ -313,6 +315,7 @@ pnpm dev        # Turbo 并行 dev
 pnpm build      # Turbo 构建
 pnpm lint       # Turbo lint
 pnpm typecheck  # Turbo typecheck
+pnpm check:mvu-architecture # MVU 分层与前后端隔离门禁
 pnpm test       # Turbo test
 pnpm dev:web    # web 开发服务器
 pnpm dev:admin  # admin 开发服务器

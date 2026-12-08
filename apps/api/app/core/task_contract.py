@@ -4,6 +4,8 @@ The canonical definitions moved to the shared contract package
 (``packages/jobs-py`` → ``soymutdb_jobs.contract``) so the worker no longer
 imports API source code.  This module re-exports them to keep existing API
 importers (``from app.core.task_contract import BLAST_RUN_TASK``) working.
+The API Pyright config declares the shared source directory explicitly so the
+runtime bridge and static analysis resolve identical contract symbols.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ __all__ = [
     "SEED_REQUEST_EMAIL_TASK",
     "RELEASE_POINTER_CHANGED_TASK",
     "STATIC_PUBLISH_TASK",
+    "STATIC_PUBLISH_ROLLBACK_TASK",
     "TASK_QUEUE_MAP",
 ]
 
@@ -93,6 +96,7 @@ from soymutdb_jobs.contract import (  # noqa: E402
     QUEUE_STATS,
     RELEASE_POINTER_CHANGED_TASK,
     SEED_REQUEST_EMAIL_TASK,
+    STATIC_PUBLISH_ROLLBACK_TASK,
     STATIC_PUBLISH_TASK,
     TASK_QUEUE_MAP,
 )

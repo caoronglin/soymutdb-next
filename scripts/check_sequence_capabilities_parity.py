@@ -229,8 +229,8 @@ def check(root: Path = ROOT, texts: dict[str, str] | None = None) -> list[str]:
             errors.append(f"kernel capabilities() no longer publishes {key}")
         else:
             eq(f"kernel capabilities()[{key}]", bindings[key], expr)
-    if "vec![STANDARD_GENETIC_CODE]" not in data[RUST_TRANSLATION]:
-        errors.append("implemented_genetic_codes() no longer returns the pinned table")
+    if "IMPLEMENTED_GENETIC_CODES.to_vec()" not in data[RUST_TRANSLATION]:
+        errors.append("implemented_genetic_codes() no longer returns the pinned tables")
 
     # 3. k_range: Python default == kernel tuple == the Rust k guard.
     k = K_BOUND.search(data[RUST_SEQUENCE])
@@ -253,9 +253,14 @@ def check(root: Path = ROOT, texts: dict[str, str] | None = None) -> list[str]:
     #    report a wider set at runtime (the Biopython engine carries the full
     #    NCBI table list). Pinning the default keeps "a code was invented that
     #    nothing implements" detectable in a static edit.
-    if "STANDARD_GENETIC_CODE" in rust:
+    codes_match = re.search(
+        r"pub const IMPLEMENTED_GENETIC_CODES:\s*&\[u32\]\s*=\s*&\[([\d,\s]+)\]",
+        data[RUST_TRANSLATION],
+    )
+    if codes_match:
+        rust_codes = [int(p) for p in codes_match.group(1).split(",") if p.strip()]
         eq("capabilities.genetic_codes (declared baseline)",
-           caps.get("genetic_codes"), [rust["STANDARD_GENETIC_CODE"]])
+           caps.get("genetic_codes"), rust_codes)
 
     # 5. Coordinate-system strings are a published contract.
     for key, want in COORD.items():
@@ -323,7 +328,7 @@ def synthetic_cases() -> list[Case]:
         Case("k_range drifts", PY_SCHEMA,
              "k_range: tuple[int, int] = (1, 32)", "k_range: tuple[int, int] = (1, 64)", True),
         Case("unimplemented genetic code invented", PY_SCHEMA,
-             "default_factory=lambda: [1]", "default_factory=lambda: [1, 2]", True),
+             "default_factory=lambda: [1, 2, 4, 5, 11]", "default_factory=lambda: [1, 2, 7]", True),
         Case("coordinate string drifts", RUST_BINDINGS,
              '"0-based-half-open"', '"1-based-half-open"', True),
         Case("formats drop bed", PY_SCHEMA,

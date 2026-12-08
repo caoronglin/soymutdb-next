@@ -49,9 +49,9 @@ cd "${REPO_ROOT}"
 
 host_arch() {
   case "$(uname -m)" in
-    x86_64|amd64) echo amd64 ;;
-    aarch64|arm64) echo arm64 ;;
-    *) uname -m ;;
+  x86_64 | amd64) echo amd64 ;;
+  aarch64 | arm64) echo arm64 ;;
+  *) uname -m ;;
   esac
 }
 
@@ -71,7 +71,7 @@ done < <(soymutdb_image_names)
 # a registry cache is an external input to the build, so opting in is an explicit
 # operator decision (see the header). Word-split on purpose, so the variable can
 # carry several flags.
-read -r -a DOCKER_BUILD_EXTRA_ARGS <<< "${SOYMUTDB_CI_DOCKER_BUILD_EXTRA_ARGS:-}"
+read -r -a DOCKER_BUILD_EXTRA_ARGS <<<"${SOYMUTDB_CI_DOCKER_BUILD_EXTRA_ARGS:-}"
 
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -137,6 +137,36 @@ step "Smoke test MCP runtime image (hard gate)"
 docker run --rm -e SOYMUTDB_MCP_API_TOKEN=ci-runtime-smoke-token \
   "soymutdb-mcp:ci-${ARCH}" \
   python -c "from mcp_server.server import mcp; assert mcp is not None; print('MCP server import OK')"
+
+# The gateway validates its configuration before it opens a connection, and it
+# needs a reachable database at startup. The image-build job has no PostgreSQL,
+# so this gate asserts the two fail-closed answers that need no database: the
+# binary starts, reads its environment, and names the missing required variable.
+# Connectivity is covered by the PostgreSQL-backed stage tests and by parity
+# runs against a real database, not by this smoke.
+step "Smoke test Gateway runtime image (hard gate)"
+gateway_artifact="$(mktemp -d)"
+printf '<!doctype html><title>ci smoke</title>' >"${gateway_artifact}/index.html"
+gateway_image="soymutdb-gateway:ci-${ARCH}"
+if docker run --rm "${gateway_image}" 2>&1 | grep -q 'SOYMUTDB_DATABASE_URL is required'; then
+  :
+else
+  echo "gateway image did not refuse a missing SOYMUTDB_DATABASE_URL" >&2
+  rm -rf "${gateway_artifact}"
+  exit 1
+fi
+if docker run --rm --volume "${gateway_artifact}:/srv/artifact:ro" \
+  -e SOYMUTDB_DATABASE_URL=postgresql://ci:ci@127.0.0.1:5432/soymutdb \
+  -e SOYMUTDB_GATEWAY_STATIC_DIR=/srv/artifact \
+  "${gateway_image}" 2>&1 | grep -q 'SOYMUTDB_GATEWAY_UPSTREAM_URL is required'; then
+  :
+else
+  echo "gateway image did not refuse a missing SOYMUTDB_GATEWAY_UPSTREAM_URL" >&2
+  rm -rf "${gateway_artifact}"
+  exit 1
+fi
+rm -rf "${gateway_artifact}"
+echo "Gateway runtime image validated its configuration and refused to start without it"
 
 step "Smoke test JBrowse runtime image (hard gate)"
 docker run --rm "soymutdb-jbrowse:ci-${ARCH}" \
@@ -235,31 +265,31 @@ validated_images=()
 for image_name in "${IMAGE_NAMES[@]}"; do
   validated_images+=("soymutdb-${image_name}:ci-${ARCH}")
 done
-: > "validated-runtime-images-${ARCH}.txt"
+: >"validated-runtime-images-${ARCH}.txt"
 for image in "${validated_images[@]}"; do
   image_id="$(docker image inspect --format '{{.Id}}' "${image}")"
-  printf '%s %s\n' "${image}" "${image_id}" >> "validated-runtime-images-${ARCH}.txt"
+  printf '%s %s\n' "${image}" "${image_id}" >>"validated-runtime-images-${ARCH}.txt"
 done
 mv "validated-runtime-images-${ARCH}.txt" "${OUTPUT_DIR}/image-ids-${ARCH}.txt"
-printf '%s\n' "${PLATFORM}" > "${OUTPUT_DIR}/platform.txt"
+printf '%s\n' "${PLATFORM}" >"${OUTPUT_DIR}/platform.txt"
 # The revision these images were built from. The publisher reads it to prove it
 # is signing a coherent release: two packages from different builds would still
 # be "made of verified bytes" while describing no single revision.
 # The x86 build resolves it from the checkout, which is the tree it just built.
 REVISION="${SOURCE_REVISION:-${CNB_COMMIT:-$(git rev-parse HEAD)}}"
-printf '%s\n' "${REVISION}" > "${OUTPUT_DIR}/revision.txt"
+printf '%s\n' "${REVISION}" >"${OUTPUT_DIR}/revision.txt"
 # Keep the CNB event *type* alongside this package's revision. CNB_EVENT is a
 # type such as push/tag_push, not a unique run identifier; the revision and the
 # same-event await/resolve graph provide run-level provenance.
 EVENT_TYPE="${SOURCE_EVENT:-${CNB_EVENT:-local}}"
-printf '%s\n' "${EVENT_TYPE}" > "${OUTPUT_DIR}/source-event.txt"
-docker save "${validated_images[@]}" | gzip -1 > "${OUTPUT_DIR}/soymutdb-runtime-images-${ARCH}.tar.gz"
+printf '%s\n' "${EVENT_TYPE}" >"${OUTPUT_DIR}/source-event.txt"
+docker save "${validated_images[@]}" | gzip -1 >"${OUTPUT_DIR}/soymutdb-runtime-images-${ARCH}.tar.gz"
 
 step "validate-runtime-images (checksums)"
 (
   cd "${OUTPUT_DIR}"
   sha256sum "soymutdb-runtime-images-${ARCH}.tar.gz" \
-    "image-ids-${ARCH}.txt" platform.txt revision.txt source-event.txt sbom-*-"${ARCH}".spdx.json > SHA256SUMS
+    "image-ids-${ARCH}.txt" platform.txt revision.txt source-event.txt sbom-*-"${ARCH}".spdx.json >SHA256SUMS
   sha256sum -c SHA256SUMS
 )
 

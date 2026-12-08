@@ -20,6 +20,7 @@ from __future__ import annotations
 import io
 import tarfile
 from pathlib import Path
+from types import TracebackType
 from typing import Any
 from unittest import mock
 
@@ -156,8 +157,13 @@ def test_oversized_download_is_refused(tmp_path: Path, monkeypatch) -> None:
         def __enter__(self):
             return self
 
-        def __exit__(self, *exc: object) -> bool:
-            return False
+        def __exit__(
+            self,
+            exc_type: type[BaseException] | None,
+            exc: BaseException | None,
+            traceback: TracebackType | None,
+        ) -> None:
+            return None
 
     with mock.patch.object(impl.urllib.request, "urlopen", lambda *a, **k: _Response()):
         with pytest.raises(ArtifactFetchError, match="byte ceiling"):
@@ -191,8 +197,13 @@ def test_a_successful_http_download_is_extracted(tmp_path: Path) -> None:
         def __enter__(self):
             return self
 
-        def __exit__(self, *exc: object) -> bool:
-            return False
+        def __exit__(
+            self,
+            exc_type: type[BaseException] | None,
+            exc: BaseException | None,
+            traceback: TracebackType | None,
+        ) -> None:
+            return None
 
     with mock.patch.object(impl.urllib.request, "urlopen", lambda *a, **k: _Response()):
         out = impl.materialize_artifact(
@@ -219,8 +230,15 @@ class _Store:
     def should_promote(self, publication_id: int) -> bool:
         return True
 
-    def record_published(self, publication_id: int, **kwargs: Any) -> bool:
+    def promote(
+        self,
+        publication_id: int,
+        promote_remote,
+        evidence: dict | None = None,
+    ) -> bool:
+        remote_id = promote_remote()
         self.transitions.append((publication_id, "published"))
+        self.published_remote_id = remote_id
         return True
 
 
@@ -266,8 +284,9 @@ def test_run_publication_fetches_the_artifact_when_no_build_dir_is_given(
 
     monkeypatch.setattr(impl, "materialize_artifact", _materialize)
 
-    with mock.patch.object(impl, "PublicationStateStore", lambda: store), mock.patch.object(
-        impl, "get_adapter", lambda target: adapter
+    with (
+        mock.patch.object(impl, "PublicationStateStore", lambda: store),
+        mock.patch.object(impl, "get_adapter", lambda target: adapter),
     ):
         result = impl.run_publication(
             {

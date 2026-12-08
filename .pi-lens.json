@@ -2,5 +2,15 @@
   "$schema": "https://raw.githubusercontent.com/apmantza/pi-lens/master/docs/schema/pi-lens-config-v1.json",
   "ignore": [
     "pages-dist/**"
-  ]
+  ],
+  "rules": {
+    "line-length": {
+      "ignorePaths": [
+        "docker-compose.yml",
+        "docker-compose.*.yml",
+        ".github/workflows/*.yml",
+        ".github/workflows/*.yaml"
+      ]
+    }
+  }
 }

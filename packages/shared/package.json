@@ -53,6 +53,10 @@
       "types": "./src/deployment.ts",
       "import": "./src/deployment.ts",
       "require": "./src/deployment.ts"
+    },
+    "./mvu": {
+      "types": "./src/mvu/index.ts",
+      "import": "./src/mvu/index.ts"
     }
   },
   "main": "./src/index.ts",

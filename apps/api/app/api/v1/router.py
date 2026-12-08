@@ -12,18 +12,24 @@ from . import (
     admin,
     admin_content,
     admin_data_views,
+    admin_entities,
     admin_features,
+    admin_iam,
     admin_imports,
     admin_media,
     admin_modules,
     admin_news,
+    admin_ops,
     admin_page_builder,
     admin_plugins,
     admin_publication,
     admin_publications,
+    admin_seed_approvals,
     admin_settings,
     admin_static,
+    admin_storage,
     admin_table_views,
+    admin_tokens,
     admin_uploads,
     analyses,
     analytics,
@@ -103,6 +109,12 @@ api_router.include_router(notifications.router)
 api_router.include_router(ontology.router)
 api_router.include_router(page_definitions.router)
 api_router.include_router(admin.router)
+api_router.include_router(admin_iam.router)
+api_router.include_router(admin_seed_approvals.router)
+api_router.include_router(admin_ops.router)
+api_router.include_router(admin_entities.router)
+api_router.include_router(admin_tokens.router)
+api_router.include_router(admin_storage.router)
 api_router.include_router(admin_features.router)
 api_router.include_router(admin_content.router)
 api_router.include_router(admin_media.router)

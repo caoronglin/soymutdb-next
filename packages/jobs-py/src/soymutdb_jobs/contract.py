@@ -23,9 +23,7 @@ BLAST_BUILD_INDEX_TASK: Final[str] = "soymutdb_worker.tasks.blast_index.build_in
 #: catalog publication). `BLAST_BUILD_INDEX_TASK` above is the legacy single-shot
 #: builder that predates the catalog state machine; new work is queued through
 #: this one, and both are registered so redelivered legacy messages still run.
-BLAST_INDEX_BUILD_TASK: Final[str] = (
-    "soymutdb_worker.tasks.blast_index_tasks.build_blast_index"
-)
+BLAST_INDEX_BUILD_TASK: Final[str] = "soymutdb_worker.tasks.blast_index_tasks.build_blast_index"
 BUILD_STATIC_PAGES_TASK: Final[str] = "soymutdb_worker.tasks.static_pages.build_static_pages"
 EXPORT_VARIANTS_TASK: Final[str] = "soymutdb_worker.tasks.export.export_variants"
 IMPORT_ADAPTER_TASK: Final[str] = "soymutdb_worker.tasks.ingest.run_import_adapter"
@@ -42,22 +40,19 @@ GWAS_RUN_TASK: Final[str] = "soymutdb_worker.tasks.gwas.run_gwas"
 #: Comparative-genomics artifacts (multiple-sequence alignment, phylogenetic
 #: tree). The API only records the request and enqueues this; the worker runs
 #: an allowlisted aligner/tree builder over the frozen member set.
-COMPARATIVE_ARTIFACT_TASK: Final[str] = (
-    "soymutdb_worker.tasks.comparative.build_artifact"
-)
+COMPARATIVE_ARTIFACT_TASK: Final[str] = "soymutdb_worker.tasks.comparative.build_artifact"
 #: Email dispatch for contact-style modules (seed requests).  Runs on the
 #: ``default`` queue (no task_routes entry needed).
-SEED_REQUEST_EMAIL_TASK: Final[str] = (
-    "soymutdb_worker.tasks.email.send_seed_request_email"
-)
+SEED_REQUEST_EMAIL_TASK: Final[str] = "soymutdb_worker.tasks.email.send_seed_request_email"
 #: Cache/notification refresh after the active release pointer changes.
 STATIC_PUBLISH_TASK: Final[str] = "soymutdb_worker.tasks.static_publish.build_static_release"
+STATIC_PUBLISH_ROLLBACK_TASK: Final[str] = (
+    "soymutdb_worker.tasks.static_publish.rollback_static_publication"
+)
 PAGE_BUILDER_PUBLISH_TASK: Final[str] = (
     "soymutdb_worker.tasks.page_builder_publish.publish_definition"
 )
-RELEASE_POINTER_CHANGED_TASK: Final[str] = (
-    "soymutdb_worker.tasks.release.refresh_release_pointer"
-)
+RELEASE_POINTER_CHANGED_TASK: Final[str] = "soymutdb_worker.tasks.release.refresh_release_pointer"
 
 # ---------------------------------------------------------------------------
 # Celery queues (must match ``task_routes`` in the worker application)
@@ -78,6 +73,7 @@ TASK_QUEUE_MAP: Final[dict[str, str]] = {
     BLAST_BUILD_INDEX_TASK: QUEUE_BLAST,
     BUILD_STATIC_PAGES_TASK: QUEUE_STATS,
     STATIC_PUBLISH_TASK: QUEUE_STATS,
+    STATIC_PUBLISH_ROLLBACK_TASK: QUEUE_STATS,
     PAGE_BUILDER_PUBLISH_TASK: QUEUE_DEFAULT,
     EXPORT_VARIANTS_TASK: QUEUE_EXPORT,
     IMPORT_ADAPTER_TASK: QUEUE_INGEST,
@@ -122,6 +118,7 @@ __all__ = [
     "SEED_REQUEST_EMAIL_TASK",
     "RELEASE_POINTER_CHANGED_TASK",
     "STATIC_PUBLISH_TASK",
+    "STATIC_PUBLISH_ROLLBACK_TASK",
     "QUEUE_BLAST",
     "QUEUE_CLEANUP",
     "QUEUE_DEFAULT",

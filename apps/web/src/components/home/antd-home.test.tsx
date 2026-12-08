@@ -111,6 +111,21 @@ it("scopes the database overview to the pinned release and site variant", () => 
   expect(statsQuery?.queryKey).toEqual(["homepage-stats", "42", "external"]);
 });
 
+it("derives each task link's accessible name from its visible content", () => {
+  render(<AntdHome />);
+  const tasks = [
+    ["task-gene-search", "基因 ID 检索", "按基因号查询突变"],
+    ["task-location-search", "物理位置检索", "按染色体与位点查询"],
+    ["task-jbrowse", "JBrowse 2", "在 JBrowse 2 中浏览基因组"],
+    ["task-blast", "BLAST 比对", "序列比对检索同源"],
+  ];
+  for (const [testId, label, description] of tasks) {
+    const link = screen.getByTestId(testId);
+    expect(link.hasAttribute("aria-label")).toBe(false);
+    expect(screen.getByRole("link", { name: `${label} ${description}` })).toBe(link);
+  }
+});
+
 it("renders the release counts with locale grouping", () => {
   render(<AntdHome />);
   expect(screen.getByTestId("home-stat-genes").textContent).toBe("678");

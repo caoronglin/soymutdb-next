@@ -18,8 +18,8 @@ node -v    # v26.13.0
 pnpm -v    # 12.11.2（与 package.json 的 packageManager pin 一致）
 ```
 
-- 仓库 `.nvmrc` pin **26.13.0**，`package.json` 的 `engines` 要求 `>=26.13.0 <27`。
-  `/usr/local/bin/node` → `/usr/local/lib/node/current/bin/node` 正是 26.13.0，**符合 pin**。
+- 仓库 `.nvmrc` pin **26.13.1**，`package.json` 的 `engines` 要求 `>=26 <27`。
+  `/usr/local/bin/node` → `/usr/local/lib/node/current/bin/node` 是 26.13.0，**满足 engines 区间但不等于 .nvmrc 精确 pin**；需要严格 26.13.1 时须另行安装。
 - **PATH 里默认排在前面的是 Pi 自带的 Node 22.23.3**
   （`/root/.local/share/pi-node/current/bin`）。它是 Pi 运行时自用的，
   **不要与仓库命令混用**：仓库的 `engines` 不接受 22.x。
@@ -34,7 +34,7 @@ pnpm -v    # 12.11.2（与 package.json 的 packageManager pin 一致）
 
 | 用途 | 路径 | 实测 |
 | --- | --- | --- |
-| API | `apps/api/.venv/bin/python` | **3.15.0**，已装 `fastapi 0.143.3` / `sqlalchemy 2.1.8` / `redis 8.1.0` / `celery 5.7.0`，以及 editable 的 `soymutdb-api` / `soymutdb-jobs` / `soymutdb-import-protocol` / `soymutdb_bio_core 0.1.2` |
+| API | `apps/api/.venv/bin/python` | **3.15.0**，已装 `fastapi 0.143.3` / `sqlalchemy 2.1.5` / `redis 6.4.0` / `celery 5.6.3` / `kombu 5.6.2`（实测 `importlib.metadata`，与 `apps/api/uv.lock` 一致；`ADR-0015` 冻结 `redis-py` 在 6.x，因此不要按上游最新版核对），以及 editable 的 `soymutdb-api` / `soymutdb-jobs` / `soymutdb-import-protocol` / `soymutdb_bio_core 0.1.2` |
 | Worker | `apps/worker/.venv/bin/python` | **3.15.0**，`scanpy 1.12.4` / `anndata` / `cyvcf2` 已装 |
 
 - ⚠️ **`apps/worker/.venv` 没有 `pip`**（由 uv 建的环境）。不要用
@@ -198,3 +198,16 @@ bash scripts/verify-artifact-e2e.sh
 5. `~/.cache/ms-playwright` 里有没有 chromium。
 6. `id -u` 是否为 0（决定能不能绑 80）。
 7. `nproc`（决定要不要限线程 / 用不用 CPU-limit shim）。
+
+## 已知工具误报（勿"修"）
+
+- `docker-compose.dev.yml` 的 `x-app-env: !reset` 会被通用 YAML 解析器（yaml-language-server）
+  报 `Unresolved tag: !reset`。**这不是缺陷**：`!reset` 是 Compose 2.24+ 的扩展标签，
+  用来丢弃 base 的 `x-app-env` 映射。没有它，Compose 会合并并把
+  `${MINIO_ROOT_USER:?…}` 一起求值，dev 预览在 `docker compose config` 阶段 1 秒内中止
+  （曾打死 CNB 构建 cnb-178-1k29qb0vn）。文件内 L61-77 的注释记录了这段历史。
+  判定依据：补齐 env 后 `docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q` 退出 0；
+  且 `scripts/test_ci_job_contracts.py` 的
+  `test_development_data_layer_environment_satisfies_compose`（L4502）**显式断言它必须存在**——
+  移除会让该契约测试变红。曾试过移除，被契约测试当场拦下，已恢复。
+- 同文件的 12 行超长（>80 列）是环境变量 URL，YAML 无法换行而不改值；项目无 yaml 门禁。

@@ -88,6 +88,7 @@ GWAS_S3_BUCKET = get_setting("S3_GWAS_BUCKET", "gwas")
 #: Engine whitelist (validated before any filesystem access).
 ALLOWED_METHODS = frozenset({"emmax", "gemma"})
 
+
 #: Minimal environment for the engine child process: only what the binaries
 #: need (PATH including the ops-installed bin dir + thread-count hints).
 #: Anything else from the worker's environment (tokens, keys, …) must not
@@ -131,9 +132,7 @@ def sanitize_error_message(
 def validate_method(method: str) -> str:
     """Validate that *method* is an allowed GWAS engine name."""
     if method not in ALLOWED_METHODS:
-        raise ValueError(
-            f"Invalid GWAS method: {method!r}. Allowed: {sorted(ALLOWED_METHODS)}"
-        )
+        raise ValueError(f"Invalid GWAS method: {method!r}. Allowed: {sorted(ALLOWED_METHODS)}")
     return method
 
 
@@ -148,8 +147,7 @@ def validate_input_key(key: str, owner_id: str | uuid.UUID) -> str:
         raise ValueError(f"Invalid GWAS input key: {key!r}")
     if len(segments) != 5 or segments[3] != "input":
         raise ValueError(
-            "Invalid GWAS input key shape; expected "
-            "gwas/{owner_id}/{session_id}/input/{filename}"
+            "Invalid GWAS input key shape; expected gwas/{owner_id}/{session_id}/input/{filename}"
         )
     if segments[1] != str(owner_id):
         raise ValueError("GWAS input key does not belong to payload owner")
@@ -170,7 +168,13 @@ def resolve_binary(method: str) -> Path:
     """
     validate_method(method)
     direct = GWAS_BIN_DIR / method
-    if direct.is_file() and os.access(direct, os.X_OK):
+    try:
+        # A missing or unreadable binary is an ordinary "not installed" case,
+        # not an unhandled permission failure.
+        executable = direct.is_file() and os.access(direct, os.X_OK)
+    except OSError:
+        executable = False
+    if executable:
         return direct
     found = shutil.which(method)
     if found:
@@ -188,11 +192,11 @@ def _set_subprocess_limits() -> None:
     mem_bytes = GWAS_MAX_MEMORY_MB * 1024 * 1024
     try:
         resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
-    except (ValueError, OSError):
+    except ValueError, OSError:
         pass
     try:
         resource.setrlimit(resource.RLIMIT_FSIZE, (GWAS_MAX_OUTPUT_SIZE, GWAS_MAX_OUTPUT_SIZE))
-    except (ValueError, OSError):
+    except ValueError, OSError:
         pass
 
 
@@ -226,10 +230,14 @@ def build_engine_command(
         cmd = [
             str(binary),
             "-v",
-            "-d", "10",
-            "-t", str(genotype_path),
-            "-p", str(phenotype_path),
-            "-o", str(out_prefix),
+            "-d",
+            "10",
+            "-t",
+            str(genotype_path),
+            "-p",
+            str(phenotype_path),
+            "-o",
+            str(out_prefix),
         ]
         if kinship_path is not None:
             cmd += ["-k", str(kinship_path)]
@@ -292,19 +300,13 @@ def run_engine(
             paths=[str(tmpdir)],
         )
         logger.error("GWAS %s failed (rc=%d): %s", method, result.returncode, stderr_scrubbed)
-        raise RuntimeError(
-            f"GWAS execution failed (rc={result.returncode}): {stderr_scrubbed}"
-        )
+        raise RuntimeError(f"GWAS execution failed (rc={result.returncode}): {stderr_scrubbed}")
 
     # Locate the association output: GEMMA writes ``output/<prefix>.assoc.txt``,
     # EMMAX writes ``<prefix>.ps``.
-    candidates = sorted(tmpdir.rglob("result*.assoc.txt")) + sorted(
-        tmpdir.rglob("result*.ps")
-    )
+    candidates = sorted(tmpdir.rglob("result*.assoc.txt")) + sorted(tmpdir.rglob("result*.ps"))
     if not candidates:
-        raise RuntimeError(
-            f"GWAS {method} produced no association output in {tmpdir}"
-        )
+        raise RuntimeError(f"GWAS {method} produced no association output in {tmpdir}")
     out = candidates[0]
     if out.stat().st_size > GWAS_MAX_OUTPUT_SIZE:
         raise RuntimeError(f"GWAS output exceeds the {GWAS_MAX_OUTPUT_SIZE}-byte limit")
@@ -338,16 +340,18 @@ def parse_assoc_file(path: Path) -> list[dict]:
     """
     header_idx: dict[str, int] = {}
     rows: list[dict] = []
-    with open(path) as fh:
+    try:
+        handle = open(path)
+    except OSError as exc:
+        raise ValueError(f"cannot read GWAS result {path}: {exc}") from exc
+    with handle as fh:
         for raw_line in fh:
             line = raw_line.rstrip("\r\n")
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
             if not header_idx:
                 cols = [column.strip().lower() for column in line.split("\t")]
-                header_idx = {
-                    name: idx for idx, name in enumerate(cols) if name
-                }
+                header_idx = {name: idx for idx, name in enumerate(cols) if name}
                 continue
             fields = [field.strip() for field in line.split("\t")]
             if not any(fields):
@@ -371,7 +375,7 @@ def _parse_assoc_row(fields: list[str], header_idx: dict[str, int]) -> dict | No
         return None
     try:
         p = float(raw_p)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     if not (0.0 <= p <= 1.0):
         return None
@@ -382,7 +386,7 @@ def _parse_assoc_row(fields: list[str], header_idx: dict[str, int]) -> dict | No
             return None
         try:
             return float(raw)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return None
 
     pos_raw = get(_POS_COLUMNS)
@@ -390,7 +394,7 @@ def _parse_assoc_row(fields: list[str], header_idx: dict[str, int]) -> dict | No
     if pos_raw is not None and pos_raw not in {"NA", ""}:
         try:
             pos = int(float(pos_raw))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             pos = 0
     return {
         "snp": get(_SNP_COLUMNS) or "",
@@ -401,6 +405,7 @@ def _parse_assoc_row(fields: list[str], header_idx: dict[str, int]) -> dict | No
         "se": _opt_float(_SE_COLUMNS),
         "af": _opt_float(_AF_COLUMNS),
     }
+
 
 # ---------------------------------------------------------------------------
 # Manhattan / QQ computation (numpy)
@@ -512,14 +517,30 @@ def _normal_quantile(p: float) -> float:
 
 def _acklam_z(p: float) -> float:
     """Acklam's rational approximation of the normal quantile at probability p."""
-    a = (-3.969683028665376e01, 2.209460984245205e02, -2.759285104469687e02,
-         1.383577518672690e02, -3.066479806614716e01, 2.506628277459239e00)
-    b = (-5.447609879822406e01, 1.615858368580409e02, -1.556989798598866e02,
-         6.680131188771972e01, -1.328068155288572e01)
-    c = (-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e00,
-         -2.549732539343734e00, 4.374664141464968e00, 2.938163982698783e00)
-    d = (7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e00,
-         3.754408661907416e00)
+    a = (
+        -3.969683028665376e01,
+        2.209460984245205e02,
+        -2.759285104469687e02,
+        1.383577518672690e02,
+        -3.066479806614716e01,
+        2.506628277459239e00,
+    )
+    b = (
+        -5.447609879822406e01,
+        1.615858368580409e02,
+        -1.556989798598866e02,
+        6.680131188771972e01,
+        -1.328068155288572e01,
+    )
+    c = (
+        -7.784894002430293e-03,
+        -3.223964580411365e-01,
+        -2.400758277161838e00,
+        -2.549732539343734e00,
+        4.374664141464968e00,
+        2.938163982698783e00,
+    )
+    d = (7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e00, 3.754408661907416e00)
     p_low = 0.02425
     p_high = 1.0 - p_low
     if p < p_low:
@@ -530,8 +551,10 @@ def _acklam_z(p: float) -> float:
     if p <= p_high:
         q = p - 0.5
         r = q * q
-        return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (
-            ((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0
+        return (
+            (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5])
+            * q
+            / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0)
         )
     q = math.sqrt(-2.0 * math.log(1.0 - p))
     return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
@@ -612,16 +635,13 @@ def render_report_html(manhattan: dict, qq: dict, method: str) -> str:
     report.head.add(script_tag(src=_PLOTLY_CDN, charset="utf-8"))
     report.add_heading(f"GWAS — {method}", level=1)
     report.add_paragraph(
-        f"variants: {manhattan['n_variants']} "
-        f"· lambda_GC: {qq.get('lambda_gc', 'n/a')}",
+        f"variants: {manhattan['n_variants']} · lambda_GC: {qq.get('lambda_gc', 'n/a')}",
         cls="meta",
     )
     report.add_chart_div("manhattan")
     report.add_chart_div("qq")
     report.add_script(
-        f"const MANHATTAN = {embed_json(manhattan)};\n"
-        f"const QQ = {embed_json(qq)};\n"
-        + _PLOTLY_JS
+        f"const MANHATTAN = {embed_json(manhattan)};\nconst QQ = {embed_json(qq)};\n" + _PLOTLY_JS
     )
     report.add_footer()
     return report.render()
@@ -630,7 +650,11 @@ def render_report_html(manhattan: dict, qq: dict, method: str) -> str:
 def _result_file_metadata(output_path: Path) -> tuple[str, int]:
     """Return ``(sha256_hex, size_bytes)`` of a result file."""
     digest = hashlib.sha256()
-    with open(output_path, "rb") as f:
+    try:
+        handle = open(output_path, "rb")
+    except OSError as exc:
+        raise ValueError(f"cannot checksum result file {output_path}: {exc}") from exc
+    with handle as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest(), output_path.stat().st_size
@@ -679,8 +703,7 @@ def run_gwas(
         job_payload = JobPayload.model_validate(payload)
         if job_payload.task_name != GWAS_RUN_TASK:
             raise ValueError(
-                f"Payload task_name {job_payload.task_name!r} does not match "
-                f"task {GWAS_RUN_TASK!r}"
+                f"Payload task_name {job_payload.task_name!r} does not match task {GWAS_RUN_TASK!r}"
             )
         job_id = str(job_payload.job_id)
         idempotency_key = job_payload.idempotency_key
@@ -746,21 +769,15 @@ def run_gwas(
                     )
                 local = tmpdir_path / Path(key).name
                 downloaded = downloads.enter_context(
-                    download_file(
-                        f"{GWAS_S3_BUCKET}/{key}", local_path=str(local)
-                    )
+                    download_file(f"{GWAS_S3_BUCKET}/{key}", local_path=str(local))
                 )
                 return Path(downloaded)
 
             phenotype_path = _download(phenotype_object_key)
             self.update_state(state="STARTED", meta={"progress": 15})
-            genotype_path = (
-                _download(genotype_object_key) if genotype_object_key else None
-            )
+            genotype_path = _download(genotype_object_key) if genotype_object_key else None
             kinship_path = _download(kinship_object_key) if kinship_object_key else None
-            covariate_path = (
-                _download(covariate_object_key) if covariate_object_key else None
-            )
+            covariate_path = _download(covariate_object_key) if covariate_object_key else None
             self.update_state(state="STARTED", meta={"progress": 30})
 
             # ── Run the engine ───────────────────────────────────────────
@@ -815,9 +832,7 @@ def run_gwas(
                     metadata={"checksum": checksum, "size": str(size)},
                 )
 
-            top_snps = sorted(
-                rows, key=lambda r: (float(r["p"]), r["snp"])
-            )[:20]
+            top_snps = sorted(rows, key=lambda r: (float(r["p"]), r["snp"]))[:20]
 
             result_summary = {
                 "manhattan_object": f"{prefix}/manhattan.json",
@@ -826,17 +841,13 @@ def run_gwas(
                 "assoc_object": f"{prefix}/assoc.{method}.tsv",
                 "method": method,
                 "n_variants": len(rows),
-                "n_significant": int(
-                    sum(1 for r in rows if float(r["p"]) <= GWAS_SIGNIFICANCE)
-                ),
+                "n_significant": int(sum(1 for r in rows if float(r["p"]) <= GWAS_SIGNIFICANCE)),
                 "lambda_gc": qq.get("lambda_gc"),
                 "top_snps": top_snps,
             }
 
             with get_db() as session:
-                GwasJobStore(session).mark_succeeded(
-                    job_id, result_summary=result_summary
-                )
+                GwasJobStore(session).mark_succeeded(job_id, result_summary=result_summary)
 
             # In-app + optional desktop notification (D2); anonymous jobs
             # (no user_id) are skipped internally.
@@ -845,9 +856,7 @@ def run_gwas(
             presigned = generate_presigned_url(
                 f"{GWAS_S3_BUCKET}/{prefix}/Manhattan_QQ.html", expires_in=86400
             )
-            logger.info(
-                "GWAS job %s completed: %d variants", job_id, len(rows)
-            )
+            logger.info("GWAS job %s completed: %d variants", job_id, len(rows))
             return {
                 "job_id": job_id,
                 "method": method,

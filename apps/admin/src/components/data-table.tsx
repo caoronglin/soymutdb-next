@@ -136,6 +136,9 @@ export function DataTable<T extends object>({
           pageSize={pageSize}
           onChange={onPageChange}
           disabled={loading}
+          showSizeChanger={false}
+          size="small"
+          style={{ justifyContent: "flex-end" }}
         />
       ) : null}
     </div>

@@ -13,6 +13,8 @@ from soymutdb_jobs.contract import (
     PAGE_BUILDER_PUBLISH_TASK,
     PAYLOAD_VERSION,
     QUEUE_ANALYSES,
+    STATIC_PUBLISH_ROLLBACK_TASK,
+    STATIC_PUBLISH_TASK,
     TASK_QUEUE_MAP,
 )
 
@@ -28,6 +30,10 @@ def test_task_names_match_worker_module_layout() -> None:
     assert PAGE_BUILDER_PUBLISH_TASK == (
         "soymutdb_worker.tasks.page_builder_publish.publish_definition"
     )
+    assert STATIC_PUBLISH_TASK == "soymutdb_worker.tasks.static_publish.build_static_release"
+    assert STATIC_PUBLISH_ROLLBACK_TASK == (
+        "soymutdb_worker.tasks.static_publish.rollback_static_publication"
+    )
 
 
 def test_every_task_has_a_queue_route() -> None:
@@ -40,6 +46,8 @@ def test_every_task_has_a_queue_route() -> None:
         ANALYSIS_FASTP_TASK,
         ANALYSIS_SCANPY_TASK,
         PAGE_BUILDER_PUBLISH_TASK,
+        STATIC_PUBLISH_TASK,
+        STATIC_PUBLISH_ROLLBACK_TASK,
     ):
         assert task_name in TASK_QUEUE_MAP
 
@@ -53,6 +61,8 @@ def test_queue_routes_match_worker_routing() -> None:
     assert TASK_QUEUE_MAP[ANALYSIS_FASTP_TASK] == "analyses"
     assert TASK_QUEUE_MAP[ANALYSIS_SCANPY_TASK] == "analyses"
     assert TASK_QUEUE_MAP[PAGE_BUILDER_PUBLISH_TASK] == "default"
+    assert TASK_QUEUE_MAP[STATIC_PUBLISH_TASK] == "stats"
+    assert TASK_QUEUE_MAP[STATIC_PUBLISH_ROLLBACK_TASK] == "stats"
 
 
 def test_analyses_queue_constant() -> None:

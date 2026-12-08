@@ -331,7 +331,7 @@ export function GeneGenomeView({
       })),
       mutationToleranceBp,
     });
-  }, [hoverBp, geneId, geneStart, geneEnd, gene.strand, exonParts, contextGenes, mutationSites, mutationToleranceBp]);
+  }, [hoverBp, geneId, geneStart, geneEnd, gene.strand, exonParts, contextGenes, mutationSites, mutationToleranceBp, t]);
 
   const hoverAnnotation = React.useMemo(() => {
     if (!hoverPoint) return null;

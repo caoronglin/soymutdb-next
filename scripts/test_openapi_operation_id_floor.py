@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import importlib.util
 import io
 import json
 import re
@@ -17,9 +18,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+GUARD_PATH = ROOT / "scripts" / "check_openapi_operation_id_floor.py"
 
-import check_openapi_operation_id_floor as guard  # noqa: E402
+spec = importlib.util.spec_from_file_location(
+    "check_openapi_operation_id_floor", GUARD_PATH
+)
+assert spec and spec.loader
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
 
 SMOKE = (ROOT / "scripts" / "smoke.sh").read_text(encoding="utf-8")
 
@@ -32,10 +38,13 @@ def _co_revert() -> tuple[str, str]:
     changed = 0
     for item in document["paths"].values():
         for method, operation in item.items():
-            if method in guard.METHODS and isinstance(operation, dict):
-                if operation.get("operationId") == old:
-                    operation["operationId"] = old + "_v2"
-                    changed += 1
+            if (
+                method in guard.METHODS
+                and isinstance(operation, dict)
+                and operation.get("operationId") == old
+            ):
+                operation["operationId"] = old + "_v2"
+                changed += 1
     assert changed == 1
     drifted = generated.replace(
         f'operations["{old}"]', f'operations["{old}_v2"]', 1
@@ -65,10 +74,13 @@ def test_one_sided_snapshot_drift_is_rejected() -> None:
     doc = copy.deepcopy(document)
     for item in doc["paths"].values():
         for method, operation in item.items():
-            if method in guard.METHODS and isinstance(operation, dict):
-                if operation.get("operationId") == old:
-                    operation["operationId"] = old + "_v2"
-                    break
+            if (
+                method in guard.METHODS
+                and isinstance(operation, dict)
+                and operation.get("operationId") == old
+            ):
+                operation["operationId"] = old + "_v2"
+                break
     found = guard.failures(snapshot=json.dumps(doc, indent=2))
     assert any("paths interface" in problem for problem in found), found
 
@@ -108,10 +120,13 @@ def test_duplicate_operation_id_is_rejected() -> None:
     old = "liveness_api_v1_health_live_get"
     for item in document["paths"].values():
         for method, operation in item.items():
-            if method in guard.METHODS and isinstance(operation, dict):
-                if operation.get("operationId") != old:
-                    operation["operationId"] = old
-                    break
+            if (
+                method in guard.METHODS
+                and isinstance(operation, dict)
+                and operation.get("operationId") != old
+            ):
+                operation["operationId"] = old
+                break
         else:
             continue
         break
@@ -121,7 +136,7 @@ def test_duplicate_operation_id_is_rejected() -> None:
 
 def test_the_fixed_point_is_a_hand_written_literal() -> None:
     """Re-deriving the digest from the artifacts would make the pin vacuous."""
-    tree = ast.parse(Path(guard.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(GUARD_PATH.read_text(encoding="utf-8"))
     assigned = {
         target.id
         for node in tree.body
@@ -152,7 +167,7 @@ def test_self_test_mutation_cases_all_pass() -> None:
     emitted = [
         line
         for line in out.splitlines()
-        if line.startswith("PASS self-test:") or line.startswith("FAIL self-test:")
+        if line.startswith(("PASS self-test:", "FAIL self-test:"))
     ]
     assert emitted, out
     reported = [
@@ -172,7 +187,7 @@ def test_the_co_revert_re_pin_pair_is_load_bearing() -> None:
     Pinning both here means a single-file edit cannot drop the evidence and
     its own assertion together.
     """
-    source = Path(guard.__file__).read_text(encoding="utf-8")
+    source = GUARD_PATH.read_text(encoding="utf-8")
     assert "with its digest re-pinned" in source
     assert "expect_clean=True" in source
     assert 'kwargs.pop("expect_clean", False)' in source
@@ -181,11 +196,7 @@ def test_the_co_revert_re_pin_pair_is_load_bearing() -> None:
     # named as drift. Uses the guard's own helpers, not a second literal.
     snapshot, generated = _co_revert()
     document = json.loads(snapshot)
-    rows = (
-        guard._snapshot_map(document)
-        if hasattr(guard, "_snapshot_map")
-        else guard._snapshot_parameters(document)
-    )
+    rows = guard._snapshot_map(document)
     # A reviewed rename moves a generated ``operations`` member key, so the
     # declaration-order literal must move in the same commit too.
     fresh = guard.failures(
@@ -205,7 +216,7 @@ def _swap_first_two_paths(text: str) -> str:
     """Swap the first two whole top-level path blocks, preserving all bytes."""
     import re
 
-    starts = list(re.finditer(r'^    "(/[^"]+)": \{$', text, re.M))
+    starts = list(re.finditer(r'^    "(/[^"]+)": \{$', text, re.MULTILINE))
     a, b, c = starts[0].start(), starts[1].start(), starts[2].start()
     return text[:a] + text[b:c] + text[a:b] + text[c:]
 
@@ -227,7 +238,7 @@ def test_committed_path_orders_match_both_independent_literals() -> None:
 
 
 def test_the_order_literals_are_module_level_strings() -> None:
-    tree = ast.parse(Path(guard.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(GUARD_PATH.read_text(encoding="utf-8"))
     assigned = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -238,7 +249,7 @@ def test_the_order_literals_are_module_level_strings() -> None:
         assert name in assigned, name
         value = ast.literal_eval(assigned[name])
         assert isinstance(value, str) and len(value) == 64
-    assert guard._EXPECTED_PATH_COUNT == 244
+    assert guard._EXPECTED_PATH_COUNT == 274
 
 
 def test_a_coordinated_path_block_swap_is_rejected() -> None:
@@ -313,7 +324,7 @@ def test_path_order_count_and_digest_doors_are_load_bearing() -> None:
 
 
 def test_the_path_order_self_test_plants_are_load_bearing() -> None:
-    source = Path(guard.__file__).read_text(encoding="utf-8")
+    source = GUARD_PATH.read_text(encoding="utf-8")
     assert "a coordinated path-block swap in both halves" in source
     assert "with both order digests re-pinned" in source
     assert "only the snapshot order digest re-pinned" in source
@@ -333,7 +344,7 @@ def _swap_two_methods() -> str:
     )
     order = [key for key in document["paths"][victim] if key in guard.METHODS]
     first, second = order[0], order[1]
-    rebuilt: "OrderedDict[str, object]" = OrderedDict()
+    rebuilt: OrderedDict[str, object] = OrderedDict()
     for key, value in document["paths"][victim].items():
         if key == first:
             rebuilt[second] = document["paths"][victim][second]
@@ -373,7 +384,7 @@ def test_method_row_count_door_is_load_bearing() -> None:
 
 def test_method_sequence_digest_is_an_independent_literal() -> None:
     """The pin must be a module-level string constant, not a derived value."""
-    source = Path(guard.__file__).read_text(encoding="utf-8")
+    source = GUARD_PATH.read_text(encoding="utf-8")
     tree = ast.parse(source)
     names: set[str] = set()
     for node in tree.body:
@@ -397,10 +408,10 @@ def _rotate_two_operation_members(generated: str) -> str:
     marker = "export interface operations {"
     start = generated.index(marker)
     body = generated[start:]
-    end_match = re.search(r"^export (?:type|interface) ", body[20:], re.M)
+    end_match = re.search(r"^export (?:type|interface) ", body[20:], re.MULTILINE)
     end = start + 20 + end_match.start() if end_match else len(generated)
     block = generated[start:end]
-    parts = re.split(r"(?=^    [A-Za-z0-9_]+: \{$)", block, flags=re.M)
+    parts = re.split(r"(?=^    [A-Za-z0-9_]+: \{$)", block, flags=re.MULTILINE)
     members = parts[1:]
     assert len(members) == guard._EXPECTED_CLIENT_OPERATION_ROWS
     members[1], members[60] = members[60], members[1]
@@ -411,7 +422,7 @@ def _rotate_two_operation_members(generated: str) -> str:
 
 def test_generated_operation_member_order_is_pinned_to_a_literal() -> None:
     """The declaration sequence is a module-level, non-derived sha256 pin."""
-    source = Path(guard.__file__).read_text(encoding="utf-8")
+    source = GUARD_PATH.read_text(encoding="utf-8")
     tree = ast.parse(source)
     assigned = {}
     for node in tree.body:
@@ -438,7 +449,7 @@ def test_committed_operation_member_sequence_matches_the_literal() -> None:
     sequence = guard._generated_operation_sequence(
         guard.GENERATED.read_text(encoding="utf-8")
     )
-    assert len(sequence) == guard._EXPECTED_CLIENT_OPERATION_ROWS == 276
+    assert len(sequence) == guard._EXPECTED_CLIENT_OPERATION_ROWS == 309
     assert (
         guard._client_operation_order_digest(sequence)
         == guard._CLIENT_OPERATION_ORDER_DIGEST
@@ -478,7 +489,7 @@ def test_operation_member_order_digest_door_is_load_bearing() -> None:
 
 def test_the_operation_member_self_test_plants_are_load_bearing() -> None:
     """Both limbs must exist: a red plant and its green re-pin control."""
-    source = Path(guard.__file__).read_text(encoding="utf-8")
+    source = GUARD_PATH.read_text(encoding="utf-8")
     assert "a coordinated operations member rotation in the generated client" in source
     assert "an operations member rotation with its order digest re-pinned" in source
     assert "rotate_two_operation_members(" in source

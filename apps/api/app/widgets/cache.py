@@ -13,7 +13,10 @@ import asyncio
 import hashlib
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
+
+from redis.asyncio import Redis
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +41,7 @@ def _lock_key(name: str, params: dict[str, Any]) -> str:
 class WidgetCache:
     """Async Redis-backed cache for rendered widget HTML."""
 
-    def __init__(self, redis_client: Any) -> None:
+    def __init__(self, redis_client: Redis) -> None:
         self._redis = redis_client
 
     async def get(self, name: str, params: dict[str, Any]) -> str | None:
@@ -46,9 +49,16 @@ class WidgetCache:
         key = _cache_key(name, params)
         try:
             value = await self._redis.get(key)
-            return value
+            if value is None:
+                return None
+            # The client may or may not decode responses, so the cached
+            # fragment arrives as `str` or `bytes`; both become the `str` the
+            # caller promised, and a miss stays a miss.
+            if isinstance(value, bytes):
+                return value.decode("utf-8")
+            return str(value)
         except Exception as exc:
-            logger.warning("widget_cache_get_error", widget=name, error=str(exc))
+            logger.warning("widget_cache_get_error widget=%s error=%s", name, exc)
             return None
 
     async def set(self, name: str, params: dict[str, Any], html: str, ttl: int) -> None:
@@ -57,7 +67,7 @@ class WidgetCache:
         try:
             await self._redis.setex(key, ttl, html)
         except Exception as exc:
-            logger.warning("widget_cache_set_error", widget=name, error=str(exc))
+            logger.warning("widget_cache_set_error widget=%s error=%s", name, exc)
 
     async def invalidate(self, name: str) -> int:
         """Invalidate all cached variants of a widget.
@@ -79,7 +89,7 @@ class WidgetCache:
                 if cursor == 0:
                     break
         except Exception as exc:
-            logger.warning("widget_cache_invalidate_error", widget=name, error=str(exc))
+            logger.warning("widget_cache_invalidate_error widget=%s error=%s", name, exc)
         return deleted
 
     async def acquire_lock(self, name: str, params: dict[str, Any]) -> bool:
@@ -123,7 +133,7 @@ class WidgetCache:
         name: str,
         params: dict[str, Any],
         ttl: int,
-        render_fn,
+        render_fn: Callable[[], Awaitable[str]],
     ) -> str:
         """High-level cache-aside with stampede protection.
 

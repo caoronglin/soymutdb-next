@@ -319,23 +319,26 @@ def _write_markers_csv(rgg: Any, group_names: list[str], path: Path) -> None:
     ``cluster,rank,gene,logfoldchange,pvals_adj,score``; the full table is
     uploaded to MinIO (``top_markers`` in the JSON summary is capped).
     """
-    with open(path, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(
-            ["cluster", "rank", "gene", "logfoldchange", "pvals_adj", "score"]
-        )
-        for group in group_names:
-            for rank, gene in enumerate(rgg["names"][group], start=1):
-                writer.writerow(
-                    [
-                        group,
-                        rank,
-                        gene,
-                        _rgg_field(rgg, "logfoldchanges", group, rank),
-                        _rgg_field(rgg, "pvals_adj", group, rank),
-                        _rgg_field(rgg, "scores", group, rank),
-                    ]
-                )
+    try:
+        with open(path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(
+                ["cluster", "rank", "gene", "logfoldchange", "pvals_adj", "score"]
+            )
+            for group in group_names:
+                for rank, gene in enumerate(rgg["names"][group], start=1):
+                    writer.writerow(
+                        [
+                            group,
+                            rank,
+                            gene,
+                            _rgg_field(rgg, "logfoldchanges", group, rank),
+                            _rgg_field(rgg, "pvals_adj", group, rank),
+                            _rgg_field(rgg, "scores", group, rank),
+                        ]
+                    )
+    except OSError as exc:
+        raise RuntimeError("could not write the scanpy marker CSV") from exc
 
 
 def _render_umap_png(sc: Any, adata: Any, path: Path) -> None:

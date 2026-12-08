@@ -146,12 +146,10 @@ export default tseslint.config(
             "apps/web/src/routes/analytics.tsx",
             "apps/web/src/routes/browser.tsx",
             "apps/web/src/routes/compare.tsx",
-            "apps/web/src/routes/downloads.tsx",
             "apps/web/src/routes/guide.tsx",
             "apps/web/src/routes/help.tsx",
             "apps/web/src/routes/login.tsx",
             "apps/web/src/routes/publications.tsx",
-            "apps/web/src/routes/search.tsx",
             "apps/web/src/routes/sra.tsx",
             "apps/web/src/routes/tools/index.tsx",
             "apps/web/src/routes/tools/seqfetch.tsx",
@@ -164,6 +162,84 @@ export default tseslint.config(
         ],
         rules: {
             "no-restricted-imports": "off",
+        },
+    },
+    {
+        // Strict MVU purity for Model and Update modules: no React/UI/transport/DOM-global imports.
+        files: ["apps/*/src/features/*/{model,update}.ts"],
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                {
+                    paths: [
+                        {
+                            name: "@soymutdb/ui",
+                            message: "MVU model/update must be pure and cannot import @soymutdb/ui.",
+                        },
+                        {
+                            name: "react",
+                            message: "MVU model/update must be framework-neutral and cannot import react.",
+                        },
+                        {
+                            name: "react-dom",
+                            message: "MVU model/update must be pure and cannot import react-dom.",
+                        },
+                        {
+                            name: "antd",
+                            message: "MVU model/update cannot import UI libraries (antd).",
+                        },
+                        {
+                            name: "@ant-design/pro-components",
+                            message: "MVU model/update cannot import @ant-design/pro-components.",
+                        },
+                        {
+                            name: "@ant-design/icons",
+                            message: "MVU model/update cannot import @ant-design/icons.",
+                        },
+                        {
+                            name: "@soymutdb/ui-react",
+                            message: "MVU model/update cannot import @soymutdb/ui-react.",
+                        },
+                        {
+                            name: "@soymutdb/api-client",
+                            message: "MVU model/update cannot import @soymutdb/api-client; return Cmd descriptors and execute in effects.ts.",
+                        },
+                        {
+                            name: "@tanstack/react-query",
+                            message: "MVU model/update cannot import @tanstack/react-query.",
+                        },
+                        {
+                            name: "@tanstack/react-router",
+                            message: "MVU model/update cannot import @tanstack/react-router.",
+                        },
+                    ],
+                },
+            ],
+        },
+    },
+    {
+        // Strict MVU View boundary: Views render Model and dispatch Msg only; no direct API/Query imports.
+        files: ["apps/*/src/features/*/view.tsx"],
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                {
+                    paths: [
+                        {
+                            name: "@soymutdb/ui",
+                            message: "packages/ui 已冻结退役，MVU view 请使用 @soymutdb/ui-react / antd。",
+                        },
+                        {
+                            name: "@soymutdb/api-client",
+                            message: "MVU view cannot import @soymutdb/api-client; dispatch Msg and run API calls in effects.ts.",
+                        },
+                        {
+                            name: "@tanstack/react-query",
+                            message: "MVU view cannot import @tanstack/react-query; keep async queries in effects.ts.",
+                        },
+                    ],
+                },
+            ],
         },
     },
 );

@@ -269,9 +269,7 @@ class HTMLReport:
         footer_tag = footer()
         with self._current.add(footer_tag):
             div(
-                "SoyMutDB — Soybean Mutation Database · soymutdb.com"
-                if text is None
-                else text,
+                "SoyMutDB — Soybean Mutation Database · soymutdb.com" if text is None else text,
                 cls="container",
             )
         return footer_tag
@@ -282,7 +280,9 @@ class HTMLReport:
 
     def render(self) -> str:
         """Return the full HTML document as a string."""
-        return self.doc.render()
+        # dominate ships no py.typed marker: mypy sees `render()` as Any.
+        # Convert explicitly so the output contract stays `str`.
+        return str(self.doc.render())
 
     def __str__(self) -> str:
         return self.render()

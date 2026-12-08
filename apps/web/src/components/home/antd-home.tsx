@@ -129,11 +129,27 @@ function LatestNewsPanel() {
   });
 
   if (query.isPending) {
-    return <div className="flex min-h-24 items-center justify-center" role="status"><span className="sr-only">{t("common.loading")}</span><span className="animate-pulse text-sm text-muted-foreground">{t("common.loading")}</span></div>;
+    return (
+      <div role="status" aria-label={t("common.loading")} className="min-h-24 py-2">
+        <Skeleton active title={false} paragraph={{ rows: 4 }} />
+      </div>
+    );
   }
 
   if (query.isError) {
-    return <Alert type="error" showIcon title={t("home.newsUnavailable")} description={t("home.newsRetry")} />;
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title={t("home.newsUnavailable")}
+        description={t("home.newsRetry")}
+        action={
+          <Button size="small" onClick={() => void query.refetch()}>
+            {t("common.retry")}
+          </Button>
+        }
+      />
+    );
   }
 
   const items: NewsSummary[] = query.data?.featured.slice(0, 5) ?? [];
@@ -165,7 +181,12 @@ function LatestNewsPanel() {
               {pickNewsTitle(item, i18n.language)}
             </Link>
             <span className="block text-xs text-muted-foreground">
-              {item.category ? `${item.category} · ` : ""}{item.published_at ? formatDate(item.published_at) : t("home.newsMeta")}
+              {item.category ? `${item.category} · ` : ""}
+              {item.published_at ? (
+                <time dateTime={item.published_at}>{formatDate(item.published_at)}</time>
+              ) : (
+                t("home.newsMeta")
+              )}
             </span>
           </div>
         </li>
@@ -257,7 +278,7 @@ function DatabaseOverview() {
       <div className="container-prose py-10 md:py-12">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Title level={2} style={{ margin: 0, fontWeight: 700 }}>
+            <Title level={2} style={{ margin: 0, fontWeight: 600 }}>
               {t("home.databaseTitle")}
             </Title>
             <Paragraph className="mb-0 mt-1 max-w-2xl text-muted-foreground">
@@ -344,6 +365,34 @@ export function AntdHome() {
   const navigate = useNavigate();
   const { reduced } = useAnimation();
 
+  // Slick hides non-active slides with aria-hidden but leaves their CTA
+  // buttons focusable -- a hidden focusable is an axe violation and a real
+  // keyboard trap. Make every hidden slide inert (and every active one
+  // interactive) each time slick toggles the attribute.
+  const carouselRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const root = carouselRef.current;
+    if (!root) return;
+    const sync = () => {
+      // Slick hides at two levels: the cloned/inactive .slick-slide and a
+      // nested content div inside the active one. Any focusable inside any
+      // aria-hidden element in this scope is a hidden focusable, so the
+      // sync covers every aria-hidden element, not just slide roots.
+      root.querySelectorAll<HTMLElement>("[aria-hidden=\"true\"]").forEach(
+        (hidden) => {
+          hidden.setAttribute("inert", "");
+        }
+      );
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, {
+      subtree: true,
+      attributeFilter: ["aria-hidden"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
   const goSearch = () => navigate({ to: "/search", search: { q: undefined } });
 
   return (
@@ -356,7 +405,7 @@ export function AntdHome() {
           <Text className="block text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
             {get("hero.eyebrow", t("home.heroEyebrow"))}
           </Text>
-          <Title level={1} style={{ margin: "18px 0 14px", color: "var(--foreground)", fontSize: "clamp(2rem, 4.5vw, 3rem)", lineHeight: 1.15, fontWeight: 700 }}>
+          <Title level={1} style={{ margin: "18px 0 14px", color: "var(--foreground)", fontSize: "clamp(2rem, 4.5vw, 3rem)", lineHeight: 1.15, fontWeight: 600 }}>
             {get("hero.title", t("home.heroTitle"))}
           </Title>
           <Paragraph style={{ maxWidth: "58ch", margin: "0 auto", color: "var(--muted-foreground)", fontSize: "clamp(1rem, 1.5vw, 1.1rem)", lineHeight: 1.7 }}>
@@ -389,7 +438,7 @@ export function AntdHome() {
           {/* Latest news — 5 titles linking to /news. */}
           <Col xs={24} lg={9} className="flex flex-col">
             <div className="mb-3 flex items-baseline justify-between gap-3">
-              <Title level={2} className="font-bold" style={{ margin: 0 }}>
+              <Title level={2} style={{ margin: 0, fontWeight: 600 }}>
                 {t("home.latestNews")}
               </Title>
               <Link to="/news" search={{ category: undefined, page: undefined }} className="home-section-link shrink-0 text-primary" style={{ fontWeight: 500 }}>
@@ -407,14 +456,14 @@ export function AntdHome() {
               in index.css, which keeps the carousel as tall as the news card. */}
           <Col xs={24} lg={15} className="flex flex-col">
             <div className="mb-3 flex items-baseline justify-between gap-3">
-              <Title level={2} className="font-bold" style={{ margin: 0 }}>
+              <Title level={2} style={{ margin: 0, fontWeight: 600 }}>
                 {t("home.researchHighlights")}
               </Title>
               <Link to="/search" className="home-section-link shrink-0 text-primary" style={{ fontWeight: 500 }}>
                 {t("home.openTool")} →
               </Link>
             </div>
-            <div className="home-photo-carousel flex-1" style={{ minHeight: 320 }}>
+            <div ref={carouselRef} className="home-photo-carousel flex-1" style={{ minHeight: 320 }}>
               <Carousel autoplay={!reduced} autoplaySpeed={5200} effect="fade" className="h-full">
                 {HERO_SLIDES.map((slide, i) => (
                   <div key={slide.titleKey} className="h-full">
@@ -457,7 +506,7 @@ export function AntdHome() {
       {/* ---------------------------------------------------------------- */}
       <div className="container-prose pb-20 pt-4 md:pt-6">
         <div className="mb-5 flex items-baseline justify-between gap-3">
-          <Title level={2} style={{ margin: 0, fontWeight: 700 }}>
+          <Title level={2} style={{ margin: 0, fontWeight: 600 }}>
             {t("home.featuredTools")}
           </Title>
           <Link to="/search" className="home-section-link shrink-0 text-primary" style={{ fontWeight: 500 }}>
@@ -479,15 +528,16 @@ export function AntdHome() {
                   <Link
                     to={tool.route}
                     data-testid={TASK_TESTIDS[tool.key]}
-                    className="block h-full rounded-xl outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
+                    className="block h-full rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Card
-                      className="h-full rounded-xl border border-border bg-card shadow-sm transition-colors hover:border-primary/40"
-                      styles={{ body: { padding: 18 } }}
+                      hoverable
+                      styles={{ body: { padding: 20 } }}
+                      className="h-full transition-colors hover:border-primary/40"
                     >
                       <div className="flex flex-col items-center justify-start gap-3 text-center">
-                        <div className="flex h-11 w-11 flex-none items-center justify-center overflow-hidden rounded-lg bg-accent text-accent-foreground">
-                          {image ? <img src={image} alt={label} loading="lazy" className="h-full w-full object-cover" /> : tool.icon}
+                        <div className="flex h-11 w-11 flex-none items-center justify-center overflow-hidden rounded-lg bg-accent text-accent-foreground" aria-hidden>
+                          {image ? <img src={image} alt="" loading="lazy" className="h-full w-full object-cover" /> : tool.icon}
                         </div>
                         <Text strong className="block text-[15px] text-foreground">{label}</Text>
                         <Paragraph className="mb-0 text-[13px] leading-5 text-muted-foreground">{desc}</Paragraph>

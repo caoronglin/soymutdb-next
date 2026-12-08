@@ -36,6 +36,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import anyio.to_thread
 import numpy as np
 from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -471,7 +472,12 @@ def compute_enrichment(
     """
     # Deduplicate while preserving first-seen order.
     seen: set[str] = set()
-    unique_genes = [g for g in genes if not (g in seen or seen.add(g))]
+    unique_genes: list[str] = []
+    for gene in genes:
+        if gene in seen:
+            continue
+        seen.add(gene)
+        unique_genes.append(gene)
 
     background_genes = len(gene_to_terms)
     n = len(unique_genes)
@@ -544,7 +550,7 @@ def compute_enrichment(
     significant = [(s, q) for s, q in zip(stats, q_values) if s.p_value <= p_threshold]
     significant.sort(key=lambda sq: (sq[1], sq[0].p_value, sq[0].term_id))
 
-    terms = [
+    enrichment_terms = [
         EnrichmentTerm(
             id=s.term_id,
             name=s.name,
@@ -560,7 +566,7 @@ def compute_enrichment(
         ontology=ontology,
         input_genes=n,
         background_genes=background_genes,
-        terms=terms,
+        terms=enrichment_terms,
         message=message,
     )
 
@@ -689,7 +695,7 @@ def compute_gsea_enrichment(
     significant = [(s, q) for s, q in zip(stats, q_values) if s.p_value <= p_threshold]
     significant.sort(key=lambda sq: (sq[1], sq[0].p_value, sq[0].term_id))
 
-    terms = [
+    enrichment_terms = [
         EnrichmentGseaTerm(
             id=s.term_id,
             name=s.name,
@@ -707,7 +713,7 @@ def compute_gsea_enrichment(
         ontology=ontology,
         input_genes=n,
         background_genes=background_genes,
-        terms=terms,
+        terms=enrichment_terms,
         message=message,
     )
 
@@ -741,13 +747,21 @@ async def run_enrichment(
         db, ontology, assembly_id=assembly_id, release_id=release_id
     )
 
-    result = compute_enrichment(
-        genes,
-        gene_to_terms,
-        term_names,
-        ontology=ontology,
-        p_threshold=p_threshold,
-        max_terms=max_terms,
+    # `compute_enrichment` is pure CPU: a hypergeometric tail per term, then a
+    # Benjamini-Hochberg pass. Running it on the event loop stalled every other
+    # request for the length of the computation, which turns a concurrent
+    # enrichment into a `/health/live` failure — the probe then restarts a
+    # container that was only busy. It runs in a worker thread instead, the same
+    # way format inspection and interval overlap already do.
+    result = await anyio.to_thread.run_sync(
+        lambda: compute_enrichment(
+            genes,
+            gene_to_terms,
+            term_names,
+            ontology=ontology,
+            p_threshold=p_threshold,
+            max_terms=max_terms,
+        )
     )
     return EnrichmentResponse(
         assembly_id=assembly.id,

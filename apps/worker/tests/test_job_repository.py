@@ -171,9 +171,7 @@ def test_begin_run_loses_race_without_side_effects() -> None:
 def test_mark_succeeded_only_from_running() -> None:
     session = FakeSession(status="running")
     assert (
-        BlastJobStore(session).mark_succeeded(
-            _jid(), result_path="s3://blast-results/x.json"
-        )
+        BlastJobStore(session).mark_succeeded(_jid(), result_path="s3://blast-results/x.json")
         is True
     )
     assert session.status == "completed"
@@ -182,10 +180,7 @@ def test_mark_succeeded_only_from_running() -> None:
         BlastJobStore(FakeSession(status="pending")).mark_succeeded(_jid(), result_path="x")
         is False
     )
-    assert (
-        BlastJobStore(FakeSession(status=None)).mark_succeeded(_jid(), result_path="x")
-        is False
-    )
+    assert BlastJobStore(FakeSession(status=None)).mark_succeeded(_jid(), result_path="x") is False
 
 
 def test_mark_failed_allowed_from_pending_and_running() -> None:
@@ -203,37 +198,40 @@ def test_mark_failed_allowed_from_pending_and_running() -> None:
 
 
 def test_import_store_queued_to_running() -> None:
-    session = FakeSession(status="queued")
+    session = FakeSession(status="uploading")
     assert ImportTaskStore(session).update(1, JobStatus.RUNNING) is True
-    assert session.status == "running"
+    # The worker writes ``ingesting`` while it streams rows; the store must use
+    # the same persisted vocabulary as ``tasks/ingest.update_import_progress``.
+    assert session.status == "ingesting"
 
 
 def test_import_store_noop_success_from_queued() -> None:
-    session = FakeSession(status="queued")
+    session = FakeSession(status="uploading")
     assert ImportTaskStore(session).update(1, JobStatus.SUCCEEDED) is True
-    assert session.status == "completed"
+    assert session.status == "ready"
 
 
 def test_import_store_running_to_completed_or_failed() -> None:
-    assert ImportTaskStore(FakeSession(status="running")).update(1, JobStatus.SUCCEEDED) is True
-    assert ImportTaskStore(FakeSession(status="running")).update(1, JobStatus.FAILED) is True
+    assert ImportTaskStore(FakeSession(status="validating")).update(1, JobStatus.SUCCEEDED) is True
+    assert ImportTaskStore(FakeSession(status="ingesting")).update(1, JobStatus.SUCCEEDED) is True
+    assert ImportTaskStore(FakeSession(status="ingesting")).update(1, JobStatus.FAILED) is True
 
 
 def test_import_store_rejects_illegal_or_unknown() -> None:
-    # completed -> running is illegal.
-    session = FakeSession(status="completed")
+    # ready -> running is illegal.
+    session = FakeSession(status="ready")
     assert ImportTaskStore(session).update(1, JobStatus.RUNNING) is False
-    assert session.status == "completed"
+    assert session.status == "ready"
     # Unknown task (no row) -> no-op.
     assert ImportTaskStore(FakeSession(status=None)).update(99, JobStatus.FAILED) is False
 
 
 def test_import_store_update_carries_extra_fields() -> None:
-    session = FakeSession(status="running")
+    session = FakeSession(status="ingesting")
     assert (
         ImportTaskStore(session).update(
             1, JobStatus.SUCCEEDED, fields={"progress": 100, "error_message": None}
         )
         is True
     )
-    assert session.status == "completed"
+    assert session.status == "ready"

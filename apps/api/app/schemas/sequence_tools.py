@@ -197,7 +197,7 @@ class SequenceCapabilitiesResponse(BaseModel):
     max_regions: int = MAX_REGIONS
     max_alignment_cells: int = MAX_ALIGNMENT_CELLS
     k_range: tuple[int, int] = (1, 32)
-    genetic_codes: list[int] = Field(default_factory=lambda: [1])
+    genetic_codes: list[int] = Field(default_factory=lambda: [1, 2, 4, 5, 11])
     coordinate_system_internal: str = "0-based-half-open"
     coordinate_system_public: str = "1-based-inclusive"
     # Every live POST operation must appear here, or a client enumerating

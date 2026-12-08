@@ -64,8 +64,10 @@ const ADMIN_ROUTES = [
   "/dashboard/analysis",
   "/dashboard/monitor",
   "/releases",
+  "/publication",
   "/publications",
   "/imports",
+  "/imports/new",
   "/content",
   "/content/pages",
   "/news",
@@ -74,6 +76,12 @@ const ADMIN_ROUTES = [
   "/settings",
   "/settings/brand",
   "/settings/security",
+  "/iam",
+  "/seed-approvals",
+  "/ops",
+  "/entities",
+  "/tokens",
+  "/storage",
   "/instances",
   "/features",
   "/analytics-settings",
@@ -120,9 +128,14 @@ test("every console route mounts the authenticated shell without crashing", asyn
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await stubAdminApi(page);
 
-  // The stored refresh cookie is absent, so the console restores a session via
-  // the stubbed /auth/refresh endpoint and mounts authenticated (the login form
-  // itself is covered by the previous test).
+  // Boot restore is intentionally gated by a non-secret local session hint so
+  // anonymous visitors do not emit a refresh request on every page. Seed that
+  // hint before the SPA boots; the stubbed refresh endpoint below then supplies
+  // the mocked authenticated session.
+  await page.addInitScript(() => {
+    window.localStorage.setItem("soymutdb_session_hint", "1");
+  });
+
   await page.goto("/", { waitUntil: "load" });
   await expect(page.getByTestId("shell-header")).toBeVisible({ timeout: 20_000 });
 

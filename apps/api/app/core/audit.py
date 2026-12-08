@@ -60,9 +60,11 @@ async def cleanup_old_audit_logs(db: AsyncSession, days: int = 180) -> int:
         not_(protected_news_lifecycle),
     )
     result = await db.execute(stmt)
+    rowcount = getattr(result, "rowcount", None)
+    if not isinstance(rowcount, int):
+        raise RuntimeError("audit cleanup did not return a deleted-row count")
     await db.commit()
-    # SQLAlchemy CursorResult always has rowcount.
-    return result.rowcount  # type: ignore[union-attr]
+    return rowcount
 
 
 async def compute_online_duration(

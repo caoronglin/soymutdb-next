@@ -4,7 +4,6 @@
  * It does not invent a second retrieval engine: the filter set is submitted
  * to the existing ``POST /exports/query`` pipeline, which refuses any filter
  * with no backing query capability. The card surfaces that boundary honestly
- * (unsupported filters are listed as unavailable, never offered as inputs)
  * and shows an explicit empty state when the release has no assemblies — a
  * form that can never produce an artifact is worse than no form.
  */
@@ -34,6 +33,13 @@ export function ExportQueryCard({ assemblies, defaultAssemblyId }: ExportQueryCa
   const [chromosome, setChromosome] = React.useState("");
   const [impact, setImpact] = React.useState("");
   const [variantType, setVariantType] = React.useState("");
+  const [geneList, setGeneList] = React.useState("");
+  const [species, setSpecies] = React.useState("");
+  const [biotype, setBiotype] = React.useState("");
+  const [goTerm, setGoTerm] = React.useState("");
+  const [keggTerm, setKeggTerm] = React.useState("");
+  const [expressionThreshold, setExpressionThreshold] = React.useState("");
+  const [homologSpecies, setHomologSpecies] = React.useState("");
   const [state, setState] = React.useState<
     { status: "idle" } | { status: "loading" } | { status: "success"; id: string } | { status: "error"; message: string }
   >({ status: "idle" });
@@ -45,9 +51,31 @@ export function ExportQueryCard({ assemblies, defaultAssemblyId }: ExportQueryCa
   const submit = async () => {
     if (!selected || !isResearcher) return;
     const filters: ExportQueryFilters = { assembly: selected.name };
-    if (chromosome) filters.chromosome = chromosome;
+    if (chromosome.trim()) filters.chromosome = chromosome.trim();
     if (variantType) filters.variant_type = variantType;
     if (impact) filters.impact = impact;
+
+    const parsedGenes = geneList
+      .split(/[\s,]+/)
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    if (parsedGenes.length > 0) filters.gene_list = parsedGenes;
+
+    if (species.trim()) filters.species = species.trim();
+    if (biotype.trim()) filters.biotype = biotype.trim();
+    if (goTerm.trim()) filters.go_term = goTerm.trim();
+    if (keggTerm.trim()) filters.kegg_term = keggTerm.trim();
+
+    const trimmedThreshold = expressionThreshold.trim();
+    if (trimmedThreshold) {
+      const numericThreshold = Number(trimmedThreshold);
+      if (Number.isFinite(numericThreshold) && numericThreshold >= 0) {
+        filters.expression_threshold = numericThreshold;
+      }
+    }
+
+    if (homologSpecies.trim()) filters.homolog_species = homologSpecies.trim();
+
     setState({ status: "loading" });
     try {
       const result = await submitExportQuery({ format, filters });
@@ -126,6 +154,79 @@ export function ExportQueryCard({ assemblies, defaultAssemblyId }: ExportQueryCa
                 style={{ minWidth: 130 }}
               />
             </label>
+            <label className="flex flex-col gap-1 text-xs">
+              {t("downloads.queryBuilderGeneList")}
+              <input
+                className="rounded border px-2 py-1 text-sm"
+                data-testid="export-query-gene-list"
+                value={geneList}
+                onChange={(event) => setGeneList(event.target.value)}
+                placeholder="Glyma.01G000100, Glyma.01G000200"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              {t("downloads.queryBuilderSpecies")}
+              <input
+                className="rounded border px-2 py-1 text-sm"
+                data-testid="export-query-species"
+                value={species}
+                onChange={(event) => setSpecies(event.target.value)}
+                placeholder={t("downloads.queryBuilderSpeciesPlaceholder")}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              {t("downloads.queryBuilderBiotype")}
+              <input
+                className="rounded border px-2 py-1 text-sm"
+                data-testid="export-query-biotype"
+                value={biotype}
+                onChange={(event) => setBiotype(event.target.value)}
+                placeholder={t("downloads.queryBuilderBiotypePlaceholder")}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              {t("downloads.queryBuilderGoTerm")}
+              <input
+                className="rounded border px-2 py-1 text-sm"
+                data-testid="export-query-go-term"
+                value={goTerm}
+                onChange={(event) => setGoTerm(event.target.value)}
+                placeholder="GO:0005634"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              {t("downloads.queryBuilderKeggTerm")}
+              <input
+                className="rounded border px-2 py-1 text-sm"
+                data-testid="export-query-kegg-term"
+                value={keggTerm}
+                onChange={(event) => setKeggTerm(event.target.value)}
+                placeholder="K00001"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              {t("downloads.queryBuilderExpressionThreshold")}
+              <input
+                type="number"
+                min={0}
+                step="any"
+                className="rounded border px-2 py-1 text-sm"
+                data-testid="export-query-expression-threshold"
+                value={expressionThreshold}
+                onChange={(event) => setExpressionThreshold(event.target.value)}
+                placeholder="1.5"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              {t("downloads.queryBuilderHomologSpecies")}
+              <input
+                className="rounded border px-2 py-1 text-sm"
+                data-testid="export-query-homolog-species"
+                value={homologSpecies}
+                onChange={(event) => setHomologSpecies(event.target.value)}
+                placeholder={t("downloads.queryBuilderHomologSpeciesPlaceholder")}
+              />
+            </label>
             <Button
               type="primary"
               data-testid="export-query-submit"
@@ -149,9 +250,13 @@ export function ExportQueryCard({ assemblies, defaultAssemblyId }: ExportQueryCa
           </Typography.Text>
         ) : null}
 
-        <Typography.Text type="secondary" className="mt-3 block text-xs">
-          {t("downloads.queryBuilderUnsupported")}{" "}
-          {EXPORT_QUERY_UNSUPPORTED_LABELS.join(", ")}.{" "}
+        <Typography.Text type="secondary" className="mt-3 block text-xs" data-testid="export-query-summary">
+          {EXPORT_QUERY_UNSUPPORTED_LABELS.length > 0 ? (
+            <>
+              {t("downloads.queryBuilderUnsupported")}{" "}
+              {EXPORT_QUERY_UNSUPPORTED_LABELS.join(", ")}.{" "}
+            </>
+          ) : null}
           {SUPPORTED_EXPORT_QUERY_FILTERS.length} {t("downloads.queryBuilderFiltersCount")}
         </Typography.Text>
       </div>

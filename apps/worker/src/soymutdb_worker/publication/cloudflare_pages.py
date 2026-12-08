@@ -78,9 +78,7 @@ class CloudflarePagesAdapter:
         files = _collect_files(artifact)
         db = _form_direct_upload(artifact, files)
         if not files:
-            raise RuntimeError(
-                f"cloudflare deployment for {artifact} has no files to upload"
-            )
+            raise RuntimeError(f"cloudflare deployment for {artifact} has no files to upload")
         # Create a deployment via the direct-upload endpoint.
         create_url = (
             f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}"
@@ -96,7 +94,7 @@ class CloudflarePagesAdapter:
                 f"/pages/projects/{self.project_name}/deployments/{deployment_id}"
             )
             info = request_json(status_url, headers=self._headers())
-            result = (info.get("result") or {})
+            result = info.get("result") or {}
             stage = result.get("latest_stage", {}).get("name")
             if stage == "active":
                 # Verify deployed manifest matches.
@@ -106,9 +104,11 @@ class CloudflarePagesAdapter:
             time.sleep(5)
         raise RuntimeError("cloudflare deployment did not activate in time")
 
-    def rollback(self, remote_id: str) -> str:
-        # Re-promote the previous deployment id recorded in remote_id.
-        return remote_id
+    def rollback(self, remote_id: str, manifest_digest: str | None = None) -> str:
+        raise RuntimeError(
+            "cloudflare_pages rollback is not implemented; refusing to claim the "
+            "previous deployment id became the production pointer"
+        )
 
 
 #: Content types for the extensions the site build emits. Unknown extensions

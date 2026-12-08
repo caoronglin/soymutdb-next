@@ -180,7 +180,7 @@ function ExpressionLibrariesComponent() {
 
   return (
     <FadeUp>
-      <main className="container-prose py-10 md:py-14">
+      <div className="container-prose py-10 md:py-14">
         <header>
           <p className="eyebrow">{t("expression.eyebrow")}</p>
           <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight">
@@ -311,7 +311,7 @@ function ExpressionLibrariesComponent() {
             </>
           )}
         </section>
-      </main>
+      </div>
     </FadeUp>
   );
 }

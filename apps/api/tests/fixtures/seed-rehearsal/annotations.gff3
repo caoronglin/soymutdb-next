@@ -1,0 +1,6 @@
+##gff-version 3
+##sequence-region RehearsalChr1 1 120
+RehearsalChr1	rehearsal	gene	10	90	.	+	.	ID=RehearsalGene1;Name=RehearsalGene1;description=Synthetic gene for adapter rehearsal
+RehearsalChr1	rehearsal	mRNA	10	90	.	+	.	ID=RehearsalTx1;Parent=RehearsalGene1;canonical=true
+RehearsalChr1	rehearsal	exon	10	40	.	+	.	ID=RehearsalExon1;Parent=RehearsalTx1
+RehearsalChr1	rehearsal	exon	51	90	.	+	.	ID=RehearsalExon2;Parent=RehearsalTx1

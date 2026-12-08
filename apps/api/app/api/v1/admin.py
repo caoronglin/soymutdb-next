@@ -35,6 +35,8 @@ from ...schemas.analytics import (
     QueryLatencyPoint,
 )
 from ...schemas.data_publishing import (
+    AdminReleaseDatasetListResponse,
+    AdminReleaseDatasetResponse,
     ReleaseActionRequest,
     ReleaseCreateRequest,
     ReleaseReadyRequest,
@@ -74,8 +76,13 @@ def _release_to_dict(
         "readiness": (release.manifest or {}).get("readiness", {}),
         "active_release_id": active_id,
         "datasets": [
-            {"id": ds.id, "type": ds.type, "status": ds.status, "source_objects": ds.source_objects,
-             "provenance": ds.validation_evidence or {}}
+            {
+                "id": ds.id,
+                "type": ds.type,
+                "status": ds.status,
+                "source_objects": ds.source_objects,
+                "provenance": ds.validation_evidence or {},
+            }
             for ds in datasets
         ],
         "audit_action": f"release_{release.status}",
@@ -88,10 +95,15 @@ async def _get_release(
     release = await db.scalar(select(Release).where(Release.id == release_id))
     if release is None:
         raise NotFoundError(f"Release {release_id} not found")
-    datasets = list((await db.execute(
-        select(DataSet).join(ReleaseDataSet, ReleaseDataSet.data_set_id == DataSet.id)
-        .where(ReleaseDataSet.release_id == release_id)
-    )).scalars())
+    datasets = list(
+        (
+            await db.execute(
+                select(DataSet)
+                .join(ReleaseDataSet, ReleaseDataSet.data_set_id == DataSet.id)
+                .where(ReleaseDataSet.release_id == release_id)
+            )
+        ).scalars()
+    )
     active_id = await db.scalar(select(ActiveRelease.release_id).where(ActiveRelease.id == 1))
     return release, datasets, active_id
 
@@ -116,10 +128,23 @@ async def create_release(
     if await db.scalar(select(Release).where(Release.version == body.version)):
         raise ConflictError("Release version already exists")
     datasets = list(
-        (await db.execute(select(DataSet).where(DataSet.id.in_(body.data_set_ids)))).scalars()
+        (
+            await db.execute(
+                select(DataSet).where(DataSet.id.in_(body.data_set_ids)).with_for_update()
+            )
+        ).scalars()
     )
     if len(datasets) != len(set(body.data_set_ids)):
         raise NotFoundError("One or more data sets were not found")
+    if any(dataset.release_id is not None for dataset in datasets):
+        raise ConflictError("One or more data sets are already assigned to a release")
+    linked = await db.scalar(
+        select(ReleaseDataSet.data_set_id)
+        .where(ReleaseDataSet.data_set_id.in_(body.data_set_ids))
+        .limit(1)
+    )
+    if linked is not None:
+        raise ConflictError("One or more data sets are already assigned to a release")
     release = Release(
         version=body.version, name=body.name, description=body.description, assembly=body.assembly
     )
@@ -142,6 +167,54 @@ async def create_release(
         release,
         datasets,
         await db.scalar(select(ActiveRelease.release_id).where(ActiveRelease.id == 1)),
+    )
+
+
+@router.get("/releases/datasets", response_model=AdminReleaseDatasetListResponse)
+async def list_release_datasets(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+) -> AdminReleaseDatasetListResponse:
+    """List data sets an administrator can assemble into a draft release."""
+    _require_admin(current_user)
+    count_stmt = select(func.count()).select_from(DataSet)
+    if status:
+        count_stmt = count_stmt.where(DataSet.status == status)
+    total = await db.scalar(count_stmt) or 0
+    if isinstance(total, bool) or not isinstance(total, int):
+        total = 0
+    statement = select(DataSet).order_by(DataSet.id.desc())
+    if status:
+        statement = statement.where(DataSet.status == status)
+    rows = (
+        (await db.execute(statement.offset((page - 1) * page_size).limit(page_size)))
+        .scalars()
+        .all()
+    )
+    linked_rows = await db.execute(
+        select(ReleaseDataSet).where(ReleaseDataSet.data_set_id.in_([row.id for row in rows]))
+    )
+    linked_release_by_dataset = {
+        link.data_set_id: link.release_id for link in linked_rows.scalars()
+    }
+    return AdminReleaseDatasetListResponse(
+        items=[
+            AdminReleaseDatasetResponse(
+                id=dataset.id,
+                type=dataset.type,
+                status=dataset.status,
+                release_id=dataset.release_id or linked_release_by_dataset.get(dataset.id),
+                source_object_count=len(dataset.source_objects or []),
+                created_at=dataset.created_at,
+            )
+            for dataset in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
     )
 
 
@@ -504,17 +577,12 @@ async def export_audit_logs(
         factory = get_session_factory()
         async with factory() as session:
             while True:
-                stmt = select(AuditLog).order_by(
-                    AuditLog.timestamp.desc(), AuditLog.id.desc()
-                )
+                stmt = select(AuditLog).order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
                 cursor_conditions = list(conditions)
                 if last_timestamp is not None and last_id is not None:
                     cursor_conditions.append(
                         (AuditLog.timestamp < last_timestamp)
-                        | (
-                            (AuditLog.timestamp == last_timestamp)
-                            & (AuditLog.id < last_id)
-                        )
+                        | ((AuditLog.timestamp == last_timestamp) & (AuditLog.id < last_id))
                     )
                 if cursor_conditions:
                     stmt = stmt.where(and_(*cursor_conditions))
@@ -617,7 +685,13 @@ async def export_audit_logs_excel(
         header_font = Font(bold=True, color="FFFFFF")
         header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
         headers = [
-            "Timestamp", "Actor", "Action", "Resource", "Resource ID", "IP Address", "Details"
+            "Timestamp",
+            "Actor",
+            "Action",
+            "Resource",
+            "Resource ID",
+            "IP Address",
+            "Details",
         ]
 
         for col_idx, header in enumerate(headers, start=1):
@@ -646,9 +720,7 @@ async def export_audit_logs_excel(
 
         # Auto-adjust column widths.
         for col_idx, header in enumerate(headers, start=1):
-            ws.column_dimensions[get_column_letter(col_idx)].width = max(
-                len(header) + 4, 20
-            )
+            ws.column_dimensions[get_column_letter(col_idx)].width = max(len(header) + 4, 20)
 
         output = io.BytesIO()
         wb.save(output)
@@ -725,16 +797,11 @@ async def admin_dashboard_stats(
     since_60 = now - timedelta(days=60)
 
     total_users = (
-        await db.scalar(
-            select(func.count(User.id)).where(User.is_deleted.is_(False))
-        )
-        or 0
+        await db.scalar(select(func.count(User.id)).where(User.is_deleted.is_(False))) or 0
     )
     active_releases = (
         await db.scalar(
-            select(func.count(Release.id)).where(
-                Release.status == ReleaseStatus.ACTIVE.value
-            )
+            select(func.count(Release.id)).where(Release.status == ReleaseStatus.ACTIVE.value)
         )
         or 0
     )
@@ -777,9 +844,7 @@ async def admin_dashboard_stats(
 
     # 95th-percentile query latency from the analytics events (best-effort).
     try:
-        query_p95_ms = await variant_service.get_query_latency_percentile(
-            percentile=0.95, days=30
-        )
+        query_p95_ms = await variant_service.get_query_latency_percentile(percentile=0.95, days=30)
     except Exception:
         query_p95_ms = 0.0
 
@@ -789,9 +854,7 @@ async def admin_dashboard_stats(
         total_variants=int(total_variants),
         query_p95_ms=round(float(query_p95_ms), 2),
         users_change=_pct_change(float(users_30), float(users_60 - users_30)),
-        releases_change=_pct_change(
-            float(releases_30), float(releases_60 - releases_30)
-        ),
+        releases_change=_pct_change(float(releases_30), float(releases_60 - releases_30)),
         variants_change=0.0,
         query_p95_change=0.0,
     )

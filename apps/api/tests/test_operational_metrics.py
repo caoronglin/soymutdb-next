@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from typing import cast
+
+from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 from prometheus_client import generate_latest
 
 from app.core import database, outbox_dispatcher
@@ -68,7 +71,7 @@ async def test_outbox_snapshot_reports_status_counts_and_unsent_age() -> None:
     now = datetime(2026, 1, 1, tzinfo=UTC)
     session = _MetricsSession(now - timedelta(seconds=90))
 
-    counts, age = await outbox_service.get_metrics_snapshot(session, now=now)
+    counts, age = await outbox_service.get_metrics_snapshot(cast(AsyncSession, session), now=now)
 
     assert counts == {"pending": 3, "failed": 1, "sent": 8}
     assert age == 90.0
@@ -109,10 +112,43 @@ def test_database_pool_snapshot_exposes_capacity_and_usage(monkeypatch) -> None:
     status = database.get_db_pool_status()
 
     assert status == {
-        "capacity": database.settings.db_pool_size
-        + database.settings.db_max_overflow,
+        "capacity": database.settings.db_pool_size + database.settings.db_max_overflow,
         "size": 3,
         "checked_in": 1,
         "checked_out": 2,
         "overflow": 0,
     }
+
+
+def test_endpoint_label_cardinality_does_not_grow_with_records() -> None:
+    """A record identifier must never become an `endpoint` label.
+
+    Gene accessions, mutant public ids and variant ids are ordinary text that
+    happens to contain a digit, so the numeric/UUID rules let them through and
+    every record minted a new series. The series count then grew with the size
+    of the database, which is the cardinality blow-up this asserts against.
+    """
+    from app.core.middleware import normalize_metrics_path
+
+    # Many distinct records, each behind the same route.
+    gene_paths = [f"/api/v1/genes/Glyma.{index:02d}G{index:06d}.Wm82.a6.v1" for index in range(50)]
+    labels = {normalize_metrics_path(path) for path in gene_paths}
+
+    assert labels == {"/api/v1/genes/{id}"}, labels
+
+    # Mutant public ids and variant ids follow the same rule.
+    assert normalize_metrics_path("/api/v1/mutants/SOYTE1M00001") == "/api/v1/mutants/{id}"
+    assert normalize_metrics_path("/api/v1/variants/soy_001") == "/api/v1/variants/{id}"
+
+
+def test_route_words_are_not_mistaken_for_identifiers() -> None:
+    """Normalization must not flatten the route itself."""
+    from app.core.middleware import normalize_metrics_path
+
+    for path in (
+        "/api/v1/genes/assemblies",
+        "/api/v1/stats/homepage",
+        "/api/v1/genome/region",
+        "/api/v1/tracks/categories",
+    ):
+        assert normalize_metrics_path(path) == path

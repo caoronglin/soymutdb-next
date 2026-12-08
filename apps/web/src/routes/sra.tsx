@@ -390,8 +390,12 @@ function RunDetails({ run, source, isCached }: { run: SraRunInfo; source?: strin
               <div className="flex items-center gap-2 mb-1">
                 <Typography.Title level={2} className="m-0 font-mono text-xl">{run.Run}</Typography.Title>
                 {isCached && <Tag variant="outlined" className="text-xs">{t("sra.status.cached")}</Tag>}
-                {source === "fallback" && <Tag className="text-xs">{t("sra.status.offline")}</Tag>}
-                {source === "stub" && <Tag color="red" className="text-xs">{t("sra.status.stub")}</Tag>}
+                {/* The API has two sources only: a live NCBI fetch, or the bundled demo
+                    fixture served for its own accession when demo mode is enabled.
+                    A record that is neither is a 503, never a placeholder tag. */}
+                {source === "demo" && (
+                  <Tag color="orange" className="text-xs">{t("sra.status.demo")}</Tag>
+                )}
               </div>
               <Typography.Text>
                 {run.ScientificName || run.SampleName || t("sra.defaultRunName")}

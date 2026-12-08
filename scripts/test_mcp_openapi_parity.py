@@ -59,9 +59,10 @@ import copy
 import json
 import re
 import sys
-from named_guard_diagnostics import describe_assertion
 from pathlib import Path
 from typing import Any
+
+from named_guard_diagnostics import describe_assertion
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "apps" / "mcp-server" / "src" / "mcp_server" / "manifest.py"
@@ -110,7 +111,6 @@ PINNED_MCP_TOOLS: dict[str, tuple[str, str]] = {
     "seqfetch": ("POST /api/v1/tools/seqfetch", "read"),
     "blast_submit": ("POST /api/v1/blast/jobs", "write"),
     "blast_job_status": ("GET /api/v1/blast/jobs/{job_id}", "write"),
-    "analyses_query": ("GET /api/v1/analyses/{job_id}", "write"),
 }
 
 
@@ -134,12 +134,20 @@ def parse_manifest(source: str) -> list[dict[str, Any]]:
     """Read the TOOLS literal without importing the MCP package."""
     tree = ast.parse(source, filename="manifest.py")
     for node in tree.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            if node.target.id == "TOOLS":
-                return list(ast.literal_eval(node.value))
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "TOOLS"
-            for target in node.targets
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "TOOLS"
+            and node.value is not None
+        ):
+            return list(ast.literal_eval(node.value))
+        if (
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "TOOLS"
+                for target in node.targets
+            )
+            and node.value is not None
         ):
             return list(ast.literal_eval(node.value))
     raise ValueError("manifest.py no longer declares a TOOLS literal")
@@ -194,7 +202,9 @@ def parse_server(source: str) -> dict[str, tuple[str, str] | None]:
     return calls
 
 
-def parse_server_calls(source: str) -> dict[str, tuple[tuple[str, str] | None, ast.Call]]:
+def parse_server_calls(
+    source: str,
+) -> dict[str, tuple[tuple[str, str] | None, ast.Call | None]]:
     """``parse_server`` plus the ``_api_request`` call node for each tool.
 
     The endpoint pair drives the pre-existing checks; the node additionally
@@ -203,7 +213,7 @@ def parse_server_calls(source: str) -> dict[str, tuple[tuple[str, str] | None, a
     HTTP client -- none of which exist in a dependency-free contracts layer).
     """
     tree = ast.parse(source, filename="server.py")
-    calls: dict[str, tuple[tuple[str, str] | None, ast.Call]] = {}
+    calls: dict[str, tuple[tuple[str, str] | None, ast.Call | None]] = {}
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -232,7 +242,7 @@ def parse_server_calls(source: str) -> dict[str, tuple[tuple[str, str] | None, a
                 calls[name] = ((method.upper(), norm(path)), sub)
                 break
         else:
-            calls[name] = (None, ast.Call())
+            calls[name] = (None, None)
     return calls
 
 
@@ -443,9 +453,12 @@ def _conditional_assignments(call: ast.Call, payload: ast.Dict) -> list[str]:
                 if not (isinstance(target.value, ast.Name) and target.value.id in names):
                     continue
                 index = target.slice
-                if isinstance(index, ast.Constant) and isinstance(index.value, str):
-                    if index.value not in keys:
-                        keys.append(index.value)
+                if (
+                    isinstance(index, ast.Constant)
+                    and isinstance(index.value, str)
+                    and index.value not in keys
+                ):
+                    keys.append(index.value)
     return keys
 
 
@@ -468,9 +481,13 @@ def _unique_binding(call: ast.Call, name: str) -> ast.expr | None:
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == name:
                     values.append(node.value)
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            if isinstance(node.target, ast.Name) and node.target.id == name:
-                values.append(node.value)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+        ):
+            values.append(node.value)
     return values[0] if len(values) == 1 else None
 
 
@@ -507,7 +524,7 @@ def _declared_conditions(call: ast.Call, key: str, payload: ast.Dict) -> bool:
 
 def check_request_bodies(
     tools: list[dict[str, Any]],
-    server_calls: dict[str, tuple[tuple[str, str] | None, ast.Call]],
+    server_calls: dict[str, tuple[tuple[str, str] | None, ast.Call | None]],
     document: dict[str, Any],
 ) -> list[str]:
     """A documented input that the tool never sends is a spec it cannot honour.
@@ -537,9 +554,12 @@ def check_request_bodies(
     for tool in tools:
         label = str(tool.get("name"))
         entry = server_calls.get(label)
-        if entry is None or entry[0] is None:
+        if entry is None:
             continue  # reported by check()
-        (method, path), call = entry
+        endpoint, call = entry
+        if endpoint is None or call is None:
+            continue  # reported by check()
+        method, path = endpoint
         schema = published_body_schema(method, path, document)
         if schema is None:
             continue
@@ -597,7 +617,7 @@ def load_all(
     document: dict[str, Any] | None = None,
 ) -> tuple[
     list[dict[str, Any]],
-    dict[str, tuple[tuple[str, str] | None, ast.Call]],
+    dict[str, tuple[tuple[str, str] | None, ast.Call | None]],
     dict[str, Any],
 ]:
     """Read all three declarations, optionally overriding any of them.
@@ -633,7 +653,9 @@ def check_bodies(
     return check_request_bodies(*load_all(tools_source, server_source, document))
 
 
-def _clean() -> tuple[list[dict[str, Any]], dict[str, tuple[str, str] | None], dict[str, Any]]:
+def _clean() -> tuple[
+    list[dict[str, Any]], dict[str, tuple[str, str] | None], dict[str, Any]
+]:
     tools, calls, document = load()
     assert check(tools, calls, document) == [], "the committed tree is already out of sync"
     return tools, calls, document
@@ -862,11 +884,13 @@ def test_a_payload_property_the_operation_does_not_publish_is_rejected() -> None
 def test_request_body_agreement_covers_every_tool_with_a_body() -> None:
     """No tool may quietly opt out of the body checks."""
     tools, calls, document = load_all()
-    covered = {
-        str(tool["name"])
-        for tool in tools
-        if published_body_schema(*calls[str(tool["name"])][0], document) is not None
-    }
+    covered = set()
+    for tool in tools:
+        endpoint = calls[str(tool["name"])][0]
+        if endpoint is None:
+            continue
+        if published_body_schema(*endpoint, document) is not None:
+            covered.add(str(tool["name"]))
     assert covered == {"seqfetch", "blast_submit"}, covered
 
 

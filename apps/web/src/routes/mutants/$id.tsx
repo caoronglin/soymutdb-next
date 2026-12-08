@@ -59,15 +59,27 @@ function MutantDetail() {
   const line = isMutantLineDetailRecord(lineQuery.data) ? lineQuery.data : undefined;
 
   if (mutantLineId && lineQuery.isLoading) {
-    return <main className="container-prose py-10 md:py-14" aria-busy="true"><Skeleton active paragraph={{ rows: 7 }} aria-label={t("mutants.detail.loading")} /></main>;
+    return (
+      <div className="container-prose py-10 md:py-14" aria-busy="true">
+        <h1 className="sr-only">{t("mutants.detail.loading")}</h1>
+        <Skeleton active paragraph={{ rows: 7 }} aria-label={t("mutants.detail.loading")} />
+      </div>
+    );
   }
 
   if (!mutantLineId || lineQuery.isError || !line) {
-    return <main className="container-prose py-10 md:py-14"><Empty description={t("mutants.detail.notFound")} /></main>;
+    return (
+      <div className="container-prose py-10 md:py-14">
+        <h1 className="font-display text-3xl font-semibold tracking-tight">
+          {t("mutants.detail.notFound")}
+        </h1>
+        <Empty className="mt-6" description={t("mutants.detail.notFound")} />
+      </div>
+    );
   }
   return (
     <FadeUp>
-      <main className="container-prose py-10 md:py-14" data-testid="mutant-detail">
+      <div className="container-prose py-10 md:py-14" data-testid="mutant-detail">
         <Link to="/mutants" search={{ mutagen: "" }} className="text-sm font-medium text-primary hover:underline">{t("mutants.detail.back")}</Link>
         <div className="mt-5">
           <p className="eyebrow">{t("mutants.eyebrow")}</p>
@@ -98,7 +110,7 @@ function MutantDetail() {
             {phenotypeQuery.isLoading ? <Skeleton active paragraph={{ rows: 4 }} aria-label={t("mutants.phenotypes.loading")} /> : phenotypeQuery.isError ? <Empty description={t("mutants.phenotypes.error")} /> : <Table<PhenotypeResponse> rowKey={(row) => phenotypeRowKey(row, line.public_id)} columns={phenotypeColumns} dataSource={phenotypeQuery.data ?? []} pagination={false} scroll={{ x: true }} locale={{ emptyText: <Empty description={t("mutants.phenotypes.empty")} /> }} />}
           </div>
         </section>
-      </main>
+      </div>
     </FadeUp>
   );
 }

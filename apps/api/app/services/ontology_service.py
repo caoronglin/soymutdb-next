@@ -128,7 +128,9 @@ def _graph_iri(value: Any) -> str | None:
     return text
 
 
-async def _read_bounded_relationship_graph_payload(response: httpx.Response) -> Any:
+async def _read_bounded_relationship_graph_payload(
+    response: httpx.Response,
+) -> dict[str, Any]:
     """Read one OLS4 graph body without materialising an unbounded response."""
     declared_length = response.headers.get("content-length")
     if declared_length is not None:
@@ -144,7 +146,13 @@ async def _read_bounded_relationship_graph_payload(response: httpx.Response) -> 
         if len(body) + len(chunk) > MAX_GRAPH_RESPONSE_BYTES:
             raise ValueError("OLS4 relationship graph response exceeds the byte limit")
         body.extend(chunk)
-    return json.loads(body)
+    try:
+        payload = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError("OLS4 relationship graph returned invalid JSON") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("OLS4 relationship graph must return a JSON object")
+    return payload
 
 
 def _bounded_relationship_graph(

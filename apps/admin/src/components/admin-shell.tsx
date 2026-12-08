@@ -215,7 +215,7 @@ export function AdminShell({ children }: {
           selectedKeys={selectedKeys}
           headerRender={false}
           footerRender={false}
-          contentStyle={{ padding: 0 }}
+          contentStyle={{ padding: 0, background: token.colorBgLayout }}
           menuHeaderRender={() => brand()}
           menuItemRender={(item, dom) =>
             item.path && !item.children ? (

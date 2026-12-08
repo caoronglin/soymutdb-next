@@ -99,8 +99,10 @@ class VariantDetail(VariantResponse):
 class VariantQueryFilters(BaseModel):
     """Query parameters for filtering and paginating variant queries.
 
-    Uses an authenticated, release/filter-bound keyset cursor – never OFFSET.
-    ``limit`` is capped at 200.
+    "mutant_line_public_id" is resolved before repository filtering; the
+    pagination ``limit`` is deliberately absent from this shared base because
+    exports accept an optional compatibility value while list queries require
+    an integer page size.
     """
 
     assembly: str | None = Field(
@@ -118,10 +120,7 @@ class VariantQueryFilters(BaseModel):
     impact: ImpactLevel | None = None
     min_af: float | None = Field(default=None, ge=0.0, le=1.0)
     max_af: float | None = Field(default=None, ge=0.0, le=1.0)
-    cursor: str | None = Field(
-        default=None, description="Opaque signed keyset cursor."
-    )
-    limit: int = Field(default=100, ge=1, le=200)
+    cursor: str | None = Field(default=None, description="Opaque signed keyset cursor.")
 
     @field_validator("end")
     @classmethod
@@ -149,12 +148,24 @@ class VariantFilterParams(VariantQueryFilters):
     """
 
     mutant_line_name: str | None = None
+    limit: int = Field(default=100, ge=1, le=200)
 
 
 class VariantExportFilters(VariantQueryFilters):
     """Public export filters; reject private keys instead of ignoring them."""
 
     model_config = {"extra": "forbid"}
+    limit: int | None = Field(
+        default=None,
+        ge=1,
+        le=200,
+        description=(
+            "Accepted for compatibility with the variant query filters, but "
+            "not applied to an export: an artifact contains every record that "
+            "matches the other filters, bounded by the export budget. A "
+            "caller that wants a page of rows uses the variant list endpoint."
+        ),
+    )
     mutant_line_public_id: str | None = None
     assembly: str | None = Field(
         default=None,
@@ -170,17 +181,66 @@ class VariantExportFilters(VariantQueryFilters):
             "namespace the release does not have."
         ),
     )
-    limit: int | None = Field(
+    gene_list: list[str] | None = Field(
         default=None,
-        ge=1,
-        le=200,
-        description=(
-            "Accepted for compatibility with the variant query filters, but "
-            "not applied to an export: an artifact contains every record that "
-            "matches the other filters, bounded by the export budget. A "
-            "caller that wants a page of rows uses the variant list endpoint."
-        ),
+        max_length=500,
+        description="Filter variants to an explicit list of gene accessions (up to 500).",
     )
+    species: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Restrict export to assemblies matching the given species name.",
+    )
+    biotype: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="Restrict export to variants overlapping genes of this biotype.",
+    )
+    go_term: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Restrict export to genes annotated with this GO term identifier.",
+    )
+    kegg_term: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Restrict export to genes annotated with this KEGG term identifier.",
+    )
+    expression_threshold: float | None = Field(
+        default=None,
+        ge=0.0,
+        description="Restrict export to genes reaching at least this expression level (TPM/FPKM).",
+    )
+    homolog_species: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Restrict export to genes with curated homologs in the named species.",
+    )
+
+    @field_validator("gene_list")
+    @classmethod
+    def _clean_gene_list(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+        if not cleaned:
+            raise ValueError("gene_list must contain at least one non-empty gene accession")
+        return cleaned
+
+    @field_validator("species", "biotype", "go_term", "kegg_term", "homolog_species")
+    @classmethod
+    def _strip_optional_string(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("filter value must not be blank")
+        return stripped
 
 
 class VariantListResponse(BaseModel):
@@ -188,9 +248,7 @@ class VariantListResponse(BaseModel):
 
     items: list[VariantResponse] = Field(default_factory=list)
     next_cursor: str | None = Field(default=None)
-    total_count: int | None = Field(
-        default=None, description="May be null for large result sets."
-    )
+    total_count: int | None = Field(default=None, description="May be null for large result sets.")
     has_more: bool = Field(default=False)
 
 

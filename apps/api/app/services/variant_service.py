@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -219,7 +220,7 @@ class VariantService:
         return call(db=db, **kwargs)
 
     @staticmethod
-    async def _variant_query(coro):
+    async def _variant_query[T](coro: Awaitable[T]) -> T:
         """Run a variant projection query with capability-aware failure.
 
         The analytics projection (H01) is a required capability in extended

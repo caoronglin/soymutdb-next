@@ -68,15 +68,11 @@ async def _seed_release(
     db.add(release)
     await db.flush()
 
-    assembly = Assembly(
-        name=f"Wm82 {version}", version=f"asm-{version}", release_id=release.id
-    )
+    assembly = Assembly(name=f"Wm82 {version}", version=f"asm-{version}", release_id=release.id)
     db.add(assembly)
     await db.flush()
 
-    chromosome = Chromosome(
-        assembly_id=assembly.id, name="Chr01", length=100_000, order=0
-    )
+    chromosome = Chromosome(assembly_id=assembly.id, name="Chr01", length=100_000, order=0)
     db.add(chromosome)
     await db.flush()
 
@@ -139,7 +135,7 @@ async def test_total_genes_counts_released_genes_when_cache_is_empty(
 
     assert response.status_code == 201, response.text
     body = response.json()
-    assert body == {"task_id": body["task_id"], "total_genes": 3, "status": "queued"}
+    assert body == {"task_id": body["task_id"], "total_genes": 3, "status": "uploading"}
 
     # The queued job builds the same release the count was taken from.
     payload = await _outbox_payload(db_session, body["task_id"])
@@ -263,8 +259,11 @@ async def test_empty_gene_ids_selects_nothing_and_counts_zero(
         {"gene_ids": [f"G{i:06d}" for i in range(201)]},
     ],
     ids=[
-        "not_a_list", "non_string_entries", "entry_too_long",
-        "padded_entry_too_long", "too_many_entries",
+        "not_a_list",
+        "non_string_entries",
+        "entry_too_long",
+        "padded_entry_too_long",
+        "too_many_entries",
     ],
 )
 async def test_invalid_gene_ids_are_rejected(

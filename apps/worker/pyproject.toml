@@ -59,6 +59,13 @@ dev = [
     "pydantic-settings>=2.6.0",
     "ruff>=0.8.0",
     "mypy>=1.13.0",
+    # The PostgreSQL integration tests import this to start a throwaway server;
+    # without the declaration the import only worked where the api extra
+    # happened to be installed, and the checker saw an unresolved module.
+    "testcontainers[postgres]>=4.8.0",
+    # Official stubs for the S3 surface used by ingestion, BLAST and exports.
+    "boto3-stubs[s3]>=1.44.10",
+    "types-openpyxl>=3.1.5.20261122",
 ]
 # Optional desktop notification channel (D2): OS-native notifications via
 # plyer, gated at runtime by SOYMUTDB_DESKTOP_NOTIFY=true.  Not required for
@@ -86,20 +93,17 @@ select = ["E", "F", "I", "W", "UP"]
 python_version = "3.15"
 warn_return_any = true
 warn_unused_configs = true
+mypy_path = "type-stubs"
 
 # Runtime dependencies that ship no type information and have no stub package:
-# celery (task decorators), cyvcf2 (VCF reader), clickhouse_connect (the retired
-# legacy lane, imported lazily in its own optional image), and openpyxl (the
-# .xlsx branch). Declaring them untyped keeps the check on our own code.
+# celery (task decorators) and cyvcf2 (VCF reader). S3, OpenPyXL, dominate,
+# scanpy, plyer and the optional chdb/ClickHouse surfaces use official or
+# narrowly scoped local stubs instead of being widened to Any here.
 [[tool.mypy.overrides]]
 module = [
     "celery",
     "celery.*",
     "cyvcf2",
-    "clickhouse_connect",
-    "clickhouse_connect.*",
-    "openpyxl",
-    "openpyxl.*",
 ]
 ignore_missing_imports = true
 

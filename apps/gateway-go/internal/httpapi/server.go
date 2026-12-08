@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -41,6 +42,8 @@ type ReadSource interface {
 	TrackCategories(ctx context.Context) ([]readmodel.TrackCategory, error)
 	PublishedReleaseID(ctx context.Context) (*int64, error)
 	ActiveRelease(ctx context.Context) (readmodel.ActiveRelease, error)
+	GlobalSearch(ctx context.Context, cursorSecret string, params readmodel.GlobalSearchParams) (readmodel.GlobalSearchResponse, error)
+	SearchSuggest(ctx context.Context, query string, limit int, releaseID *int64) ([]readmodel.SearchSuggestion, error)
 }
 
 // Config wires the server. Everything is required: the gateway refuses to
@@ -48,6 +51,7 @@ type ReadSource interface {
 type Config struct {
 	Stats        StatsSource
 	Reads        ReadSource
+	CursorSecret string
 	QueryTimeout time.Duration
 	StaticDir    string
 	Upstream     *apiproxy.Options
@@ -59,9 +63,15 @@ type Config struct {
 type Server struct {
 	source       StatsSource
 	reads        ReadSource
+	cursorSecret string
 	queryTimeout time.Duration
 	static       *static.Handler
 	proxy        *apiproxy.Proxy
+	// The limiter is shared with the proxy. The proxy applies it before dialing
+	// upstream (it must decide before holding a connection); the locally
+	// answered read routes have to apply the same budget themselves, because
+	// they never reach the proxy at all.
+	limiter      *ratelimit.Limiter
 	artifactPath string
 
 	// The fixed answers are rendered once. They are replayed on every health
@@ -72,6 +82,7 @@ type Server struct {
 	methodNotAllowedBody []byte
 	unavailableBody      []byte
 	notFoundBody         []byte
+	tooManyRequestsBody  []byte
 }
 
 // New builds the server, failing closed when the artifact or the proxy cannot
@@ -98,14 +109,17 @@ func New(cfg Config) (*Server, error) {
 	return &Server{
 		source:               cfg.Stats,
 		reads:                cfg.Reads,
+		cursorSecret:         cfg.CursorSecret,
 		queryTimeout:         cfg.QueryTimeout,
 		static:               artifacts,
 		proxy:                proxy,
+		limiter:              cfg.RateLimit,
 		artifactPath:         filepath.Join(artifacts.Root(), "index.html"),
 		healthBody:           healthBody,
 		methodNotAllowedBody: methodNotAllowedBody,
 		unavailableBody:      unavailableBody,
 		notFoundBody:         notFoundBody,
+		tooManyRequestsBody:  tooManyRequestsBody,
 	}, nil
 }
 
@@ -117,29 +131,62 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/readyz", s.ready)
 	// The stats aggregate is answered here, not proxied: it is the route the
 	// parity contract compares byte for byte with the Python API.
-	mux.HandleFunc("/api/v1/stats/homepage", s.homepage)
+	mux.Handle("/api/v1/stats/homepage", s.limited(http.HandlerFunc(s.homepage)))
 	// Public assembly list: served from PostgreSQL here instead of spending a
 	// proxy hop on the Python API. Everything else under /api/ still forwards.
-	mux.HandleFunc("/api/v1/genes/assemblies", s.assemblies)
+	mux.Handle("/api/v1/genes/assemblies", s.limited(http.HandlerFunc(s.assemblies)))
 	// The chromosome list of one assembly. The assembly must belong to the
 	// published release; an unknown or out-of-scope assembly answers 404, so
 	// the route never discloses an unpublished row.
-	mux.HandleFunc("/api/v1/genes/assemblies/", s.assemblyChromosomes)
-	mux.HandleFunc("/api/v1/releases/active", s.activeRelease)
+	mux.Handle("/api/v1/genes/assemblies/", s.limited(http.HandlerFunc(s.assemblyChromosomes)))
+	mux.Handle("/api/v1/releases/active", s.limited(http.HandlerFunc(s.activeRelease)))
 	// Published news, newest first. The /content/ route keeps the plain-array
 	// shape; /api/v1/news answers the paginated envelope, so the two routes
 	// have separate handlers.
-	mux.HandleFunc("/api/v1/content/news", s.news)
-	mux.HandleFunc("/api/v1/news", s.newsPage)
+	mux.Handle("/api/v1/content/news", s.limited(http.HandlerFunc(s.news)))
+	mux.Handle("/api/v1/news", s.limited(http.HandlerFunc(s.newsPage)))
 	// Admin-authored public content: publications, static pages, downloadable
 	// files and the track-category list.
-	mux.HandleFunc("/api/v1/content/publications", s.publications)
-	mux.HandleFunc("/api/v1/content/pages", s.staticPages)
-	mux.HandleFunc("/api/v1/content/downloads", s.downloadFiles)
-	mux.HandleFunc("/api/v1/tracks/categories", s.trackCategories)
+	mux.Handle("/api/v1/content/publications", s.limited(http.HandlerFunc(s.publications)))
+	mux.Handle("/api/v1/content/pages", s.limited(http.HandlerFunc(s.staticPages)))
+	mux.Handle("/api/v1/content/downloads", s.limited(http.HandlerFunc(s.downloadFiles)))
+	mux.Handle("/api/v1/tracks/categories", s.limited(http.HandlerFunc(s.trackCategories)))
+	mux.Handle("/api/v1/search", s.limited(http.HandlerFunc(s.globalSearch)))
+	mux.Handle("/api/v1/search/suggest", s.limited(http.HandlerFunc(s.searchSuggest)))
 	mux.Handle("/api/", s.proxy)
 	mux.Handle("/", s.static)
 	return compress.WithGzip(mux)
+}
+
+// limited applies the shared per-client budget to a locally answered route.
+//
+// The proxy already enforces it before dialing upstream; these handlers never
+// reach the proxy, so without this they were the one unmetered path through the
+// gateway — including the aggregate that scans variant facts.
+func (s *Server) limited(next http.Handler) http.Handler {
+	if s.limiter == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		allowed, retryAfter := s.limiter.Allow(clientIP(r))
+		if !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds()+0.5)))
+			writeBody(w, http.StatusTooManyRequests, s.tooManyRequestsBody)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// clientIP is the TCP peer, and it is also the rate-limit key, so the two uses
+// of "client" cannot disagree. A proxy-aware variant waits for TRUSTED_PROXIES:
+// honouring X-Forwarded-For before that would let any caller pick its own bucket.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -434,6 +481,160 @@ func (s *Server) trackCategories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
+func hasSessionCredentials(r *http.Request) bool {
+	return strings.TrimSpace(r.Header.Get("Authorization")) != "" ||
+		strings.TrimSpace(r.Header.Get("Cookie")) != ""
+}
+
+func parseRequestedReleaseID(r *http.Request) (*int64, int, string) {
+	var queryRel, headerRel *int64
+	if raw := strings.TrimSpace(r.URL.Query().Get("release_id")); raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || v < 1 {
+			return nil, http.StatusUnprocessableEntity, "Invalid release_id parameter"
+		}
+		queryRel = &v
+	}
+	if raw := strings.TrimSpace(r.Header.Get("X-SoyMutDB-Release")); raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || v < 1 {
+			return nil, http.StatusUnprocessableEntity, "Invalid X-SoyMutDB-Release header"
+		}
+		headerRel = &v
+	}
+	if queryRel != nil && headerRel != nil && *queryRel != *headerRel {
+		return nil, http.StatusUnprocessableEntity, "Conflicting release ids were provided"
+	}
+	if queryRel != nil {
+		return queryRel, 0, ""
+	}
+	return headerRel, 0, ""
+}
+
+func writeDetailError(w http.ResponseWriter, status int, detail string) {
+	writeJSON(w, status, struct {
+		Detail string `json:"detail"`
+	}{Detail: detail})
+}
+
+// globalSearch answers public unauthenticated GET /api/v1/search requests locally
+// when PostgreSQL read store and CursorSecret are configured, and proxies
+// authenticated or unconfigured requests to Python upstream.
+func (s *Server) globalSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeBody(w, http.StatusMethodNotAllowed, s.methodNotAllowedBody)
+		return
+	}
+	if hasSessionCredentials(r) || s.cursorSecret == "" || s.reads == nil {
+		s.proxy.ServeHTTP(w, r)
+		return
+	}
+	q := r.URL.Query()
+	queryText := q.Get("query")
+	if len(queryText) < 1 || len(queryText) > 500 {
+		writeDetailError(w, http.StatusUnprocessableEntity, "query must be between 1 and 500 characters")
+		return
+	}
+	limit := 20
+	if raw := q.Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 50 {
+			writeDetailError(w, http.StatusUnprocessableEntity, "limit must be between 1 and 50")
+			return
+		}
+		limit = parsed
+	}
+	var assemblyID *int64
+	if raw := q.Get("assembly_id"); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || parsed < 1 {
+			writeDetailError(w, http.StatusUnprocessableEntity, "assembly_id must be a positive integer")
+			return
+		}
+		assemblyID = &parsed
+	}
+	relID, relStatus, relMsg := parseRequestedReleaseID(r)
+	if relStatus != 0 {
+		writeDetailError(w, relStatus, relMsg)
+		return
+	}
+	var cursorPtr *string
+	if raw := q.Get("cursor"); raw != "" {
+		v := raw
+		cursorPtr = &v
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
+	defer cancel()
+	payload, err := s.reads.GlobalSearch(ctx, s.cursorSecret, readmodel.GlobalSearchParams{
+		Query:      queryText,
+		Types:      q["types"],
+		Cursor:     cursorPtr,
+		Limit:      limit,
+		AssemblyID: assemblyID,
+		ReleaseID:  relID,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, readmodel.ErrInvalidCursor):
+			writeDetailError(w, http.StatusUnprocessableEntity, err.Error())
+		case errors.Is(err, readmodel.ErrReleaseNotFound):
+			writeDetailError(w, http.StatusNotFound, "Release is not available")
+		case errors.Is(err, readmodel.ErrNoPublishedRelease):
+			writeDetailError(w, http.StatusServiceUnavailable, "No active data release is available")
+		default:
+			writeBody(w, http.StatusServiceUnavailable, s.unavailableBody)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+// searchSuggest answers GET /api/v1/search/suggest locally for unauthenticated callers.
+func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeBody(w, http.StatusMethodNotAllowed, s.methodNotAllowedBody)
+		return
+	}
+	if hasSessionCredentials(r) || s.reads == nil {
+		s.proxy.ServeHTTP(w, r)
+		return
+	}
+	q := r.URL.Query()
+	queryText := q.Get("q")
+	if len(queryText) < 1 || len(queryText) > 100 {
+		writeDetailError(w, http.StatusUnprocessableEntity, "q must be between 1 and 100 characters")
+		return
+	}
+	limit := 5
+	if raw := q.Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 20 {
+			writeDetailError(w, http.StatusUnprocessableEntity, "limit must be between 1 and 20")
+			return
+		}
+		limit = parsed
+	}
+	relID, relStatus, relMsg := parseRequestedReleaseID(r)
+	if relStatus != 0 {
+		writeDetailError(w, relStatus, relMsg)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
+	defer cancel()
+	items, err := s.reads.SearchSuggest(ctx, queryText, limit, relID)
+	if err != nil {
+		if errors.Is(err, readmodel.ErrReleaseNotFound) {
+			writeDetailError(w, http.StatusNotFound, "Release is not available")
+			return
+		}
+		writeBody(w, http.StatusServiceUnavailable, s.unavailableBody)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
 // ready reports whether this instance can serve: the artifact is still on disk
 // and the upstream API answers its readiness probe. The answer describes
 // outcomes only, never the upstream address or any credential.
@@ -505,4 +706,5 @@ var (
 	methodNotAllowedBody = []byte(`{"detail":"Method Not Allowed"}` + "\n")
 	unavailableBody      = []byte(`{"detail":"Homepage statistics are unavailable"}` + "\n")
 	notFoundBody         = []byte(`{"detail":"Not Found"}` + "\n")
+	tooManyRequestsBody  = []byte(`{"detail":"Too Many Requests"}` + "\n")
 )

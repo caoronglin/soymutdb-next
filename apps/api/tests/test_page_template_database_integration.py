@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+import uuid
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.v1.admin_page_builder import (
     create_template,
@@ -15,17 +15,31 @@ from app.api.v1.admin_page_builder import (
     list_templates,
     update_template,
 )
+from app.core.security import hash_password
+from app.models.auth import Role, User
 from app.models.page_builder import PageTemplate
 from app.page_builder.schemas import PageTemplateCreate, PageTemplateUpdate
 
 
-def _admin_user() -> MagicMock:
-    user = MagicMock()
-    user.is_superuser = True
-    user.is_active = True
-    user.is_deleted = False
-    user.role_rel = MagicMock()
-    user.role_rel.name = "administrator"
+async def _admin_user(db: AsyncSession) -> User:
+    """Create a real actor: page-template writes now leave an audit row.
+
+    A MagicMock `id` was harmless before the audit gap was fixed, but the
+    audit row's `user_id` is a PostgreSQL UUID foreign key. A fake identifier
+    would fail at flush; the requester trail needs a persisted principal.
+    """
+    role = (await db.execute(select(Role).where(Role.name == "administrator"))).scalar_one()
+    user = User(
+        id=uuid.uuid4(),
+        username=f"page-template-{uuid.uuid4().hex[:8]}",
+        email=f"{uuid.uuid4().hex}@example.org",
+        password_hash=hash_password("PageTemplateTest-2026!"),
+        role_id=role.id,
+        role_rel=role,
+        is_active=True,
+    )
+    db.add(user)
+    await db.flush()
     return user
 
 
@@ -40,7 +54,7 @@ def _definition(content: str = "Template content") -> dict[str, object]:
 
 @pytest.mark.asyncio
 async def test_custom_template_crud_persists_in_postgresql(db_session):
-    admin = _admin_user()
+    admin = await _admin_user(db_session)
     created = await create_template(
         PageTemplateCreate(
             key="field-notes",
@@ -73,7 +87,10 @@ async def test_custom_template_crud_persists_in_postgresql(db_session):
 
     await delete_template("field-notes", db_session, admin)
     await db_session.flush()
-    assert await db_session.scalar(select(PageTemplate).where(PageTemplate.key == "field-notes")) is None
+    assert (
+        await db_session.scalar(select(PageTemplate).where(PageTemplate.key == "field-notes"))
+        is None
+    )
 
 
 @pytest.mark.asyncio
@@ -93,12 +110,12 @@ async def test_builtin_templates_are_immutable_in_postgresql(db_session):
             "builtin-readonly",
             PageTemplateUpdate(label="Must not change"),
             db_session,
-            _admin_user(),
+            await _admin_user(db_session),
         )
     assert update_error.value.status_code == 403
 
     with pytest.raises(HTTPException) as delete_error:
-        await delete_template("builtin-readonly", db_session, _admin_user())
+        await delete_template("builtin-readonly", db_session, await _admin_user(db_session))
     assert delete_error.value.status_code == 403
 
     persisted = await db_session.scalar(

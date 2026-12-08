@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -63,9 +64,7 @@ def test_build_static_tree_uses_the_real_build_output(tmp_path: Path) -> None:
     )
     build = _ssg_output(tmp_path, label="real")
 
-    tree, digest = build_static_tree(
-        release_id=7, page_definition_version=3, build_dir=build
-    )
+    tree, digest = build_static_tree(release_id=7, page_definition_version=3, build_dir=build)
 
     assert tree.is_dir()
     assert (tree / "manifest.json").is_file()
@@ -78,9 +77,7 @@ def test_build_static_tree_uses_the_real_build_output(tmp_path: Path) -> None:
     assert ev.ok is True
 
     # A second build for a different release produces a different digest dir.
-    tree2, _digest2 = build_static_tree(
-        release_id=8, page_definition_version=3, build_dir=build
-    )
+    tree2, _digest2 = build_static_tree(release_id=8, page_definition_version=3, build_dir=build)
     assert tree != tree2
 
 
@@ -102,9 +99,7 @@ def test_build_static_tree_refuses_a_synthetic_tree(tmp_path: Path) -> None:
     )
 
     with pytest.raises(MissingBuildOutput, match="No SSG build output"):
-        build_static_tree(
-            release_id=7, page_definition_version=3, build_dir=None
-        )
+        build_static_tree(release_id=7, page_definition_version=3, build_dir=None)
 
 
 def test_build_static_tree_refuses_a_missing_or_empty_directory(tmp_path: Path) -> None:
@@ -119,16 +114,12 @@ def test_build_static_tree_refuses_a_missing_or_empty_directory(tmp_path: Path) 
     )
 
     with pytest.raises(MissingBuildOutput, match="not a directory"):
-        build_static_tree(
-            release_id=7, page_definition_version=None, build_dir=tmp_path / "nope"
-        )
+        build_static_tree(release_id=7, page_definition_version=None, build_dir=tmp_path / "nope")
 
     empty = tmp_path / "empty"
     empty.mkdir()
     with pytest.raises(MissingBuildOutput, match="missing required file"):
-        build_static_tree(
-            release_id=7, page_definition_version=None, build_dir=empty
-        )
+        build_static_tree(release_id=7, page_definition_version=None, build_dir=empty)
 
 
 def test_state_store_transition_guards_status() -> None:
@@ -160,17 +151,86 @@ def test_state_store_transition_guards_status() -> None:
                 return 1
             raise AttributeError(name)
 
-    with mock.patch(
-        "soymutdb_worker.tasks.publication_store.get_db"
-    ) as get_db:
+    with mock.patch("soymutdb_worker.tasks.publication_store.get_db") as get_db:
         get_db.return_value = _FakeSession("building")
         # building -> validating is allowed.
         ok = store.transition(1, "validating", manifest_digest="d" * 64)
         assert ok is True
 
     # An invalid transition (requested -> published) must be rejected.
-    with mock.patch(
-        "soymutdb_worker.tasks.publication_store.get_db"
-    ) as get_db:
+    with mock.patch("soymutdb_worker.tasks.publication_store.get_db") as get_db:
         get_db.return_value = _FakeSession("requested")
         assert store.transition(1, "published") is False
+
+
+def test_run_publication_rollback_reports_adapter_failure_without_success() -> None:
+    from soymutdb_worker.tasks import static_publish_impl as impl
+
+    store = mock.Mock()
+    adapter = SimpleNamespace(
+        rollback=mock.Mock(side_effect=RuntimeError("remote restore unsupported"))
+    )
+
+    def rollback_via_adapter(**kwargs):
+        return kwargs["restore_remote"]("remote:1", None)
+
+    store.rollback.side_effect = rollback_via_adapter
+    with (
+        mock.patch.object(impl, "PublicationStateStore", return_value=store),
+        mock.patch.object(impl, "get_adapter", return_value=adapter),
+    ):
+        result = impl.run_publication_rollback(
+            {
+                "publication_id": 2,
+                "previous_publication_id": 1,
+                "target": "github_pages",
+                "rollback_id": "r1",
+            }
+        )
+
+    assert result["status"] == "rollback_failed"
+    assert result["error"] == "remote restore unsupported"
+    store.fail_rollback.assert_called_once_with(
+        publication_id=2,
+        rollback_id="r1",
+        error_message="remote restore unsupported",
+        actor_id=None,
+    )
+    assert adapter.rollback.call_count == 1
+
+
+def test_run_publication_rollback_marks_stale_commands_failed() -> None:
+    from soymutdb_worker.tasks import static_publish_impl as impl
+
+    store = mock.Mock()
+    store.rollback.return_value = "stale"
+    with (
+        mock.patch.object(impl, "PublicationStateStore", return_value=store),
+        mock.patch.object(impl, "get_adapter", return_value=SimpleNamespace(rollback=mock.Mock())),
+    ):
+        result = impl.run_publication_rollback(
+            {
+                "publication_id": 2,
+                "previous_publication_id": 1,
+                "target": "local",
+                "rollback_id": "r1",
+            }
+        )
+
+    assert result["status"] == "rollback_failed"
+    assert "live/latest" in result["error"]
+    assert store.fail_rollback.call_count == 1
+
+
+def test_run_publication_rollback_rejects_boolean_ids() -> None:
+    from soymutdb_worker.tasks.static_publish_impl import run_publication_rollback
+
+    with pytest.raises(ValueError, match="positive integer"):
+        run_publication_rollback(
+            {
+                "publication_id": True,
+                "previous_publication_id": 1,
+                "target": "local",
+                "rollback_id": "r1",
+            }
+        )

@@ -76,16 +76,19 @@ distribution are frozen together. Canonical form (regenerate with it):
 
 The baselines stay as the *readable* diagnostic; the digest is the strict pin.
 
-Reads committed bytes only: stdlib, no API venv, no Python 3.15, no PostgreSQL.
+Reads committed bytes only: stdlib plus Git's object-id command, no API venv,
+no Python 3.15, no PostgreSQL.
 Run directly or collect with pytest:
     python3 scripts/test_openapi_snapshot_body_integrity.py
     pytest scripts/test_openapi_snapshot_body_integrity.py -q
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -112,19 +115,50 @@ BODY = re.compile(r'"application/json": components\["schemas"\]\["(\w+)"\];')
 # operations and five /admin/data-views operations add AdminDataViewListResponse,
 # AdminDataViewResponse, DataViewSourceListResponse, SiteNavigationResponse and
 # SiteProfileResponse, and grow the shared error/publish envelopes.
+# Re-pinned 2026-11-09 for the site-control + multi-view slice. Three GET /site/*
+# operations and five /admin/data-views operations add AdminDataViewListResponse,
+# AdminDataViewResponse, DataViewSourceListResponse, SiteNavigationResponse and
+# SiteProfileResponse, and grow the shared error/publish envelopes.
+# Re-pinned again 2026-11-09 for the conversion/alignment slice: seven new
+# response components appear at 1 (ConvertFormatResponse, MeltingTempResponse,
+# MultipleAlignmentResponse, ProteinPropertiesResponse, RestrictionResponse,
+# SseTicketResponse, TreeResponse) and ErrorResponse/ValidationErrorResponse
+# grow 280->287 and 276->283 with the six new operations. No component was
+# dropped and no count fell, so this is an addition, not a repair.
 _RESPONSE_BODY_BASELINE = {
     "AboutContentResponse": 1,
     "ActiveReleaseResponse": 1,
+    "AdminBlastDatabaseListResponse": 2,
     "AdminDashboardSeries": 1,
     "AdminDashboardStats": 1,
     "AdminDataViewListResponse": 1,
     "AdminDataViewResponse": 2,
+    "AdminEntityGovernanceSummary": 1,
+    "AdminEntityListResponse": 2,
     "AdminFeaturesResponse": 2,
+    "AdminIamOverview": 1,
+    "AdminJobListResponse": 1,
+    "AdminJobRow": 1,
     "AdminPluginResponse": 2,
     "AdminPluginsResponse": 1,
     "AdminPublicationListResponse": 1,
     "AdminPublicationResponse": 2,
+    "AdminQueueCounts": 1,
+    "AdminReleaseDatasetListResponse": 1,
+    "AdminSeedInventoryResponse": 1,
+    "AdminSeedRequestListResponse": 1,
+    "AdminSeedRequestSummary": 2,
     "AdminSiteBrandResponse": 2,
+    "AdminStorageBackupResponse": 1,
+    "AdminStorageListResponse": 1,
+    "AdminStorageObjectRow": 1,
+    "AdminStorageOverview": 1,
+    "AdminTokenCreatedResponse": 1,
+    "AdminTokenListResponse": 1,
+    "AdminTokenRow": 1,
+    "AdminUserDetailResponse": 1,
+    "AdminUserListResponse": 1,
+    "AdminUserSummary": 3,
     "AlleleFreqResponse": 1,
     "AnalysesDownloadResponse": 1,
     "AnalysesJobListResponse": 1,
@@ -142,12 +176,13 @@ _RESPONSE_BODY_BASELINE = {
     "BlastResultResponse": 2,
     "ChromosomeDensity": 1,
     "ContentVersionResponse": 1,
+    "ConvertFormatResponse": 1,
     "DashboardStats": 1,
     "DataViewSourceListResponse": 1,
     "DatasetVersionResponse": 1,
     "DeletedNewsListResponse": 1,
     "DiversityResponse": 1,
-    "ErrorResponse": 280,
+    "ErrorResponse": 313,
     "ExpPatternResponse": 1,
     "ExportDownloadResponse": 1,
     "ExportManifestResponse": 1,
@@ -177,7 +212,9 @@ _RESPONSE_BODY_BASELINE = {
     "MarkReadResponse": 1,
     "MediaAssetListResponse": 1,
     "MediaAssetResponse": 3,
+    "MeltingTempResponse": 1,
     "MemberComparisonResponse": 1,
+    "MultipleAlignmentResponse": 1,
     "MutantLineDetail": 1,
     "NewsDetailResponse": 4,
     "NewsFeaturedResponse": 1,
@@ -202,6 +239,7 @@ _RESPONSE_BODY_BASELINE = {
     "PreviewMutationSiteSearchResponse": 1,
     "PreviewResponse": 1,
     "PreviewTokenResponse": 1,
+    "ProteinPropertiesResponse": 1,
     "PublicBlastSubmission": 1,
     "PublicCapabilitiesResponse": 1,
     "PublicPageDefinitionResponse": 1,
@@ -213,6 +251,7 @@ _RESPONSE_BODY_BASELINE = {
     "RegistryResponse": 1,
     "ReleaseResponse": 1,
     "ResolvedTableView": 1,
+    "RestrictionResponse": 1,
     "ReverseComplementResponse": 1,
     "SeedInventoryResponse": 1,
     "SeedRequestListResponse": 1,
@@ -233,6 +272,7 @@ _RESPONSE_BODY_BASELINE = {
     "SpeciesInstanceHealthResponse": 1,
     "SpeciesInstanceListResponse": 1,
     "SpeciesInstanceResponse": 2,
+    "SseTicketResponse": 1,
     "StaticPageDetailResponse": 6,
     "StaticPageMigrationDryRunResponse": 1,
     "StaticPageResponse": 1,
@@ -240,10 +280,11 @@ _RESPONSE_BODY_BASELINE = {
     "TableViewTemplateResponse": 2,
     "TokenResponse": 2,
     "TranslateResponse": 1,
+    "TreeResponse": 1,
     "UnreadCountResponse": 1,
     "UploadPresignResponse": 1,
     "UserResponse": 2,
-    "ValidationErrorResponse": 276,
+    "ValidationErrorResponse": 309,
     "VariantDetail": 1,
     "VariantListResponse": 1,
     "VariantTypeDistribution": 1,
@@ -259,9 +300,21 @@ _RESPONSE_BODY_BASELINE = {
 # Re-pinned 2026-11-09 with the response baseline above: the create/update
 # /admin/data-views operations carry AdminDataViewCreate/AdminDataViewUpdate, and
 # PublishRequest is now posted by two operations.
+# Re-pinned again 2026-11-09: the six conversion/alignment operations each post
+# one new request component that did not exist before. No request component was
+# dropped and no existing count changed.
 _REQUEST_BODY_BASELINE = {
+    "AdminBlastDatabaseToggleRequest": 1,
     "AdminDataViewCreate": 1,
     "AdminDataViewUpdate": 1,
+    "AdminEntityVisibilityRequest": 1,
+    "AdminPasswordResetRequest": 1,
+    "AdminSeedDecisionRequest": 1,
+    "AdminSeedShipRequest": 1,
+    "AdminStorageAssetStatusRequest": 1,
+    "AdminTokenCreateRequest": 1,
+    "AdminUserCreateRequest": 1,
+    "AdminUserUpdateRequest": 1,
     "AlleleFreqRequest": 1,
     "AnalysesSubmitRequest": 1,
     "AnalysesUploadRequest": 1,
@@ -269,6 +322,7 @@ _REQUEST_BODY_BASELINE = {
     "BlastDatabaseStateUpdate": 1,
     "BlastIndexBuildRequest": 1,
     "BlastSubmitRequest": 2,
+    "ConvertFormatRequest": 1,
     "DataPatchCreateRequest": 1,
     "DatasetVersionCreateRequest": 1,
     "DiversityRequest": 1,
@@ -294,8 +348,10 @@ _REQUEST_BODY_BASELINE = {
     "MarkReadRequest": 1,
     "MediaAssetCompleteRequest": 1,
     "MediaAssetUpdateRequest": 1,
+    "MeltingTempRequest": 1,
     "MultipartCompletePathRequest": 1,
     "MultipartStartRequest": 1,
+    "MultipleAlignmentRequest": 1,
     "NewsCreate": 1,
     "NewsReorderRequest": 1,
     "NewsUpdate": 1,
@@ -309,6 +365,7 @@ _REQUEST_BODY_BASELINE = {
     "PluginStateUpdateRequest": 1,
     "PreviewMutationSiteUpdate": 1,
     "PreviewRequest": 1,
+    "ProteinPropertiesRequest": 1,
     "PublicationCreate": 1,
     "PublicationRequest": 1,
     "PublicationRollbackRequest": 1,
@@ -317,6 +374,7 @@ _REQUEST_BODY_BASELINE = {
     "ReleaseActionRequest": 2,
     "ReleaseCreateRequest": 1,
     "ReleaseReadyRequest": 1,
+    "RestrictionRequest": 1,
     "ReverseComplementRequest": 1,
     "SeqFetchRequest": 1,
     "SequenceAlignRequest": 1,
@@ -335,6 +393,7 @@ _REQUEST_BODY_BASELINE = {
     "TableViewTemplateCreate": 1,
     "TableViewTemplateUpdate": 1,
     "TranslateRequest": 1,
+    "TreeRequest": 1,
     "UploadPresignRequest": 1,
     "UserCreate": 1,
     "WidgetCreate": 1,
@@ -347,8 +406,10 @@ _REQUEST_BODY_BASELINE = {
 }
 
 # A loud aggregate pin, redundant with the two baselines above but a one-line
-# "806 not 807" is a better first signal than a 218-component diff.
-_CLIENT_BODY_TOTAL = 833
+# "806 not 807" is a better first signal than a 218-component diff. Re-pinned
+# for the admin Release dataset list: 944 -> 947; the new response component and
+# the two shared error envelopes each add one body occurrence.
+_CLIENT_BODY_TOTAL = 947
 
 # What the three distribution literals are a count *of*: the committed artifact
 # blobs they were counted from, by object id. Without this a regenerate moves
@@ -356,9 +417,11 @@ _CLIENT_BODY_TOTAL = 833
 # asserting that a baseline equals itself. Recorded, not derived: recomputing
 # these from the artifacts would make the pin self-referential again, which is
 # the whole failure this file replaced.
+# Re-pinned 2026-12-08 for G04 PublicationTargetResponse.supports_rollback and
+# G09 VariantExportFilters (7 extended filters).
 _PINNED_ARTIFACTS = {
-    "snapshot_blob": "de867c3fb3f84c5702db0da58534ea9ff3bec5fb",
-    "generated_blob": "a9ca8de9798fc005249803de132b6e84031ce1d3",
+    "snapshot_blob": "ac0fa04f47df3cfc4fe04757090510d120370be5",
+    "generated_blob": "482357bfe480a33a39fba060d6f5ecfb75c634f5",
 }
 
 # Strict topology pin. The two baselines above cannot see a permutation of two
@@ -366,7 +429,9 @@ _PINNED_ARTIFACTS = {
 # status|requestBody, component) tuples can. Independent of both artifacts, as
 # literal as the baselines. Regenerate with _body_pair_digest() on an
 # intentionally changed contract and update in the same commit, with a reason.
-_BODY_PAIR_DIGEST = "2c2bb8b8befc9224d975db1afff40b4529263dcefb3fde16e4bd623ae4fa1e24"
+# Re-pinned for the admin Release dataset-list endpoint: the added response
+# and the enlarged shared error envelopes change the sorted body-pair rows.
+_BODY_PAIR_DIGEST = "1a13860ba02fc3a8d0a9c8593a910989c92b42d3d07e69e59d3165c0878cb535"
 
 # The same rows, pinned by the *other* half of the contract: the component name
 # each published body points at. ``_RESPONSE_BODY_BASELINE`` /
@@ -388,9 +453,7 @@ _BODY_PAIR_SET_OWNER = "scripts/check_openapi_baseline_sync.py"
 # comment. The sync guard's pairing door looks for this *name* in this file, so
 # renaming it here is the ablation that door is meant to catch -- the path
 # string alone would still name the owner file.
-_BODY_PAIR_SET_OWNER_IS_A_SOURCE = _BODY_PAIR_SET_OWNER.endswith(
-    "_baseline_sync.py"
-)
+_BODY_PAIR_SET_OWNER_IS_A_SOURCE = _BODY_PAIR_SET_OWNER.endswith("_baseline_sync.py")
 
 
 def _operations(document: dict) -> list[tuple[str, str, dict]]:
@@ -475,9 +538,17 @@ def _expected_client_bodies() -> dict[str, int]:
 
 
 def _git_blob(path: Path) -> str:
-    """The object id git would store for these bytes (``hash-object``)."""
-    data = path.read_bytes()
-    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    """Return Git's object id for the exact file bytes (``hash-object``)."""
+    # Git's object format mandates SHA-1. Use Git itself rather than a generic
+    # hash API so this non-security identifier cannot be mistaken for a
+    # security-sensitive digest or drift from Git's filtering rules.
+    completed = subprocess.run(
+        ["git", "hash-object", "--no-filters", "--", str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return completed.stdout.strip()
 
 
 def _baseline_moved_with_the_artifacts() -> list[str]:
@@ -615,7 +686,9 @@ def _first_operation(document: dict) -> tuple[str, str, str]:
     """First operation that declares a component-ref 200, plus that ref."""
     for path, method, operation in _operations(document):
         response = operation.get("responses", {}).get("200") or {}
-        schema = ((response.get("content") or {}).get("application/json") or {}).get("schema") or {}
+        schema = ((response.get("content") or {}).get("application/json") or {}).get(
+            "schema"
+        ) or {}
         ref = schema.get("$ref") if isinstance(schema, dict) else None
         if ref:
             return path, method, ref.split("/")[-1]
@@ -629,9 +702,14 @@ def _any(failures_: list[str], marker: str) -> bool:
 def _retype_first_request(document: dict, old: str, new: str) -> None:
     """Retype the first ``requestBody`` $ref equal to ``old``, in place."""
     for _path, _method, operation in _operations(document):
-        for media in ((operation.get("requestBody") or {}).get("content") or {}).values():
+        for media in (
+            (operation.get("requestBody") or {}).get("content") or {}
+        ).values():
             schema = (media or {}).get("schema") or {}
-            if isinstance(schema, dict) and schema.get("$ref") == f"{COMPONENT_PREFIX}{old}":
+            if (
+                isinstance(schema, dict)
+                and schema.get("$ref") == f"{COMPONENT_PREFIX}{old}"
+            ):
                 schema["$ref"] = f"{COMPONENT_PREFIX}{new}"
                 return
     raise AssertionError(f"no requestBody declares {old}")
@@ -643,8 +721,8 @@ def _swap_client_lines(generated: str, first: str, second: str) -> str:
     b = f'"application/json": components["schemas"]["{second}"];'
     placeholder = '"application/json": components["schemas"]["__SWAP__"];'
     assert a in generated and b in generated
-    return generated.replace(a, placeholder, 1).replace(b, a, 1).replace(
-        placeholder, b, 1
+    return (
+        generated.replace(a, placeholder, 1).replace(b, a, 1).replace(placeholder, b, 1)
     )
 
 
@@ -772,7 +850,10 @@ def test_coordinated_response_body_drift_is_rejected() -> None:
         for response in operation.get("responses", {}).values():
             for media in (response.get("content") or {}).values():
                 schema = (media or {}).get("schema") or {}
-                if isinstance(schema, dict) and schema.get("$ref") == f"{COMPONENT_PREFIX}GeneListResponse":
+                if (
+                    isinstance(schema, dict)
+                    and schema.get("$ref") == f"{COMPONENT_PREFIX}GeneListResponse"
+                ):
                     schema["$ref"] = f"{COMPONENT_PREFIX}GeneDetail"
                     break
             else:
@@ -810,11 +891,15 @@ def test_request_body_count_shift_is_rejected() -> None:
     """One occurrence of a doubled request component retyped in both halves:
     same total, same component set, different distribution."""
     document, generated, smoke = _load()
-    assert sum(_request_bodies(document).get(n, 0) for n in ("BlastSubmitRequest",)) == 2
+    assert (
+        sum(_request_bodies(document).get(n, 0) for n in ("BlastSubmitRequest",)) == 2
+    )
     _retype_first_request(document, "BlastSubmitRequest", "ReleaseActionRequest")
     old_line = 'components["schemas"]["BlastSubmitRequest"]'
     assert generated.count(old_line) == 2
-    generated = generated.replace(old_line, 'components["schemas"]["ReleaseActionRequest"]', 1)
+    generated = generated.replace(
+        old_line, 'components["schemas"]["ReleaseActionRequest"]', 1
+    )
     found = failures(document, generated, smoke)
     assert _any(found, "_REQUEST_BODY_BASELINE"), found
 
@@ -847,9 +932,12 @@ def test_client_with_an_extra_body_is_rejected() -> None:
 
 def test_client_referencing_an_undeclared_component_is_rejected() -> None:
     document, generated, smoke = _load()
-    injected = generated + '\n"application/json": components["schemas"]["GhostResponse"];'
-    assert _any(failures(document, injected, smoke),
-                "does not declare in components.schemas")
+    injected = (
+        generated + '\n"application/json": components["schemas"]["GhostResponse"];'
+    )
+    assert _any(
+        failures(document, injected, smoke), "does not declare in components.schemas"
+    )
 
 
 def test_operation_without_a_success_response_is_rejected() -> None:

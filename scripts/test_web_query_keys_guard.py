@@ -85,3 +85,18 @@ def test_handwritten_key_and_direct_read_are_rejected(route_tree):
 def test_balanced_scanner_is_not_fooled_by_parentheses_in_strings():
     assert guard.call_arguments("f({ a: ')' })", 1) == "{ a: ')' }"
     assert guard.call_arguments("f({ a: '})' })", 1) == "{ a: '})' }"
+
+
+def test_mvu_features_dir_is_audited_alongside_routes(route_tree, capsys):
+    put(route_tree, "placeholder.tsx", "export const ok = true;")
+    features_file = route_tree.parent / "features/search/effects.ts"
+    features_file.parent.mkdir(parents=True, exist_ok=True)
+    features_file.write_text(SCOPED_CALL, encoding="utf-8")
+    assert guard.main(["--routes-dir", str(route_tree)]) == 0
+    assert "features/search/effects.ts" in capsys.readouterr().out
+
+    features_file.write_text(
+        SCOPED_CALL.replace("  siteVariant: SITE_VARIANT,\n", ""),
+        encoding="utf-8",
+    )
+    assert guard.main(["--routes-dir", str(route_tree)]) == 1

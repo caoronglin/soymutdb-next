@@ -16,11 +16,23 @@ that records what was asked.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.publication import PublicationTarget
+from app.services import publication_service
 from app.services.publication_service import PublicationError, request_publication
+
+
+@pytest.fixture(autouse=True)
+def _configured_target(monkeypatch):
+    monkeypatch.setattr(
+        publication_service,
+        "get_target_config",
+        lambda target: SimpleNamespace(is_configured=True),
+    )
 
 
 class _Result:
@@ -89,7 +101,7 @@ async def _request(db: _FakeDb, **overrides: Any):
         "actor_id": "actor-1",
     }
     kwargs.update(overrides)
-    return await request_publication(db, **kwargs)
+    return await request_publication(cast(AsyncSession, db), **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -110,9 +122,7 @@ async def test_unknown_release_is_refused_before_any_allocation():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "status", ["draft", "validated", "ready", "rolled_back", "archived"]
-)
+@pytest.mark.parametrize("status", ["draft", "validated", "ready", "rolled_back", "archived"])
 async def test_unpublished_release_is_refused(status: str):
     """Ablation: removing the status check lets a draft be built and promoted."""
     db = _FakeDb(release=_release(status))
@@ -217,7 +227,9 @@ def test_the_request_schema_rejects_a_non_artifact_url():
 
     for hostile in ("javascript:alert(1)", "ftp://x/y", "not a url"):
         with pytest.raises(Exception):
-            PublicationRequest(target="local", release_id=1, build_artifact_url=hostile)
+            PublicationRequest(
+                target=PublicationTarget.LOCAL, release_id=1, build_artifact_url=hostile
+            )
 
     # The accepted forms are recorded verbatim.
     for good in (
@@ -227,7 +239,7 @@ def test_the_request_schema_rejects_a_non_artifact_url():
     ):
         assert (
             PublicationRequest(
-                target="local", release_id=1, build_artifact_url=good
+                target=PublicationTarget.LOCAL, release_id=1, build_artifact_url=good
             ).build_artifact_url
             == good
         )

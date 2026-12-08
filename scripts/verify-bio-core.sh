@@ -173,7 +173,7 @@ import soymutdb_bio_core as c
 
 cap = c.capabilities()
 assert cap["engine_version"], "missing engine version"
-assert cap["genetic_codes"] == [1], "only the standard genetic code may be advertised"
+assert cap["genetic_codes"] == [1, 2, 4, 5, 11], "only implemented genetic codes may be advertised"
 assert c.reverse_complement("ATGCRY") == "RYGCAT", "IUPAC reverse complement"
 assert c.reverse_complement("AUG", alphabet="rna") == "CAU", "RNA reverse complement"
 assert c.sequence_statistics("ACGTNN")["denominator"] == 4, "GC denominator"
@@ -185,7 +185,7 @@ assert q["overlap_count"] == 2 and q["covered_bp"] == 10, "count vs union covera
 assert c.validate_fasta(b">g\nACGT\n")["total_records"] == 1, "FASTA validation"
 assert c.validate_bed(b"chr1\t10\t20\n") == 1, "BED validation"
 try:
-    c.translate_sequence("ATG", genetic_code_id=2)
+    c.translate_sequence("ATG", genetic_code_id=7)
 except c.BioCoreException as e:
     assert e.args[0] == "UNKNOWN_GENETIC_CODE", "no silent genetic-code fallback"
 else:

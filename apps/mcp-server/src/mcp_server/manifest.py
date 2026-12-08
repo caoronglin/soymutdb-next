@@ -36,7 +36,7 @@ AUTH: dict[str, str] = {
     "idor": (
         "blast_submit returns a random submitter_token bound to the job id "
         "in the MCP server's process-local ownership registry; "
-        "blast_job_status / analyses_query require that token and refuse "
+        "blast_job_status requires that token and refuses "
         "cross-token reads (fail closed: unbound jobs are refused)."
     ),
 }
@@ -198,7 +198,7 @@ TOOLS: list[dict[str, object]] = [
             "database_id": "int",
             "submitted_at": "datetime (ISO string)",
             "submitter_token": "str — ownership proof for blast_job_status / "
-            "analyses_query; keep private",
+            "keep private",
             "poll": "str ('blast_job_status')",
         },
     },
@@ -230,30 +230,238 @@ TOOLS: list[dict[str, object]] = [
             "result_url": "str | None",
         },
     },
+    # ------------------------------------------------------------------
+    # Read tools (B5): faithful projections of existing public GET
+    # endpoints. One rate-limit guard per tool; path ids validated; numeric
+    # arguments clamped; release_id only where the operation publishes the
+    # X-SoyMutDB-Release header.
+    # ------------------------------------------------------------------
     {
-        "name": "analyses_query",
-        "type": "write",
-        "description": (
-            "Query analysis job status / results (ownership-checked)."
-        ),
-        "endpoint": "GET /api/v1/analyses/{job_id}",
+        "name": "mutant_lines",
+        "type": "read",
+        "description": "Search mutant lines by name keyword or mutagen.",
+        "endpoint": "GET /api/v1/mutants",
         "status": "implemented",
-        "auth": "bearer (SOYMUTDB_MCP_API_TOKEN)",
+        "auth": "public (API bearer forwarded when configured)",
         "rate_limit": "global 60/min per client",
         "inputs": {
-            "job_id": "str, required — job handle",
-            "submitter_token": "str, required — token returned by "
-            "blast_submit; cross-token reads are refused (forbidden)",
+            "q": "str, optional — keyword over line names",
+            "mutagen": "str, optional — filter by mutagen",
+            "offset": "int, default 0, clamped to [0, 1000000]",
+            "limit": "int, default 20, clamped to [1, 200]",
+            "release_id": "int, optional — released data release to read "
+            "(sent as X-SoyMutDB-Release); omitted = the API's active release",
         },
         "outputs": {
-            "job_id": "str",
-            "analysis_type": "str ('fastp' | 'scanpy')",
-            "status": "str ('pending' | 'queued' | 'running' | 'succeeded' "
-            "| 'failed' | ...)",
-            "error_message": "str | None",
-            "result": "dict | None — worker-written summary when done",
-            "created_at": "datetime (ISO string)",
-            "updated_at": "datetime (ISO string)",
+            "items": "list of {public_id, name, species, mutagen, is_public}",
+            "total": "int | None",
+            "offset": "int",
+            "limit": "int",
+        },
+    },
+    {
+        "name": "mutant_by_public_id",
+        "type": "read",
+        "description": "Look up one mutant line by its public_id.",
+        "endpoint": "GET /api/v1/mutants/{public_id}",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {
+            "public_id": "str, required — the mutant's public_id; a path or "
+            "parent reference is refused",
+            "release_id": "int, optional — released data release to read "
+            "(sent as X-SoyMutDB-Release); omitted = the API's active release",
+        },
+        "outputs": {
+            "public_id": "str | None",
+            "name": "str | None",
+            "species": "str | None",
+            "cultivar": "str | None",
+            "mutagen": "str | None",
+            "generation": "str | None",
+            "description": "str | None",
+            "phenotype_summary": "str | None",
+            "is_public": "bool | None",
+        },
+    },
+    {
+        "name": "gene_search",
+        "type": "read",
+        "description": "Search genes by keyword, chromosome or biotype.",
+        "endpoint": "GET /api/v1/genes",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {
+            "q": "str, optional — gene keyword",
+            "chromosome": "str, optional — restrict to a chromosome",
+            "biotype": "str, optional — restrict to a biotype",
+            "assembly_id": "int, optional — restrict to a genome assembly",
+            "page": "int, default 1, clamped to [1, 1000000]",
+            "page_size": "int, default 20, clamped to [1, 100]",
+            "release_id": "int, optional — released data release to read "
+            "(sent as X-SoyMutDB-Release); omitted = the API's active release",
+        },
+        "outputs": {
+            "items": "list of {gene_id, name, chromosome, start, end, "
+            "biotype, assembly_name}",
+            "total": "int | None",
+            "page": "int",
+            "page_size": "int",
+        },
+    },
+    {
+        "name": "global_search",
+        "type": "read",
+        "description": "Cross-entity identifier search (genes, mutants, variants).",
+        "endpoint": "GET /api/v1/search",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {
+            "query": "str, required — the identifier or keyword to find",
+            "types": "str, optional — entity types filter",
+            "limit": "int, default 20, clamped to [1, 100]",
+            "release_id": "int, optional — released data release to read "
+            "(sent as X-SoyMutDB-Release); omitted = the API's active release",
+        },
+        "outputs": {
+            "query": "str",
+            "results": "list — released records the API matched",
+            "total": "int | None",
+            "next_cursor": "str | None — follow while not null",
+        },
+    },
+    {
+        "name": "search_suggest",
+        "type": "read",
+        "description": "Identifier autocomplete for the global search.",
+        "endpoint": "GET /api/v1/search/suggest",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {
+            "q": "str, required — the partial identifier",
+            "limit": "int, default 10, clamped to [1, 50]",
+            "release_id": "int, optional — released data release to read "
+            "(sent as X-SoyMutDB-Release); omitted = the API's active release",
+        },
+        "outputs": {
+            "q": "str",
+            "suggestions": "list — completion candidates",
+        },
+    },
+    {
+        "name": "variant_by_id",
+        "type": "read",
+        "description": "Look up one variant by its identifier.",
+        "endpoint": "GET /api/v1/variants/{variant_id}",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {
+            "variant_id": "str, required — a plain identifier; a path or "
+            "parent reference is refused",
+            "release_id": "int, optional — released data release to read "
+            "(sent as X-SoyMutDB-Release); omitted = the API's active release",
+        },
+        "outputs": {
+            "variant_id": "str | None",
+            "chromosome": "str | None",
+            "position": "int | None",
+            "ref_allele": "str | None",
+            "alt_allele": "str | None",
+            "variant_type": "str | None",
+            "impact": "str | None",
+            "assembly_name": "str | None — the coordinate namespace",
+            "mutant_line_public_id": "str | None",
+        },
+    },
+    {
+        "name": "featured_news",
+        "type": "read",
+        "description": "Featured published news articles.",
+        "endpoint": "GET /api/v1/news/featured",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {},
+        "outputs": {
+            "items": "list of {slug, title_en, title_zh, category, published_at}",
+        },
+    },
+    {
+        "name": "blast_databases",
+        "type": "read",
+        "description": "Catalogue of BLAST databases for the active release.",
+        "endpoint": "GET /api/v1/blast/databases",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {
+            "release_id": "int, optional — released data release to read "
+            "(sent as X-SoyMutDB-Release); omitted = the API's active release",
+        },
+        "outputs": {
+            "databases": "list of {id, name, kind, assembly, record_count}",
+        },
+    },
+    {
+        "name": "downloads_list",
+        "type": "read",
+        "description": "Catalogue of downloadable data files.",
+        "endpoint": "GET /api/v1/content/downloads",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {
+            "category": "str, optional — filter by download category",
+            "release_id": "int, optional — released data release to read "
+            "(sent as X-SoyMutDB-Release); omitted = the API's active release",
+        },
+        "outputs": {
+            "items": "list of {id, name, category, size_bytes, updated_at}",
+        },
+    },
+    {
+        "name": "news_detail",
+        "type": "read",
+        "description": "One published news article by slug.",
+        "endpoint": "GET /api/v1/news/{slug}",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {
+            "slug": "str, required — a plain slug; a path or parent "
+            "reference is refused; no release_id and no preview parameters "
+            "exist because the operation publishes neither",
+        },
+        "outputs": {
+            "slug": "str | None",
+            "title_en": "str | None",
+            "title_zh": "str | None",
+            "category": "str | None",
+            "published_at": "datetime (ISO string) | None",
+            "summary_en": "str | None",
+            "body": "str | None",
+        },
+    },
+    {
+        "name": "sequence_capabilities",
+        "type": "read",
+        "description": "Sequence engine capabilities: programs, genetic codes, "
+        "translational and format tools.",
+        "endpoint": "GET /api/v1/tools/sequence/capabilities",
+        "status": "implemented",
+        "auth": "public (API bearer forwarded when configured)",
+        "rate_limit": "global 60/min per client",
+        "inputs": {},
+        "outputs": {
+            "engine": "str | None",
+            "programs": "list",
+            "genetic_codes": "list",
+            "formats": "list",
         },
     },
 ]

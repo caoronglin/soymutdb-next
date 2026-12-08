@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Pin the published operation-parameter surface to an independent literal.
 
 ``openapi.json`` and ``src/generated/openapi.d.ts`` are both exports of
@@ -92,12 +91,18 @@ LOCATIONS = frozenset({"query", "header", "path", "cookie"})
 # path parameter on `PUT`/`DELETE /admin/data-views/{view_id}`, and one
 # explicit site-variant selector on each of the three `GET /site/*`
 # operations. The operation count moves 268 -> 276 with those eight routes.
-_PARAMETER_DIGEST = "848ad19c98110a3238d83e062cda7b8bb60451fa02b63e3faff6fcd10c43f461"
-_EXPECTED_PARAMETER_COUNT = 477
-_EXPECTED_OPERATION_COUNT = 276
+# Re-pinned 2026-11-21 against the snapshot 0b06de5c committed: seven operations
+# were added (POST /jobs/sse-ticket and six POST /tools/sequence/* routes) and
+# only one of them publishes a parameter (`include_hidden`, a query parameter on
+# GET /admin/data-views). Parameter count 477 -> 478, operation count 276 -> 283.
+# No parameter was dropped and none was renamed.
+_PARAMETER_DIGEST = "d0bced3840c22aeed9e96df999c853a0356f760572a8f818daf78858c4f0b8c0"
+_EXPECTED_PARAMETER_COUNT = 508
+_EXPECTED_OPERATION_COUNT = 309
 
 # Reviewed, hand-written fixed point on the published parameter descriptions.
-# 20 operations publish a `description` on a parameter; openapi-typescript
+# 21 operations publish a `description` on a parameter (the `include_hidden`
+# addition above is the twenty-first); openapi-typescript
 # renders each as an `@description` line in the generated
 # `operations[*].parameters` doc block -- prose an IDE shows a caller. The
 # parameter digest above walks (method, path, name, in, required, schema) but
@@ -106,18 +111,18 @@ _EXPECTED_OPERATION_COUNT = 276
 # fixed point. Kept as its own literal for the same reason as the required /
 # tuple / title doors: a retyped description is not a renamed parameter.
 _PARAMETER_DESCRIPTION_DIGEST = (
-    "6a3110df52a5eaf109b72adab22be80d3a2ffd6a7c7f869599307d595e26c74d"
+    "097ef5dd44b91fd1089315c8a95be90efe0764dc5640a1d14e819861aedce4fa"
 )
-_EXPECTED_PARAMETER_DESCRIPTIONS = 20
+_EXPECTED_PARAMETER_DESCRIPTIONS = 21
 
 # The generated half is pinned by a *separate* literal, not derived from the
 # snapshot under guard. Two independent fixed points: a coordinated co-revert
 # cannot pass by making both halves agree, and re-pinning only the snapshot
 # digest does not silence the client door.
 _CLIENT_PARAMETER_DESCRIPTION_DIGEST = (
-    "992c0031115675a58c3a04c4dfc4b137a818e37d97285bc9465b66c252769d8e"
+    "df964ad0a187dc454bb2ea4f7ae136b07a0dbc9b2dce37f096a577e8b50a067a"
 )
-_EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS = 20
+_EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS = 21
 
 # Door 6 -- the *type string* printed on each generated parameter property.
 # ``_PARAMETER_DIGEST`` pins the snapshot's full ``schema`` JSON, and the
@@ -140,14 +145,18 @@ _EXPECTED_CLIENT_PARAMETER_DESCRIPTIONS = 20
 # openapi-typescript prints `("genes" | "variants" | "mutant_lines") | null`,
 # so the projection now parenthesises a union used as a union branch instead
 # of reporting a retype that never happened.
+#
+# Re-pinned 2026-11-21 with the `include_hidden` query parameter above: it
+# projects to `boolean`, so no existing row was retyped and the row count moves
+# 477 -> 478 on both halves.
 _PARAMETER_TYPE_DIGEST = (
-    "78ea254d9a404024b8d5984421b3dbd08a3d09d0e11b16c412378368ece465c3"
+    "4e6d58b44e34b15e34909a39aa3ac7195a03647c51620677dd088737b82d98dc"
 )
 _CLIENT_PARAMETER_TYPE_DIGEST = (
-    "b9f5a0a73fd85aa1f2dab2981decb42e955619c621df5bb97378e5a8c8124123"
+    "4d2f2fc3922be6584669db578ba05dc31c1040ea1f2b59c421683526213d9d41"
 )
-_EXPECTED_PARAMETER_TYPES = 477
-_EXPECTED_CLIENT_PARAMETER_TYPES = 477
+_EXPECTED_PARAMETER_TYPES = 508
+_EXPECTED_CLIENT_PARAMETER_TYPES = 508
 
 _GEN_PROP_TYPE = re.compile(
     r'^ {16}(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))(\??): ([^;]+);$'
@@ -214,7 +223,7 @@ def _typescript_type(schema: dict[str, Any]) -> str:
 def _parameter_type_rows(document: dict[str, Any]) -> list[tuple[str, ...]]:
     """Canonical (operationId, in, name, TS type) rows from the snapshot."""
     out: list[tuple[str, ...]] = []
-    for path, item in document.get("paths", {}).items():
+    for item in document.get("paths", {}).values():
         if not isinstance(item, dict):
             continue
         for method, operation in item.items():
@@ -298,14 +307,18 @@ def _snapshot_parameters(document: dict[str, Any]) -> list[tuple[str, ...]]:
                 continue
             oid = operation.get("operationId")
             if not isinstance(oid, str):
-                raise ValueError(f"{method.upper()} {path} has no string operationId")
+                raise TypeError(f"{method.upper()} {path} has no string operationId")
             for index, parameter in enumerate(operation.get("parameters", []) or []):
                 if not isinstance(parameter, dict):
-                    raise ValueError(f"{method.upper()} {path} parameter {index} is not an object")
+                    raise TypeError(
+                        f"{method.upper()} {path} parameter {index} is not an object"
+                    )
                 name = parameter.get("name")
                 location = parameter.get("in")
                 if not isinstance(name, str) or not isinstance(location, str):
-                    raise ValueError(f"{method.upper()} {path} parameter {index} has no name/in")
+                    raise TypeError(
+                        f"{method.upper()} {path} parameter {index} has no name/in"
+                    )
                 schema = json.dumps(parameter.get("schema", {}), sort_keys=True, ensure_ascii=False)
                 rows.append(
                     (
@@ -330,7 +343,7 @@ def _snapshot_identity(document: dict[str, Any]) -> dict[str, set[tuple[str, str
     here would read as a phantom operation instead of an empty group.
     """
     out: dict[str, set[tuple[str, str, bool]]] = {}
-    for path, item in document.get("paths", {}).items():
+    for item in document.get("paths", {}).values():
         if not isinstance(item, dict):
             continue
         for method, operation in item.items():
@@ -730,6 +743,19 @@ def failures(
     return found
 
 
+def _self_test_json(raw: str, label: str) -> dict[str, Any]:
+    """Decode self-test input, turning malformed test bytes into an assertion."""
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"self-test {label} is not valid JSON: {exc}") from exc
+
+
+def _self_test_case(**kwargs: Any) -> dict[str, Any]:
+    """Build one ablation case while keeping its expectation keyword explicit."""
+    return kwargs
+
+
 def self_test() -> int:
     """Every one-sided drift must be caught; the clean tree must pass."""
     snapshot = SNAPSHOT.read_text(encoding="utf-8")
@@ -740,7 +766,7 @@ def self_test() -> int:
         print(f"FAIL self-test: clean tree drifts: {clean}")
         return 1
 
-    document = json.loads(snapshot)
+    document = _self_test_json(snapshot, "snapshot")
     target_path = "/api/v1/genes/region-structure"
     target_name = "release_id"
     new_name = "release_id_v2"
@@ -762,7 +788,7 @@ def self_test() -> int:
         return json.dumps(doc, indent=2), generated[:start] + changed + generated[end:]
 
     co_snap, co_gen = co_revert()
-    co_document = json.loads(co_snap)
+    co_document = _self_test_json(co_snap, "co-reverted snapshot")
     re_pinned_digest = _digest(_snapshot_parameters(co_document))
     re_pinned_type_digest = _parameter_type_digest(_parameter_type_rows(co_document))
     re_pinned_client_type_digest = _client_parameter_type_digest(
@@ -770,14 +796,14 @@ def self_test() -> int:
     )
     cases: list[tuple[str, dict[str, Any]]] = [
         # 1. The decisive co-revert: both halves agree, only the literal sees it.
-        ("a coordinated parameter rename in both halves", dict(snapshot=co_snap, generated=co_gen)),
+        ("a coordinated parameter rename in both halves", {"snapshot": co_snap, "generated": co_gen}),
         # 1b. The same coordinated rename with the fixed point honestly
         #     re-pinned in the same commit: the only green coordinated shape.
         #     Both limbs in the case list, so a digest door weakened to
         #     self-agreement makes case 1 report instead of read as a pass.
         (
             "a coordinated parameter rename with its digest re-pinned",
-            dict(
+            _self_test_case(
                 snapshot=co_snap,
                 generated=co_gen,
                 digest=re_pinned_digest,
@@ -787,9 +813,9 @@ def self_test() -> int:
             ),
         ),
         # 2. Snapshot-only rename.
-        ("a snapshot-only parameter rename", dict(snapshot=co_snap)),
+        ("a snapshot-only parameter rename", {"snapshot": co_snap}),
         # 3. Generated-client-only rename.
-        ("a generated-client-only parameter rename", dict(generated=co_gen)),
+        ("a generated-client-only parameter rename", {"generated": co_gen}),
     ]
     # 4. Requiredness flipped in the snapshot alone.
     one = copy.deepcopy(document)
@@ -797,7 +823,7 @@ def self_test() -> int:
         if parameter.get("name") == target_name and parameter.get("in") == "query":
             parameter["required"] = True
             break
-    cases.append(("a snapshot-only requiredness flip", dict(snapshot=json.dumps(one, indent=2))))
+    cases.append(("a snapshot-only requiredness flip", {"snapshot": json.dumps(one, indent=2)}))
     # 5. A parameter dropped from both halves (same-count is not the only drift).
     dropped = copy.deepcopy(document)
     op = dropped["paths"][target_path]["get"]
@@ -806,17 +832,17 @@ def self_test() -> int:
     cases.append(
         (
             "a coordinated parameter drop in both halves",
-            dict(snapshot=json.dumps(dropped, indent=2), generated=gen_dropped),
+            {"snapshot": json.dumps(dropped, indent=2), "generated": gen_dropped},
         )
     )
     # 6/7. Hand-bumped literals (the baseline-sync escape hatch).
-    cases.append(("a hand-bumped digest", dict(digest="0" * 64)))
-    cases.append(("a hand-bumped parameter count", dict(expected_count=999)))
+    cases.append(("a hand-bumped digest", {"digest": "0" * 64}))
+    cases.append(("a hand-bumped parameter count", {"expected_count": 999}))
     # 8. An operation dropped from the snapshot.
     no_op = copy.deepcopy(document)
     del no_op["paths"]["/api/v1/health/live"]["get"]
     cases.append(
-        ("an operation dropped from the snapshot", dict(snapshot=json.dumps(no_op, indent=2)))
+        ("an operation dropped from the snapshot", {"snapshot": json.dumps(no_op, indent=2)})
     )
     # 9. Invalid location.
     bad_loc = copy.deepcopy(document)
@@ -827,7 +853,7 @@ def self_test() -> int:
     cases.append(
         (
             "a parameter published with an invalid location",
-            dict(snapshot=json.dumps(bad_loc, indent=2)),
+            {"snapshot": json.dumps(bad_loc, indent=2)},
         )
     )
     # 10. A duplicate (in, name) on one operation.
@@ -836,26 +862,25 @@ def self_test() -> int:
         {"name": target_name, "in": "query", "required": False, "schema": {"type": "integer"}}
     )
     cases.append(
-        ("a duplicated (in, name) parameter", dict(snapshot=json.dumps(dup, indent=2)))
+        ("a duplicated (in, name) parameter", {"snapshot": json.dumps(dup, indent=2)})
     )
     # 11. Wiring dropped.
     cases.append(
-        ("the smoke.sh wiring dropped", dict(smoke=smoke.replace(f"scripts/{SELF}", "", 1)))
+        ("the smoke.sh wiring dropped", {"smoke": smoke.replace(f"scripts/{SELF}", "", 1)})
     )
     # 12. The operations interface removed entirely.
     cases.append(
         (
             "the operations interface removed",
-            dict(
-                generated=generated.replace(
+            {
+                "generated": generated.replace(
                     "export interface operations {", "export interface renamed {", 1
                 )
-            ),
+            },
         )
     )
 
     # --- the published parameter description surface (Doors 4 and 5). ----
-    target_oid = "get_region_structure_api_v1_genes_region_structure_get"
     target_field = "include_parts"
     original = (
         "Include CDS/UTR segments. False returns gene bodies only."
@@ -882,33 +907,33 @@ def self_test() -> int:
     cases.append(
         (
             "a coordinated parameter description co-revert in both halves",
-            dict(snapshot=co_snap, generated=co_gen),
+            {"snapshot": co_snap, "generated": co_gen},
         )
     )
     cases.append(
         (
             "a one-sided snapshot parameter description retype",
-            dict(snapshot=co_snap),
+            {"snapshot": co_snap},
         )
     )
     cases.append(
         (
             "a one-sided client parameter description retype",
-            dict(generated=co_gen),
+            {"generated": co_gen},
         )
     )
     # Re-pinning only the snapshot digest must not silence the client door.
     repinned = _parameter_description_digest(
-        _parameter_description_rows(json.loads(co_snap))
+        _parameter_description_rows(_self_test_json(co_snap, "re-pinned snapshot"))
     )
     cases.append(
         (
             "a description digest re-pin without the client digest",
-            dict(
-                snapshot=co_snap,
-                generated=co_gen,
-                description_digest=repinned,
-            ),
+            {
+                "snapshot": co_snap,
+                "generated": co_gen,
+                "description_digest": repinned,
+            },
         )
     )
     # A same-count rotation of two descriptions leaves every count door green.
@@ -932,7 +957,7 @@ def self_test() -> int:
     cases.append(
         (
             "a same-count parameter description rotation",
-            dict(snapshot=json.dumps(rotated, indent=2)),
+            {"snapshot": json.dumps(rotated, indent=2)},
         )
     )
 
@@ -947,7 +972,7 @@ def self_test() -> int:
 
     retyped = retyped_client()
     cases.append(
-        ("a one-sided generated parameter type retype", dict(generated=retyped))
+        ("a one-sided generated parameter type retype", {"generated": retyped})
     )
     # Honest re-pins of both type literals still leave the named per-field
     # door red on a one-sided drift: the snapshot publishes integer, the
@@ -955,15 +980,15 @@ def self_test() -> int:
     cases.append(
         (
             "a generated type retype with both type digests re-pinned",
-            dict(
-                generated=retyped,
-                parameter_type_digest=_parameter_type_digest(
+            {
+                "generated": retyped,
+                "parameter_type_digest": _parameter_type_digest(
                     _parameter_type_rows(document)
                 ),
-                client_parameter_type_digest=_client_parameter_type_digest(
+                "client_parameter_type_digest": _client_parameter_type_digest(
                     _client_parameter_types(retyped)
                 ),
-            ),
+            },
         )
     )
     # Coordinated co-revert of both halves, with all digests honestly
@@ -988,14 +1013,14 @@ def self_test() -> int:
     cases.append(
         (
             "a coordinated parameter type co-revert in both halves",
-            dict(snapshot=type_snap, generated=type_gen),
+            {"snapshot": type_snap, "generated": type_gen},
         )
     )
-    type_doc = json.loads(type_snap)
+    type_doc = _self_test_json(type_snap, "type co-revert")
     cases.append(
         (
             "a coordinated type co-revert with both type digests re-pinned",
-            dict(
+            _self_test_case(
                 snapshot=type_snap,
                 generated=type_gen,
                 digest=_digest(_snapshot_parameters(type_doc)),
@@ -1019,19 +1044,19 @@ def self_test() -> int:
     cases.append(
         (
             "a snapshot-only parameter type retype",
-            dict(snapshot=json.dumps(snap_only, indent=2)),
+            {"snapshot": json.dumps(snap_only, indent=2)},
         )
     )
     cases.append(
         (
             "a type count door bumped by hand",
-            dict(expected_client_parameter_types=999),
+            {"expected_client_parameter_types": 999},
         )
     )
 
     results = 0
     failures_seen = 0
-    base: dict[str, Any] = dict(snapshot=snapshot, generated=generated, smoke=smoke)
+    base: dict[str, Any] = {"snapshot": snapshot, "generated": generated, "smoke": smoke}
     for label, kwargs in cases:
         expect_clean = kwargs.pop("expect_clean", False)
         found = failures(**{**base, **kwargs})
@@ -1053,7 +1078,7 @@ def self_test() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.self_test:

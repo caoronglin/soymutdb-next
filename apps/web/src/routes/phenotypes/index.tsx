@@ -225,7 +225,7 @@ function PhenotypesIndex() {
 
   if (linesQuery.isError) {
     return (
-      <main className="container-prose py-10 md:py-14">
+      <div className="container-prose py-10 md:py-14">
         <Empty
           description={
             <span>
@@ -236,13 +236,13 @@ function PhenotypesIndex() {
             </span>
           }
         />
-      </main>
+      </div>
     );
   }
 
   return (
     <FadeUp>
-      <main className="container-prose py-10 md:py-14" data-testid="phenotypes-index">
+      <div className="container-prose py-10 md:py-14" data-testid="phenotypes-index">
         <header>
           <p className="eyebrow">{t("phenotypes.eyebrow")}</p>
           <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight">
@@ -405,7 +405,7 @@ function PhenotypesIndex() {
             </>
           )}
         </section>
-      </main>
+      </div>
     </FadeUp>
   );
 }

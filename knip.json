@@ -52,7 +52,9 @@
       "entry": [
         "playwright*.config.ts",
         "tests/*.spec.ts",
-        "*.mjs"
+        "*.mjs",
+        "artifact-freshness.ts",
+        "global-setup-artifact.ts"
       ],
       "project": [
         "**/*.ts",

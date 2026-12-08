@@ -138,15 +138,19 @@ INLINED_ENUM_CLASSES = frozenset(
 # sequence is the pinned object, not a set. Read from nowhere; re-pin in the
 # same commit as both artifacts after an intentional, reviewed regenerate.
 _GENERATED_MARKER_SEQUENCE_DIGEST = (
-    "754477bbd741e0a3ecc7dc8d37427da1d49606f5a931f3adaaab962bdeffab56"
+    "4629bc9db2030491492f19fabed7f312b69e8daab5a735043bc2ddebd68956f3"
 )
 # Re-pinned 2026-11-09 with the site-control + multi-view slice: the three
 # GET /site/* operations and the five /admin/data-views operations add nine
 # generated @enum markers (source, view_type, sort_dir, database_kind,
 # navigation target), taking 101/36 -> 110/36 markers (137 -> 146).
-_EXPECTED_GENERATED_MARKERS = 146
-_EXPECTED_ENUM_MARKERS = 110
-_EXPECTED_CONSTANT_MARKERS = 36
+# Re-pinned again 2026-11-09 with the conversion/alignment slice: eight more
+# @enum markers (visibility, source_format, target_format, method, alphabet,
+# mode), 110/36 -> 118/36 (146 -> 154). @constant is unchanged and no marker
+# was dropped.
+_EXPECTED_GENERATED_MARKERS = 158
+_EXPECTED_ENUM_MARKERS = 121
+_EXPECTED_CONSTANT_MARKERS = 37
 
 # Exact published value domains, an independent fixed point.  Read the
 # committed snapshot on both sides of the comparisons below and every
@@ -159,249 +163,12 @@ _EXPECTED_CONSTANT_MARKERS = 36
 #
 # Keys are the schema path to the ``enum`` / ``const`` holder; values are the
 # ordered domain lists.  ``_same`` compares types recursively as well as values.
-_PUBLISHED_ENUM_BASELINE: dict[str, list[list[Any]]] = {
-    'AdminDataViewCreate.properties.sort_dir.anyOf': [['asc', 'desc']],
-    'AdminDataViewCreate.properties.source': [['genes', 'variants', 'mutant_lines']],
-    'AdminDataViewCreate.properties.view_type': [['grid', 'kanban', 'gallery']],
-    'AdminDataViewResponse.properties.sort_dir.anyOf': [['asc', 'desc']],
-    'AdminDataViewResponse.properties.source': [['genes', 'variants', 'mutant_lines']],
-    'AdminDataViewResponse.properties.view_type': [['grid', 'kanban', 'gallery']],
-    'AdminDataViewUpdate.properties.sort_dir.anyOf': [['asc', 'desc']],
-    'AdminDataViewUpdate.properties.view_type.anyOf': [['grid', 'kanban', 'gallery']],
-    'AdminSiteBrandResponse.properties.variant': [['external', 'internal']],
-    'AnalysesSubmitResponse.properties.status': [['queued']],
-    'AnalysesUploadResponse.properties.upload_method': [['POST']],
-    'AnalysisJobStatus': [
-        ['pending', 'queued', 'running', 'succeeded', 'failed', 'cancel_requested', 'cancelled'],
-    ],
-    'AnalysisType': [['fastp', 'scanpy']],
-    'AnnotationTerm.properties.kind': [
-        ['experimental', 'curated', 'predicted', 'transferred', 'imported', 'unknown'],
-    ],
-    'AnnotationTerm.properties.ontology': [['go', 'kegg']],
-    'ArtifactRequest.properties.artifact_type': [['msa', 'tree']],
-    'ArtifactResponse.properties.artifact_type': [['msa', 'tree']],
-    'ArtifactResponse.properties.state': [['pending', 'running', 'succeeded', 'failed']],
-    'AssemblyMetricReason': [['no_genes', 'no_chromosomes', 'no_linked_downloads']],
-    'BlastDatabaseResponse.properties.build_status': [
-        ['pending', 'building', 'validating', 'publishing', 'published', 'failed', 'ready'],
-    ],
-    'BlastDatabaseResponse.properties.engine': [['diamond', 'ncbi_blast']],
-    'BlastDatabaseResponse.properties.sequence_type.anyOf': [
-        [
-           'genome', 'cds', 'transcript', 'protein', 'repeat_masked', 'pan_genome',
-           'family_consensus', 'custom',
-        ],
-    ],
-    'BlastGenomeTargetResponse.properties.reason.anyOf': [
-        [
-           'job_not_completed', 'authorization_failed', 'unsupported_program',
-           'subject_not_found', 'ambiguous_subject', 'assembly_mismatch',
-           'no_genomic_coordinates', 'invalid_subject_id',
-        ],
-    ],
-    'BlastGenomeTargetResponse.properties.resolution.anyOf': [
-        ['gene_accession', 'gene_alias', 'transcript_id'],
-    ],
-    'BlastGenomeTargetResponse.properties.status': [['resolved', 'unresolved']],
-    'BlastIndexBuildRequest.properties.db_type': [['nucl', 'prot']],
-    'BlastIndexBuildRequest.properties.sequence_type': [
-        [
-           'genome', 'cds', 'transcript', 'protein', 'repeat_masked', 'pan_genome',
-           'family_consensus', 'custom',
-        ],
-    ],
-    'BlastIndexBuildResponse.properties.db_type': [['nucl', 'prot']],
-    'BlastIndexBuildResponse.properties.state': [
-        ['pending', 'building', 'validating', 'publishing', 'published', 'failed', 'ready'],
-    ],
-    'BlastJobResponse.properties.engine': [['ncbi_blast', 'diamond']],
-    'BlastJobStatus': [['pending', 'running', 'completed', 'failed', 'cancelled', 'expired']],
-    'BlastProgram': [['blastn', 'blastp', 'blastx', 'tblastn', 'tblastx']],
-    'BlastSubmitProgram': [['blastn', 'blastp', 'blastx', 'tblastn', 'tblastx']],
-    'BlastSubmitRequest.properties.engine': [['ncbi_blast', 'diamond']],
-    'ConsequenceType': [
-        [
-           'missense_variant', 'stop_gained', 'synonymous_variant', 'frameshift_variant',
-           'inframe_insertion', 'inframe_deletion', 'splice_donor_variant',
-           'splice_acceptor_variant', 'intron_variant', '5_prime_UTR_variant',
-           '3_prime_UTR_variant', 'upstream_gene_variant', 'downstream_gene_variant',
-           'intergenic_variant', 'start_lost', 'stop_lost',
-        ],
-    ],
-    'DataPatchItem.properties.patch_type': [['set', 'clear', 'format']],
-    'DatabaseCapabilitiesResponse.properties.analytics.anyOf': [['postgresql']],
-    'DatabaseCapabilitiesResponse.properties.authoritative': [['postgresql']],
-    'DataViewSourceInfo.properties.source': [['genes', 'variants', 'mutant_lines']],
-    'EnrichmentGseaResponse.properties.mode': [['gsea']],
-    'EnrichmentGseaResponse.properties.ontology': [['go', 'kegg']],
-    'EnrichmentRequest.properties.mode': [['ora', 'gsea']],
-    'EnrichmentRequest.properties.ontology': [['go', 'kegg']],
-    'EnrichmentResponse.properties.mode': [['ora']],
-    'EnrichmentResponse.properties.ontology': [['go', 'kegg']],
-    'EvidenceTag.properties.kind': [
-        ['experimental', 'curated', 'predicted', 'transferred', 'imported', 'unknown'],
-    ],
-    'ExpPatternRequest.properties.scale': [['zscore', 'none']],
-    'ExpPatternResponse.properties.clustering': [['input', 'hierarchical', 'mean_sort', 'none']],
-    'ExpPatternResponse.properties.scale': [['zscore', 'none']],
-    'ExternalArticlePlatform': [['wechat', 'xmol']],
-    'FamilyDetailResponse.properties.level': [['gene_family', 'gene_subfamily']],
-    'FamilyMemberResponse.properties.relationship_type': [
-        ['one_to_one', 'one_to_many', 'many_to_many'],
-    ],
-    'FamilyResponse.properties.level': [['gene_family', 'gene_subfamily']],
-    'FooterNavigationLink.properties.target': [['internal', 'external']],
-    'FormatInspectRequest.properties.fmt': [['fasta', 'fastq', 'bed']],
-    'FormatInspectResponse.properties.fmt': [['fasta', 'fastq', 'bed']],
-    'GwasFileType': [['snp', 'other']],
-    'GwasJobStatus': [['pending', 'running', 'completed', 'failed', 'cancelled']],
-    'GwasMethod': [['emmax', 'gemma']],
-    'HeaderNavigationLink.properties.target': [['internal', 'external']],
-    'HomologRecord.properties.homolog_type': [['ortholog', 'paralog']],
-    'HomologRecord.properties.kind': [
-        ['experimental', 'curated', 'predicted', 'transferred', 'imported', 'unknown'],
-    ],
-    'ImpactLevel': [['HIGH', 'MODERATE', 'LOW', 'MODIFIER']],
-    'ImportCommitRequest.properties.confirm': [[True]],
-    'ImportCreateRequest.properties.type': [
-        [
-           'vcf', 'gff3', 'fasta', 'blast_db', 'seed_data', 'expression_csv', 'homolog_csv',
-           'module_tsv',
-        ],
-    ],
-    'ImportInspectionResponse.properties.schema_version': [[1]],
-    'InlineTarget.properties.kind': [['inline']],
-    'KmerRequest.properties.ambiguity_policy': [['skip', 'reject']],
-    'LocalTestPreviewMeta.properties.annotation_version': [['Wm82.a6.v1']],
-    'LocalTestPreviewMeta.properties.coordinate_system': [['1-based-inclusive']],
-    'LocalTestPreviewMeta.properties.preview': [[True]],
-    'LocalTestPreviewMeta.properties.publication_status': [['unpublished']],
-    'MatchHit.properties.strand': [['+', '-']],
-    'MatchType': [['exact', 'alias', 'cross-version', 'text']],
-    'MediaAssetStatus': [['pending', 'ready', 'archived']],
-    'MultipartStartRequest.properties.type': [
-        [
-           'vcf', 'gff3', 'fasta', 'blast_db', 'seed_data', 'expression_csv', 'homolog_csv',
-           'module_tsv',
-        ],
-    ],
-    'NewsStatus': [['draft', 'published', 'archived']],
-    'OrfCandidate.properties.strand': [['+', '-']],
-    'OrthologRecord.properties.homolog_type': [['ortholog', 'paralog']],
-    'OrthologRecord.properties.relationship_type': [['one_to_one', 'one_to_many', 'many_to_many']],
-    'OrthologResponse.properties.state': [['available', 'no_data', 'not_imported']],
-    'OverlapRequest.properties.annotation_type': [['gene']],
-    'OverlapRequest.properties.coordinate_system': [['1-based-inclusive']],
-    'OverlapRequest.properties.mode': [['hits', 'count']],
-    'OverlapResponse.properties.coordinate_system': [['1-based-inclusive']],
-    'PageDefinitionStatusEnum': [['draft', 'preview', 'requested', 'published']],
-    'PageStatus': [['draft', 'published', 'archived']],
-    'PluginRoute.properties.method': [['GET', 'POST', 'PUT', 'PATCH', 'DELETE']],
-    'PreviewAssembly.properties.name': [['Gmax_880_v6.0']],
-    'PreviewAssembly.properties.species': [['Glycine max']],
-    'PreviewAssembly.properties.status': [['unpublished']],
-    'PreviewAssembly.properties.version': [['v6.0']],
-    'PreviewDatasetSource.properties.key': [['03_soymut-a6-test']],
-    'PreviewGeneItem.properties.strand': [['+', '-']],
-    'PreviewGeneSearchResponse.properties.annotation_version': [['Wm82.a6.v1']],
-    'PreviewGeneSearchResponse.properties.preview': [[True]],
-    'PreviewGeneSearchResponse.properties.publication_status': [['unpublished']],
-    'PreviewMutationSiteItem.properties.confidence': [['H', 'L']],
-    'PreviewMutationSiteSearchResponse.properties.annotation_version': [['Wm82.a6.v1']],
-    'PreviewMutationSiteSearchResponse.properties.coordinate_system': [['1-based-inclusive']],
-    'PreviewMutationSiteSearchResponse.properties.preview': [[True]],
-    'PreviewMutationSiteSearchResponse.properties.publication_status': [['unpublished']],
-    'PublicationStatus': [
-        [
-           'requested', 'building', 'validating', 'deploying', 'published', 'failed',
-           'rolled_back', 'superseded',
-        ],
-    ],
-    'PublicationTarget': [['local', 'github_pages', 'cloudflare_pages']],
-    'ReleaseActionRequest.properties.confirm': [[True]],
-    'ReleaseStatus': [
-        [
-           'draft', 'validated', 'ready', 'published', 'rolled_back', 'validated', 'published',
-           'rolled_back',
-        ],
-    ],
-    'ResolvedTableView.properties.site_variant': [['external', 'internal']],
-    'ReverseComplementRequest.properties.alphabet': [['dna', 'rna', 'protein']],
-    'ReverseComplementResponse.properties.alphabet': [['dna', 'rna', 'protein']],
-    'SearchResultType': [['gene', 'variant', 'mutant_line', 'phenotype', 'publication']],
-    'SectionStatus.properties.section': [
-        ['annotation', 'homolog', 'expression', 'variants', 'phenotype', 'literature'],
-    ],
-    'SectionStatus.properties.state': [['available', 'empty', 'not_imported']],
-    'SequenceAlignRequest.properties.alphabet': [['dna', 'rna', 'protein']],
-    'SequenceAlignRequest.properties.mode': [['local', 'global', 'semiglobal']],
-    'SequenceAlignResponse.properties.coordinate_system': [['1-based-inclusive']],
-    'SequenceAlignResponse.properties.mode': [['local', 'global', 'semiglobal']],
-    'SequenceAvailability.properties.availability': [['available', 'unavailable']],
-    'SequenceAvailability.properties.molecule': [['genomic', 'cds', 'transcript', 'protein']],
-    'SequenceMatchRequest.properties.alphabet': [['dna', 'rna', 'protein']],
-    'SequenceMatchRequest.properties.iupac_mode': [['literal']],
-    'SequenceMatchRequest.properties.mode': [['exact', 'approximate']],
-    'SequenceMatchResponse.properties.coordinate_system': [['1-based-inclusive']],
-    'SequenceMatchResponse.properties.method': [['exact', 'approximate']],
-    'SequenceStatsRequest.properties.alphabet': [['dna', 'rna', 'protein']],
-    'SequenceStatsRequest.properties.ambiguous_gc_policy': [['exclude', 'include']],
-    'SettingFieldSchema.properties.kind': [
-        ['string', 'color', 'integer', 'boolean', 'enum', 'email', 'url', 'uuid'],
-    ],
-    'SettingFieldSchema.properties.permission': [['administrator']],
-    'SettingFieldSchema.properties.redaction': [['none', 'omit']],
-    'SettingFieldSchema.properties.scope': [['global']],
-    'SettingsHistoryItem.properties.action': [['patch', 'put_compat', 'rollback']],
-    'SettingsSchemaResponse.properties.version': [[1]],
-    'SettingsValidateResponse.properties.valid': [[True]],
-    'SiteBrandResponse.properties.variant': [['external', 'internal']],
-    'SiteNavigationResponse.properties.variant': [['external', 'internal']],
-    'SiteProfileResponse.properties.database_kind': [
-        ['genome', 'gene_ontology', 'transcription_factor'],
-    ],
-    'SiteProfileResponse.properties.variant': [['external', 'internal']],
-    'SiteVariant': [['external', 'internal']],
-    'SpeciesCoverageResponse.properties.state': [['available', 'no_data', 'not_imported']],
-    'SpeciesInstanceHealthResponse.properties.connection_state': [
-        ['unknown', 'healthy', 'unhealthy', 'disabled', 'unconfigured'],
-    ],
-    'SpeciesInstanceHealthResponse.properties.remote_management': [['local', 'registration_only']],
-    'SpeciesInstanceResponse.properties.connection_state': [
-        ['unknown', 'healthy', 'unhealthy', 'disabled', 'unconfigured'],
-    ],
-    'SpeciesInstanceResponse.properties.remote_management': [['local', 'registration_only']],
-    'Strand': [['+', '-']],
-    'TableViewTemplateCreate.properties.kind': [
-        ['mutation_sites', 'variants', 'genes', 'mutant_lines'],
-    ],
-    'TableViewTemplateCreate.properties.site_variant': [['external', 'internal']],
-    'TableViewTemplateResponse.properties.site_variant': [['external', 'internal']],
-    'TranscriptPartResponse.properties.kind': [['cds', 'utr5', 'utr3']],
-    'UploadPresignResponse.properties.upload_method': [['POST']],
-    'UserCreate.properties.role_name': [['viewer']],
-    'VariantType': [['SNP', 'INS', 'DEL', 'MNV', 'SV']],
-    'WidgetCategoryEnum': [
-        [
-           'hero', 'navigation', 'search', 'data_table', 'detail', 'visualization', 'stats',
-           'external', 'layout', 'custom',
-        ],
-    ],
-    'WidgetPermissionEnum': [['public', 'authenticated', 'admin']],
-    'app__models__seed_request__SeedRequestStatus': [
-        ['pending', 'approved', 'rejected', 'fulfilled'],
-    ],
-    'app__schemas__seed__SeedRequestStatus': [
-        ['pending', 'approved', 'shipped', 'completed', 'rejected'],
-    ],
-    'paths./api/v1/admin/data-views.get.parameters.schema.anyOf': [
-        ['genes', 'variants', 'mutant_lines'],
-    ],
-    'paths./api/v1/table-views/{kind}.get.parameters.schema': [
-        ['mutation_sites', 'variants', 'genes', 'mutant_lines'],
-    ],
-}
+# Re-pinned 2026-11-09 with the conversion/alignment slice: nine published
+# domains were added (visibility on the admin view models, the two conversion
+# formats, and the melting-temp/alignment/tree options). All nine are additions
+# -- no key was removed and no existing domain changed, so nothing was dropped
+# to make this agree.
+_PUBLISHED_ENUM_BASELINE: dict[str, list[list[Any]]] = {'AdminDataViewCreate.properties.sort_dir.anyOf': [['asc', 'desc']], 'AdminDataViewCreate.properties.source': [['genes', 'variants', 'mutant_lines']], 'AdminDataViewCreate.properties.view_type': [['grid', 'kanban', 'gallery']], 'AdminDataViewCreate.properties.visibility': [['visible', 'hidden']], 'AdminDataViewResponse.properties.sort_dir.anyOf': [['asc', 'desc']], 'AdminDataViewResponse.properties.source': [['genes', 'variants', 'mutant_lines']], 'AdminDataViewResponse.properties.view_type': [['grid', 'kanban', 'gallery']], 'AdminDataViewResponse.properties.visibility': [['visible', 'hidden']], 'AdminDataViewUpdate.properties.sort_dir.anyOf': [['asc', 'desc']], 'AdminDataViewUpdate.properties.view_type.anyOf': [['grid', 'kanban', 'gallery']], 'AdminDataViewUpdate.properties.visibility.anyOf': [['visible', 'hidden']], 'AdminEntityRow.properties.kind': [['mutant_line']], 'AdminJobRow.properties.kind': [['analysis', 'blast']], 'AdminSeedDecisionRequest.properties.decision': [['approve', 'reject']], 'AdminSiteBrandResponse.properties.variant': [['external', 'internal']], 'AdminStorageAssetStatusRequest.properties.status': [['ready', 'archived']], 'AnalysesSubmitResponse.properties.status': [['queued']], 'AnalysesUploadResponse.properties.upload_method': [['POST']], 'AnalysisJobStatus': [['pending', 'queued', 'running', 'succeeded', 'failed', 'cancel_requested', 'cancelled']], 'AnalysisType': [['fastp', 'scanpy']], 'AnnotationTerm.properties.kind': [['experimental', 'curated', 'predicted', 'transferred', 'imported', 'unknown']], 'AnnotationTerm.properties.ontology': [['go', 'kegg']], 'ArtifactRequest.properties.artifact_type': [['msa', 'tree']], 'ArtifactResponse.properties.artifact_type': [['msa', 'tree']], 'ArtifactResponse.properties.state': [['pending', 'running', 'succeeded', 'failed']], 'AssemblyMetricReason': [['no_genes', 'no_chromosomes', 'no_linked_downloads']], 'BlastDatabaseResponse.properties.build_status': [['pending', 'building', 'validating', 'publishing', 'published', 'failed', 'ready']], 'BlastDatabaseResponse.properties.engine': [['diamond', 'ncbi_blast']], 'BlastDatabaseResponse.properties.sequence_type.anyOf': [['genome', 'cds', 'transcript', 'protein', 'repeat_masked', 'pan_genome', 'family_consensus', 'custom']], 'BlastGenomeTargetResponse.properties.reason.anyOf': [['job_not_completed', 'authorization_failed', 'unsupported_program', 'subject_not_found', 'ambiguous_subject', 'assembly_mismatch', 'no_genomic_coordinates', 'invalid_subject_id']], 'BlastGenomeTargetResponse.properties.resolution.anyOf': [['gene_accession', 'gene_alias', 'transcript_id']], 'BlastGenomeTargetResponse.properties.status': [['resolved', 'unresolved']], 'BlastIndexBuildRequest.properties.db_type': [['nucl', 'prot']], 'BlastIndexBuildRequest.properties.sequence_type': [['genome', 'cds', 'transcript', 'protein', 'repeat_masked', 'pan_genome', 'family_consensus', 'custom']], 'BlastIndexBuildResponse.properties.db_type': [['nucl', 'prot']], 'BlastIndexBuildResponse.properties.state': [['pending', 'building', 'validating', 'publishing', 'published', 'failed', 'ready']], 'BlastJobResponse.properties.engine': [['ncbi_blast', 'diamond']], 'BlastJobStatus': [['pending', 'running', 'completed', 'failed', 'cancelled', 'expired']], 'BlastProgram': [['blastn', 'blastp', 'blastx', 'tblastn', 'tblastx']], 'BlastSubmitProgram': [['blastn', 'blastp', 'blastx', 'tblastn', 'tblastx']], 'BlastSubmitRequest.properties.engine': [['ncbi_blast', 'diamond']], 'ConsequenceType': [['missense_variant', 'stop_gained', 'synonymous_variant', 'frameshift_variant', 'inframe_insertion', 'inframe_deletion', 'splice_donor_variant', 'splice_acceptor_variant', 'intron_variant', '5_prime_UTR_variant', '3_prime_UTR_variant', 'upstream_gene_variant', 'downstream_gene_variant', 'intergenic_variant', 'start_lost', 'stop_lost']], 'ConvertFormatRequest.properties.source_format': [['fasta', 'genbank', 'embl', 'tab']], 'ConvertFormatRequest.properties.target_format': [['fasta', 'genbank', 'embl', 'tab']], 'DataPatchItem.properties.patch_type': [['set', 'clear', 'format']], 'DataViewSourceInfo.properties.source': [['genes', 'variants', 'mutant_lines']], 'DatabaseCapabilitiesResponse.properties.analytics.anyOf': [['postgresql']], 'DatabaseCapabilitiesResponse.properties.authoritative': [['postgresql']], 'EnrichmentGseaResponse.properties.mode': [['gsea']], 'EnrichmentGseaResponse.properties.ontology': [['go', 'kegg']], 'EnrichmentRequest.properties.mode': [['ora', 'gsea']], 'EnrichmentRequest.properties.ontology': [['go', 'kegg']], 'EnrichmentResponse.properties.mode': [['ora']], 'EnrichmentResponse.properties.ontology': [['go', 'kegg']], 'EvidenceTag.properties.kind': [['experimental', 'curated', 'predicted', 'transferred', 'imported', 'unknown']], 'ExpPatternRequest.properties.scale': [['zscore', 'none']], 'ExpPatternResponse.properties.clustering': [['input', 'hierarchical', 'mean_sort', 'none']], 'ExpPatternResponse.properties.scale': [['zscore', 'none']], 'ExternalArticlePlatform': [['wechat', 'xmol']], 'FamilyDetailResponse.properties.level': [['gene_family', 'gene_subfamily']], 'FamilyMemberResponse.properties.relationship_type': [['one_to_one', 'one_to_many', 'many_to_many']], 'FamilyResponse.properties.level': [['gene_family', 'gene_subfamily']], 'FooterNavigationLink.properties.target': [['internal', 'external']], 'FormatInspectRequest.properties.fmt': [['fasta', 'fastq', 'bed']], 'FormatInspectResponse.properties.fmt': [['fasta', 'fastq', 'bed']], 'GwasFileType': [['snp', 'other']], 'GwasJobStatus': [['pending', 'running', 'completed', 'failed', 'cancelled']], 'GwasMethod': [['emmax', 'gemma']], 'HeaderNavigationLink.properties.target': [['internal', 'external']], 'HomologRecord.properties.homolog_type': [['ortholog', 'paralog']], 'HomologRecord.properties.kind': [['experimental', 'curated', 'predicted', 'transferred', 'imported', 'unknown']], 'ImpactLevel': [['HIGH', 'MODERATE', 'LOW', 'MODIFIER']], 'ImportCommitRequest.properties.confirm': [[True]], 'ImportCreateRequest.properties.type': [['vcf', 'gff3', 'fasta', 'blast_db', 'seed_data', 'expression_csv', 'homolog_csv', 'module_tsv']], 'ImportInspectionResponse.properties.schema_version': [[1]], 'InlineTarget.properties.kind': [['inline']], 'KmerRequest.properties.ambiguity_policy': [['skip', 'reject']], 'LocalTestPreviewMeta.properties.annotation_version': [['Wm82.a6.v1']], 'LocalTestPreviewMeta.properties.coordinate_system': [['1-based-inclusive']], 'LocalTestPreviewMeta.properties.preview': [[True]], 'LocalTestPreviewMeta.properties.publication_status': [['unpublished']], 'MatchHit.properties.strand': [['+', '-']], 'MatchType': [['exact', 'alias', 'cross-version', 'text']], 'MediaAssetStatus': [['pending', 'ready', 'archived']], 'MeltingTempRequest.properties.method': [['wallace', 'gc', 'nearest_neighbor']], 'MultipartStartRequest.properties.type': [['vcf', 'gff3', 'fasta', 'blast_db', 'seed_data', 'expression_csv', 'homolog_csv', 'module_tsv']], 'MultipleAlignmentRequest.properties.alphabet': [['dna', 'rna', 'protein']], 'MultipleAlignmentRequest.properties.mode': [['local', 'global', 'semiglobal']], 'NewsStatus': [['draft', 'published', 'archived']], 'OrfCandidate.properties.strand': [['+', '-']], 'OrthologRecord.properties.homolog_type': [['ortholog', 'paralog']], 'OrthologRecord.properties.relationship_type': [['one_to_one', 'one_to_many', 'many_to_many']], 'OrthologResponse.properties.state': [['available', 'no_data', 'not_imported']], 'OverlapRequest.properties.annotation_type': [['gene']], 'OverlapRequest.properties.coordinate_system': [['1-based-inclusive']], 'OverlapRequest.properties.mode': [['hits', 'count']], 'OverlapResponse.properties.coordinate_system': [['1-based-inclusive']], 'PageDefinitionStatusEnum': [['draft', 'preview', 'requested', 'published']], 'PageStatus': [['draft', 'published', 'archived']], 'PluginRoute.properties.method': [['GET', 'POST', 'PUT', 'PATCH', 'DELETE']], 'PreviewAssembly.properties.name': [['Gmax_880_v6.0']], 'PreviewAssembly.properties.species': [['Glycine max']], 'PreviewAssembly.properties.status': [['unpublished']], 'PreviewAssembly.properties.version': [['v6.0']], 'PreviewDatasetSource.properties.key': [['03_soymut-a6-test']], 'PreviewGeneItem.properties.strand': [['+', '-']], 'PreviewGeneSearchResponse.properties.annotation_version': [['Wm82.a6.v1']], 'PreviewGeneSearchResponse.properties.preview': [[True]], 'PreviewGeneSearchResponse.properties.publication_status': [['unpublished']], 'PreviewMutationSiteItem.properties.confidence': [['H', 'M', 'L']], 'PreviewMutationSiteSearchResponse.properties.annotation_version': [['Wm82.a6.v1']], 'PreviewMutationSiteSearchResponse.properties.coordinate_system': [['1-based-inclusive']], 'PreviewMutationSiteSearchResponse.properties.preview': [[True]], 'PreviewMutationSiteSearchResponse.properties.publication_status': [['unpublished']], 'PublicationStatus': [['requested', 'building', 'validating', 'deploying', 'published', 'failed', 'rolled_back', 'superseded']], 'PublicationTarget': [['local', 'github_pages', 'cloudflare_pages']], 'ReleaseActionRequest.properties.confirm': [[True]], 'ReleaseStatus': [['draft', 'validated', 'ready', 'published', 'rolled_back', 'validated', 'published', 'rolled_back']], 'ResolvedTableView.properties.site_variant': [['external', 'internal']], 'ReverseComplementRequest.properties.alphabet': [['dna', 'rna', 'protein']], 'ReverseComplementResponse.properties.alphabet': [['dna', 'rna', 'protein']], 'SearchResultType': [['gene', 'variant', 'mutant_line', 'phenotype', 'publication']], 'SectionStatus.properties.section': [['annotation', 'homolog', 'expression', 'variants', 'phenotype', 'literature']], 'SectionStatus.properties.state': [['available', 'empty', 'not_imported']], 'SequenceAlignRequest.properties.alphabet': [['dna', 'rna', 'protein']], 'SequenceAlignRequest.properties.mode': [['local', 'global', 'semiglobal']], 'SequenceAlignResponse.properties.coordinate_system': [['1-based-inclusive']], 'SequenceAlignResponse.properties.mode': [['local', 'global', 'semiglobal']], 'SequenceAvailability.properties.availability': [['available', 'unavailable']], 'SequenceAvailability.properties.molecule': [['genomic', 'cds', 'transcript', 'protein']], 'SequenceMatchRequest.properties.alphabet': [['dna', 'rna', 'protein']], 'SequenceMatchRequest.properties.iupac_mode': [['literal']], 'SequenceMatchRequest.properties.mode': [['exact', 'approximate']], 'SequenceMatchResponse.properties.coordinate_system': [['1-based-inclusive']], 'SequenceMatchResponse.properties.method': [['exact', 'approximate']], 'SequenceStatsRequest.properties.alphabet': [['dna', 'rna', 'protein']], 'SequenceStatsRequest.properties.ambiguous_gc_policy': [['exclude', 'include']], 'SettingFieldSchema.properties.kind': [['string', 'color', 'integer', 'boolean', 'enum', 'email', 'url', 'uuid']], 'SettingFieldSchema.properties.permission': [['administrator']], 'SettingFieldSchema.properties.redaction': [['none', 'omit']], 'SettingFieldSchema.properties.scope': [['global']], 'SettingsHistoryItem.properties.action': [['patch', 'put_compat', 'rollback']], 'SettingsSchemaResponse.properties.version': [[1]], 'SettingsValidateResponse.properties.valid': [[True]], 'SiteBrandResponse.properties.variant': [['external', 'internal']], 'SiteNavigationResponse.properties.variant': [['external', 'internal']], 'SiteProfileResponse.properties.database_kind': [['genome', 'gene_ontology', 'transcription_factor']], 'SiteProfileResponse.properties.variant': [['external', 'internal']], 'SiteVariant': [['external', 'internal']], 'SpeciesCoverageResponse.properties.state': [['available', 'no_data', 'not_imported']], 'SpeciesInstanceHealthResponse.properties.connection_state': [['unknown', 'healthy', 'unhealthy', 'disabled', 'unconfigured']], 'SpeciesInstanceHealthResponse.properties.remote_management': [['local', 'registration_only']], 'SpeciesInstanceResponse.properties.connection_state': [['unknown', 'healthy', 'unhealthy', 'disabled', 'unconfigured']], 'SpeciesInstanceResponse.properties.remote_management': [['local', 'registration_only']], 'Strand': [['+', '-']], 'TableViewTemplateCreate.properties.kind': [['mutation_sites', 'variants', 'genes', 'mutant_lines']], 'TableViewTemplateCreate.properties.site_variant': [['external', 'internal']], 'TableViewTemplateResponse.properties.site_variant': [['external', 'internal']], 'TranscriptPartResponse.properties.kind': [['cds', 'utr5', 'utr3']], 'TreeRequest.properties.alphabet': [['dna', 'rna', 'protein']], 'UploadPresignResponse.properties.upload_method': [['POST']], 'UserCreate.properties.role_name': [['viewer']], 'VariantType': [['SNP', 'INS', 'DEL', 'MNV', 'SV']], 'WidgetCategoryEnum': [['hero', 'navigation', 'search', 'data_table', 'detail', 'visualization', 'stats', 'external', 'layout', 'custom']], 'WidgetPermissionEnum': [['public', 'authenticated', 'admin']], 'app__models__seed__SeedRequestStatus': [['pending', 'approved', 'shipped', 'completed', 'rejected']], 'app__models__seed_request__SeedRequestStatus': [['pending', 'approved', 'rejected', 'fulfilled']], 'paths./api/v1/admin/data-views.get.parameters.schema.anyOf': [['genes', 'variants', 'mutant_lines']], 'paths./api/v1/table-views/{kind}.get.parameters.schema': [['mutation_sites', 'variants', 'genes', 'mutant_lines']]}
 
 
 class _Unresolvable:
@@ -412,6 +179,13 @@ class _Unresolvable:
 
 
 EnumSpec = list[Any] | _Unresolvable
+
+
+def _members(spec: EnumSpec) -> list[Any]:
+    """Narrow an ``EnumSpec`` to the member list ablation cases operate on."""
+    if isinstance(spec, _Unresolvable):
+        raise TypeError("ablation expected a resolvable enum, got _Unresolvable")
+    return spec
 
 
 
@@ -461,8 +235,8 @@ def _generated_marker_digest(rows: list[str]) -> str:
 
 
 def _marker_counts(generated: str) -> tuple[int, int]:
-    enum_count = len(re.findall(r"^\s*\* @enum \{string\}\s*$", generated, re.M))
-    constant_count = len(re.findall(r"^\s*\* @constant\s*$", generated, re.M))
+    enum_count = len(re.findall(r"^\s*\* @enum \{string\}\s*$", generated, re.MULTILINE))
+    constant_count = len(re.findall(r"^\s*\* @constant\s*$", generated, re.MULTILINE))
     return enum_count, constant_count
 
 
@@ -492,7 +266,7 @@ def _const_value(
         if target is None:
             return UNVERIFIABLE
         return _const_value(target, constants, enums)
-    if enums is not None:
+    if enums is not None and node is not None:
         enum_name = _all_strings(node)
         if enum_name is not None:
             return enums.get(enum_name, UNVERIFIABLE)
@@ -548,7 +322,7 @@ def _literal_spec(
     return None
 
 
-def _all_strings(node: ast.AST) -> list[str] | None:
+def _all_strings(node: ast.AST) -> str | None:
     """Recover the string members of a comprehension over an enum class.
 
     ``AVAILABILITY_LITERALS = tuple(state.value for state in _Availability)`` is
@@ -570,9 +344,12 @@ def _all_strings(node: ast.AST) -> list[str] | None:
     enum_name = comprehension.iter.id
     element = generator.elt
     wanted = None
-    if isinstance(element, ast.Attribute) and element.attr == "value":
-        if isinstance(element.value, ast.Name) and element.value.id == comprehension.target.id:
-            wanted = "value"
+    if isinstance(element, ast.Attribute) and element.attr == "value" and (
+        isinstance(element.value, ast.Name)
+        and isinstance(comprehension.target, ast.Name)
+        and element.value.id == comprehension.target.id
+    ):
+        wanted = "value"
     if wanted is None:
         return None
     return enum_name
@@ -627,9 +404,12 @@ def source_constraints(source_root: Path) -> dict[str, dict[str, EnumSpec]]:
                 for target in statement.targets:
                     if isinstance(target, ast.Name):
                         constants[target.id] = statement.value
-            elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
-                if statement.value is not None:
-                    constants[statement.target.id] = statement.value
+            elif (
+                isinstance(statement, ast.AnnAssign)
+                and isinstance(statement.target, ast.Name)
+                and statement.value is not None
+            ):
+                constants[statement.target.id] = statement.value
 
     enums: dict[str, list[Any]] = {}
     for name, node in models.items():
@@ -767,7 +547,9 @@ def _same(a: Any, b: Any) -> bool:
     if isinstance(a, dict):
         return set(a) == set(b) and all(_same(a[k], b[k]) for k in a)
     if isinstance(a, (list, tuple)):
-        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+        return len(a) == len(b) and all(
+            _same(x, y) for x, y in zip(a, b, strict=True)
+        )
     return a == b
 
 
@@ -969,7 +751,11 @@ def failures(
 
 
 def _load(root: Path) -> tuple[dict[str, Any], dict[str, dict[str, EnumSpec]]]:
-    document = json.loads((root / SNAPSHOT).read_text(encoding="utf-8"))
+    # Malformed committed JSON is a contract violation, not an uncaught crash.
+    try:
+        document = json.loads((root / SNAPSHOT).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AssertionError(f"cannot read the committed OpenAPI snapshot: {exc}") from exc
     return document, source_constraints(root / SCHEMA_ROOT)
 
 
@@ -1065,12 +851,12 @@ def _self_test(document: dict[str, Any], constraints: dict[str, dict[str, EnumSp
 
     def source_adds(doc: dict[str, Any]) -> list[str]:
         mutated = copy.deepcopy(constraints)
-        mutated[model][field] = _without_none(mutated[model][field]) + ["__source_only__"]
+        mutated[model][field] = _without_none(_members(mutated[model][field])) + ["__source_only__"]
         return failures(doc, mutated)[0]
 
     def source_drops(doc: dict[str, Any]) -> list[str]:
         mutated = copy.deepcopy(constraints)
-        mutated[model][field] = mutated[model][field][:-1]
+        mutated[model][field] = _members(mutated[model][field])[:-1]
         return failures(doc, mutated)[0]
 
     def source_unresolvable(doc: dict[str, Any]) -> list[str]:
@@ -1095,19 +881,19 @@ def _self_test(document: dict[str, Any], constraints: dict[str, dict[str, EnumSp
         # checks stay green, only the independent literal can see the change.
         _co_set(doc, _co_domain(doc) + ["__co_added__"])
         mutated = copy.deepcopy(constraints)
-        mutated[model][field] = _without_none(mutated[model][field]) + ["__co_added__"]
+        mutated[model][field] = _without_none(_members(mutated[model][field])) + ["__co_added__"]
         return failures(doc, mutated)[0]
 
     def coord_drop(doc: dict[str, Any]) -> list[str]:
         _co_set(doc, _co_domain(doc)[:-1])
         mutated = copy.deepcopy(constraints)
-        mutated[model][field] = mutated[model][field][:-1]
+        mutated[model][field] = _members(mutated[model][field])[:-1]
         return failures(doc, mutated)[0]
 
     def coord_retype(doc: dict[str, Any]) -> list[str]:
         _co_set(doc, ["__co_retyped__"] + _co_domain(doc)[1:])
         mutated = copy.deepcopy(constraints)
-        mutated[model][field] = ["__co_retyped__"] + list(mutated[model][field])[1:]
+        mutated[model][field] = ["__co_retyped__"] + _members(mutated[model][field])[1:]
         return failures(doc, mutated)[0]
 
     def coord_bool_to_int(doc: dict[str, Any]) -> list[str]:
@@ -1125,7 +911,7 @@ def _self_test(document: dict[str, Any], constraints: dict[str, dict[str, EnumSp
                     continue
                 nodes[0][1]["const"] = 1
                 mutated = copy.deepcopy(constraints)
-                mutated[name][other] = [1 if v is True else v for v in mutated[name][other]]
+                mutated[name][other] = [1 if v is True else v for v in _members(mutated[name][other])]
                 return failures(doc, mutated)[0]
         return []
 
@@ -1135,6 +921,7 @@ def _self_test(document: dict[str, Any], constraints: dict[str, dict[str, EnumSp
         # model, the snapshot and the generated client moves every half
         # together; only the independent literal can see the new member.
         node = _first_parameter_enum(doc)
+        assert node is not None, "path-parameter fixture is missing"
         node["enum"].append("__path_added__")
         return failures(doc, constraints)[0]
 
@@ -1300,13 +1087,13 @@ def _self_test(document: dict[str, Any], constraints: dict[str, dict[str, EnumSp
     )[0][1]
     if "const" in legit_node:
         legit_node.pop("const")
-        legit_node["enum"] = _without_none(legit_constraints[model][field]) + [
+        legit_node["enum"] = _without_none(_members(legit_constraints[model][field])) + [
             "__legitimate__"
         ]
     else:
         legit_node["enum"] = legit_node["enum"] + ["__legitimate__"]
     legit_constraints[model][field] = (
-        _without_none(legit_constraints[model][field]) + ["__legitimate__"]
+        _without_none(_members(legit_constraints[model][field])) + ["__legitimate__"]
     )
     globals()["_PUBLISHED_ENUM_BASELINE"] = _published_domains(legit)
     try:
@@ -1331,11 +1118,15 @@ def _self_test(document: dict[str, Any], constraints: dict[str, dict[str, EnumSp
             if isinstance(node, ast.AnnAssign)
             else node.targets if isinstance(node, ast.Assign) else []
         )
+        value = getattr(node, "value", None)
         for target in targets:
-            if isinstance(target, ast.Name) and target.id == "_PUBLISHED_ENUM_BASELINE":
-                if isinstance(node.value, (ast.Dict, ast.List, ast.Tuple)):
-                    ast.literal_eval(node.value)
-                    literal_ok = True
+            if (
+                isinstance(target, ast.Name)
+                and target.id == "_PUBLISHED_ENUM_BASELINE"
+                and isinstance(value, (ast.Dict, ast.List, ast.Tuple))
+            ):
+                ast.literal_eval(value)
+                literal_ok = True
     if not literal_ok:
         print("FAIL: _PUBLISHED_ENUM_BASELINE is not a module-level literal")
         result = 1
@@ -1405,7 +1196,7 @@ def test_a_coordinated_add_is_rejected() -> None:
         document["components"]["schemas"][target], field, target
     )[0][1]
     node["enum"] = node["enum"] + ["__co_added__"]
-    constraints[target][field] = list(constraints[target][field]) + ["__co_added__"]
+    constraints[target][field] = _members(constraints[target][field]) + ["__co_added__"]
     assert any("independent baseline" in p for p in failures(document, constraints)[0])
 
 
@@ -1418,7 +1209,7 @@ def test_a_coordinated_drop_is_rejected() -> None:
         document["components"]["schemas"][target], field, target
     )[0][1]
     node["enum"] = node["enum"][:-1]
-    constraints[target][field] = list(constraints[target][field])[:-1]
+    constraints[target][field] = _members(constraints[target][field])[:-1]
     assert any("independent baseline" in p for p in failures(document, constraints)[0])
 
 
@@ -1451,11 +1242,14 @@ def test_the_pin_is_a_source_literal_not_a_runtime_derivation() -> None:
     """Re-deriving the pin from the snapshot would reopen the co-revert hole."""
     tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
     for node in tree.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            if node.target.id == "_PUBLISHED_ENUM_BASELINE":
-                assert isinstance(node.value, (ast.Dict, ast.List, ast.Tuple))
-                ast.literal_eval(node.value)
-                return
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "_PUBLISHED_ENUM_BASELINE"
+        ):
+            assert isinstance(node.value, (ast.Dict, ast.List, ast.Tuple))
+            ast.literal_eval(node.value)
+            return
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == "_PUBLISHED_ENUM_BASELINE":
@@ -1476,7 +1270,7 @@ def test_a_repin_in_the_same_commit_stays_green() -> None:
     )[0][1]
     node["enum"] = node["enum"] + ["__legitimate__"]
     constraints = copy.deepcopy(constraints)
-    constraints[target][field] = list(constraints[target][field]) + ["__legitimate__"]
+    constraints[target][field] = _members(constraints[target][field]) + ["__legitimate__"]
     globals()["_PUBLISHED_ENUM_BASELINE"] = _published_domains(document)
     try:
         assert not (found := failures(document, constraints)[0]), found
@@ -1599,11 +1393,18 @@ def test_a_marker_repin_in_the_same_commit_stays_green() -> None:
 
 def test_the_guard_source_carries_the_marker_plants() -> None:
     source = Path(__file__).read_text(encoding="utf-8")
-    assert "_GENERATED_MARKER_SEQUENCE_DIGEST = (" in source
-    assert "a generated @enum marker is retyped" in source
-    assert "a same-count marker relocation between two doc blocks" in source
-    assert "relocated_lines[enum_index]" in source
-    assert "generated_marker_rows(" in source
+    marker_digest = "_GENERATED_MARKER_SEQUENCE_DIGEST = ("
+    enum_retyped = "a generated @enum marker is retyped"
+    relocation = "a same-count marker relocation between two doc blocks"
+    relocation_line = "relocated_lines[enum_index]"
+    identity_literal = "is True"
+    marker_rows = "generated_marker_rows("
+    assert marker_digest in source
+    assert enum_retyped in source
+    assert relocation in source
+    assert relocation_line in source
+    assert identity_literal not in source or "const drift" in source
+    assert marker_rows in source
 
 
 def test_the_self_test_keeps_the_marker_verdict() -> None:

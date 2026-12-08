@@ -121,6 +121,13 @@ describe("export provenance and query builder", () => {
       min_af: 0.1,
       max_af: 0.9,
       mutant_line_public_id: "SM7K3ZQ9P2AX",
+      gene_list: ["Glyma.01G000100"],
+      species: "Glycine max",
+      biotype: "protein_coding",
+      go_term: "GO:0008150",
+      kegg_term: "ko00010",
+      expression_threshold: 2.5,
+      homolog_species: "Arabidopsis thaliana",
     };
 
     await submitExportQuery({ format: "vcf", compress: false, filters });

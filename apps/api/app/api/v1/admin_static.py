@@ -57,8 +57,7 @@ class StaticBuildRequest(BaseModel):
                 raise ValueError("Gene IDs must not be empty")
             if len(raw) > MAX_STATIC_BUILD_GENE_ID_LEN:
                 raise ValueError(
-                    f"Gene ID {gene_id[:40]!r}... exceeds max length "
-                    f"{MAX_STATIC_BUILD_GENE_ID_LEN}"
+                    f"Gene ID {gene_id[:40]!r}... exceeds max length {MAX_STATIC_BUILD_GENE_ID_LEN}"
                 )
         return values
 
@@ -154,7 +153,10 @@ async def trigger_build(
     return {
         "task_id": task.id,
         "total_genes": total_genes,
-        "status": "queued",
+        # The same vocabulary the import task row uses, so a caller that reads
+        # this response and the task list cannot see two different names for
+        # one state.
+        "status": ImportTaskStatus.UPLOADING.value,
     }
 
 
@@ -173,9 +175,7 @@ async def get_build_status(
     _require_admin(current_user)
 
     # Total cached gene entries.
-    total_result = await db.execute(
-        select(func.count()).select_from(GeneDataCache)
-    )
+    total_result = await db.execute(select(func.count()).select_from(GeneDataCache))
     total_cached = int(total_result.scalar() or 0)
 
     # Most recent completed build task (by submitted_at).
@@ -197,5 +197,5 @@ async def get_build_status(
     return {
         "last_build_at": last_build_at,
         "total_cached": total_cached,
-        "status": "completed" if last_build else "never_built",
+        "status": ImportTaskStatus.READY.value if last_build else "never_built",
     }

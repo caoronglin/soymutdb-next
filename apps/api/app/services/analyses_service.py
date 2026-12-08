@@ -83,9 +83,7 @@ _PARAM_SPECS: dict[AnalysisType, dict[str, tuple[type, Any, Any]]] = {
 _ANALYSES_MAX_ATTEMPTS: int = 3
 
 
-def _validate_params(
-    analysis_type: AnalysisType, params: dict[str, Any]
-) -> dict[str, Any]:
+def _validate_params(analysis_type: AnalysisType, params: dict[str, Any]) -> dict[str, Any]:
     """Return only whitelisted, range-checked parameters.
 
     Raises :class:`ValidationError` for unknown keys or out-of-range values.
@@ -96,14 +94,11 @@ def _validate_params(
         spec = specs.get(name)
         if spec is None:
             raise ValidationError(
-                f"Unknown parameter {name!r} for {analysis_type.value}; "
-                f"allowed: {sorted(specs)}"
+                f"Unknown parameter {name!r} for {analysis_type.value}; allowed: {sorted(specs)}"
             )
         param_type, lo, hi = spec
         if not isinstance(value, param_type) or isinstance(value, bool) and param_type is not bool:
-            raise ValidationError(
-                f"Parameter {name!r} must be of type {param_type.__name__}"
-            )
+            raise ValidationError(f"Parameter {name!r} must be of type {param_type.__name__}")
         if lo is not None and value < lo:
             raise ValidationError(f"Parameter {name!r} must be >= {lo}")
         if hi is not None and value > hi:
@@ -201,9 +196,7 @@ class AnalysesService:
             .limit(limit)
         )
         jobs = result.scalars().all()
-        return AnalysesJobListResponse(
-            items=[self._job_to_response(job) for job in jobs]
-        )
+        return AnalysesJobListResponse(items=[self._job_to_response(job) for job in jobs])
 
     async def get_download_url(
         self,
@@ -227,18 +220,18 @@ class AnalysesService:
 
         try:
             if object_key in job.input_objects:
+                if job.user_id is None:
+                    raise ValidationError(
+                        "an input object cannot be downloaded from an ownerless job"
+                    )
                 validate_analysis_input_key(object_key, job.user_id)
             else:
                 validate_job_object_key(object_key, job.id)
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
 
-        download_url = generate_download_url(
-            object_key, expires_in=DOWNLOAD_EXPIRES_IN
-        )
-        return AnalysesDownloadResponse(
-            download_url=download_url, expires_in=DOWNLOAD_EXPIRES_IN
-        )
+        download_url = generate_download_url(object_key, expires_in=DOWNLOAD_EXPIRES_IN)
+        return AnalysesDownloadResponse(download_url=download_url, expires_in=DOWNLOAD_EXPIRES_IN)
 
     @staticmethod
     def _authorize_job(owner_id, user_id, user_roles) -> None:
@@ -247,11 +240,7 @@ class AnalysesService:
 
     @staticmethod
     def _job_to_response(job: AnalysisJob) -> AnalysesJobResponse:
-        result = (
-            job.result_summary
-            if job.status == AnalysisJobStatus.SUCCEEDED
-            else None
-        )
+        result = job.result_summary if job.status == AnalysisJobStatus.SUCCEEDED else None
         return AnalysesJobResponse(
             job_id=str(job.id),
             analysis_type=AnalysisTypeSchema(job.analysis_type),

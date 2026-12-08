@@ -104,7 +104,7 @@ type ActiveRelease struct {
 }
 
 // Store prepares the read statements once at startup. Prepared statements are
-// a measured win with lib/pq (see internal/stats): without them every request
+// a measured win with pgx (see internal/stats): without them every request
 // pays a describe round trip and a fresh server-side plan.
 type Store struct {
 	// The admin-authored public content shares the connection and the
@@ -120,6 +120,7 @@ type Store struct {
 	news             *sql.Stmt
 	newsPage         *sql.Stmt
 	newsCount        *sql.Stmt
+	search           *searchStoreStmts
 }
 
 // The active-release pointer is a singleton and must not be trusted blindly:
@@ -312,6 +313,12 @@ func NewStore(ctx context.Context, db Querier) (*Store, error) {
 		set.closeAll()
 		return nil, err
 	}
+	search, err := prepareSearchStmts(ctx, db)
+	if err != nil {
+		_ = content.Close()
+		set.closeAll()
+		return nil, err
+	}
 	return &Store{
 		ContentStore:     content,
 		publishedRelease: release,
@@ -322,6 +329,7 @@ func NewStore(ctx context.Context, db Querier) (*Store, error) {
 		newsPage:         newsPage,
 		newsCount:        newsCount,
 		activeRelease:    active,
+		search:           search,
 	}, nil
 }
 
@@ -337,6 +345,7 @@ func (s *Store) Close() error {
 		s.newsPage.Close(),
 		s.newsCount.Close(),
 		s.activeRelease.Close(),
+		s.search.close(),
 	)
 }
 

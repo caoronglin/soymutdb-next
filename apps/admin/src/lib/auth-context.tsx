@@ -15,6 +15,8 @@ import { clearAdminSessionCache } from "./query-client";
 export interface AuthUser {
   username: string;
   fullName?: string;
+  /** Server-reported roles; the API is the authority, this only gates UI. */
+  effectiveRoles: string[];
 }
 
 /**
@@ -86,19 +88,31 @@ function usernameFromToken(token: string): string | null {
 interface CurrentUserResponse {
   username: string;
   full_name?: string | null;
+  role_name?: string | null;
+  effective_roles?: string[];
+  is_superuser?: boolean;
 }
 
 async function loadCurrentUser(fallbackUsername: string | null): Promise<AuthUser | null> {
   try {
     const current = await http.get<CurrentUserResponse>("/auth/me", { withCredentials: true });
     if (current.username) {
-      return { username: current.username, fullName: current.full_name ?? undefined };
+      const roles = new Set<string>(current.effective_roles ?? []);
+      if (current.role_name) roles.add(current.role_name);
+      if (current.is_superuser) roles.add("administrator");
+      return {
+        username: current.username,
+        fullName: current.full_name ?? undefined,
+        effectiveRoles: [...roles],
+      };
     }
   } catch {
     // Session state may be restored even when the profile endpoint is temporarily
     // unavailable; fall back to a human-readable login/claim, never the UUID.
   }
-  return fallbackUsername ? { username: fallbackUsername } : null;
+  return fallbackUsername
+    ? { username: fallbackUsername, effectiveRoles: [] }
+    : null;
 }
 
 /**
@@ -212,7 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearAdminSessionCache(queryClient);
       setAccessToken(res.access_token);
       const fallback = usernameFromToken(res.access_token) ?? username;
-      const authedUser = (await loadCurrentUser(fallback)) ?? { username: fallback };
+      const authedUser = (await loadCurrentUser(fallback)) ?? { username: fallback, effectiveRoles: [] };
       if (isStaleSession(generation)) throw new LoginSupersededError();
       setIsAuthenticated(true);
       setUser(authedUser);

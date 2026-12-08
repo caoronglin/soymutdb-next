@@ -62,6 +62,10 @@ type Config struct {
 	RateLimitRate    float64
 	RateLimitBurst   int
 	RateLimitClients int
+
+	// CursorSecret signs/verifies global search cursors identically to Python's
+	// SOYMUTDB_JWT_SECRET. Empty means Stage 3 search proxies to upstream Python.
+	CursorSecret string
 }
 
 // Load reads configuration from the process environment.
@@ -77,6 +81,7 @@ func Load() (Config, error) {
 		RateLimitRate:    floatEnv("SOYMUTDB_GATEWAY_RATE_LIMIT_RATE", defaultRateLimitRate),
 		RateLimitBurst:   intEnv("SOYMUTDB_GATEWAY_RATE_LIMIT_BURST", defaultRateLimitBurst),
 		RateLimitClients: intEnv("SOYMUTDB_GATEWAY_RATE_LIMIT_CLIENTS", defaultRateLimitClients),
+		CursorSecret:     strings.TrimSpace(os.Getenv("SOYMUTDB_JWT_SECRET")),
 	}
 
 	dsn, err := NormalizeDatabaseURL(os.Getenv("SOYMUTDB_DATABASE_URL"))
@@ -131,14 +136,16 @@ func parseUpstreamURL(raw string) (*url.URL, error) {
 }
 
 // NormalizeDatabaseURL accepts the DSN forms the Python services publish and
-// returns one that lib/pq can open, with read-only transactions forced on.
+// returns one that the pgx stdlib driver can open, with read-only
+// transactions forced on.
 func NormalizeDatabaseURL(raw string) (string, error) {
 	dsn := strings.TrimSpace(raw)
 	if dsn == "" {
 		return "", errors.New("SOYMUTDB_DATABASE_URL is required")
 	}
 
-	// SQLAlchemy URLs carry the driver in the scheme; lib/pq does not.
+	// SQLAlchemy URLs carry the driver in the scheme; pgx accepts a plain
+	// postgres:// URL.
 	for _, prefix := range []string{
 		"postgresql+asyncpg://",
 		"postgresql+psycopg://",

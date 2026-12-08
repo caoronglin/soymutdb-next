@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 # One owner for the catalog vocabulary: the ORM check constraint, the worker's
 # state machine and every query filter read `blast_catalog_state`.
@@ -59,6 +60,7 @@ from ..schemas.blast import (
     BlastParameters,
     BlastProgram,
     BlastResultResponse,
+    BlastSubmitProgram,
     BlastSubmitRequest,
     validate_sequence_charset,
 )
@@ -93,19 +95,20 @@ def _has_frozen_index_provenance(provenance: dict) -> bool:
     if provenance.get("engine", "diamond") != "ncbi_blast":
         return provenance.get("engine") == "diamond"
     return all(
-        isinstance(provenance.get(key), str)
-        and re.fullmatch(r"[a-f0-9]{64}", provenance[key])
+        isinstance(provenance.get(key), str) and re.fullmatch(r"[a-f0-9]{64}", provenance[key])
         for key in ("index_identity", "fasta_sha256")
     )
 
 
 def _worker_parameters(
-    params: BlastParameters, program: BlastProgram = BlastProgram.BLASTP,
+    params: BlastParameters,
+    program: BlastProgram | BlastSubmitProgram = BlastProgram.BLASTP,
     engine: str = "diamond",
 ) -> dict:
     validated = params.canonical_parameters(program.value, engine)
-    return {key: value for key, value in validated.items()
-            if key not in {"evalue", "max_target_seqs"}}
+    return {
+        key: value for key, value in validated.items() if key not in {"evalue", "max_target_seqs"}
+    }
 
 
 class BlastService:
@@ -140,29 +143,37 @@ class BlastService:
             # ``BlastDatabase.assembly`` is lazy="joined", so it is loaded
             # together with each row (guard with getattr for detached rows).
             assembly = getattr(bd, "assembly", None)
+            # The ORM columns are constrained strings, while the response
+            # contract states Literals. Validate at the response boundary so
+            # an unexpected database value becomes an explicit 500 instead of
+            # being laundered through an assertion.
             rows.append(
-                BlastDatabaseResponse(
-                    id=bd.id,
-                    name=bd.name,
-                    db_type=bd.db_type,
-                    assembly_id=bd.assembly_id,
-                    is_active=bd.is_active,
-                    engine=bd.engine,
-                    sequence_type=bd.sequence_type,
-                    annotation_version=bd.annotation_version,
-                    source_url=bd.source_url,
-                    sequence_count=bd.sequence_count,
-                    total_length=bd.total_length,
-                    fasta_sha256=bd.fasta_sha256,
-                    index_version=bd.index_version,
-                    build_status=bd.build_status,
-                    is_default=bd.is_default,
-                    license=bd.license,
-                    created_at=bd.created_at,
-                    assembly_name=assembly.name if assembly is not None else None,
-                    assembly_version=(assembly.version if assembly is not None else None),
-                    assembly_is_default=(assembly.is_default if assembly is not None else None),
-                    release_id=(assembly.release_id if assembly is not None else None),
+                BlastDatabaseResponse.model_validate(
+                    {
+                        "id": bd.id,
+                        "name": bd.name,
+                        "db_type": bd.db_type,
+                        "assembly_id": bd.assembly_id,
+                        "is_active": bd.is_active,
+                        "engine": bd.engine,
+                        "sequence_type": bd.sequence_type,
+                        "annotation_version": bd.annotation_version,
+                        "source_url": bd.source_url,
+                        "sequence_count": bd.sequence_count,
+                        "total_length": bd.total_length,
+                        "fasta_sha256": bd.fasta_sha256,
+                        "index_version": bd.index_version,
+                        "build_status": bd.build_status,
+                        "is_default": bd.is_default,
+                        "license": bd.license,
+                        "created_at": bd.created_at,
+                        "assembly_name": assembly.name if assembly is not None else None,
+                        "assembly_version": (assembly.version if assembly is not None else None),
+                        "assembly_is_default": (
+                            assembly.is_default if assembly is not None else None
+                        ),
+                        "release_id": (assembly.release_id if assembly is not None else None),
+                    }
                 )
             )
         return rows
@@ -184,23 +195,24 @@ class BlastService:
         """
         from sqlalchemy import select
 
-
         # The catalog's assembly/release identity is authoritative and is
         # never trusted from the request body. get_ncbi_db_path binds the
         # manifest's assembly_id/release_id to the numeric assemblies.id and
         # release key of the searched job, so they must be frozen here.
-        assembly = (await db.execute(
-            select(Assembly).where(
-                Assembly.name == request.assembly_name,
-                Assembly.release_id == release_context.release_id,
+        assembly = (
+            await db.execute(
+                select(Assembly).where(
+                    Assembly.name == request.assembly_name,
+                    Assembly.release_id == release_context.release_id,
+                )
             )
-        )).scalar_one_or_none()
+        ).scalar_one_or_none()
         if assembly is None:
             raise NotFoundError("assembly not found in the published release")
 
-        existing = (await db.execute(
-            select(BlastDatabase.id).where(BlastDatabase.name == request.name)
-        )).scalar_one_or_none()
+        existing = (
+            await db.execute(select(BlastDatabase.id).where(BlastDatabase.name == request.name))
+        ).scalar_one_or_none()
         if existing is not None:
             raise ValidationError(
                 "BLAST database name already exists; use a new name for a rebuild"
@@ -257,31 +269,37 @@ class BlastService:
     ) -> BlastIndexBuildResponse:
         from sqlalchemy import select
 
-        build = (await db.execute(
-            select(BlastIndexBuild).where(BlastIndexBuild.id == build_id)
-        )).scalar_one_or_none()
+        build = (
+            await db.execute(select(BlastIndexBuild).where(BlastIndexBuild.id == build_id))
+        ).scalar_one_or_none()
         if build is None:
             raise NotFoundError(f"BLAST index build {build_id} not found")
-        name = (await db.execute(
-            select(BlastDatabase.name).where(BlastDatabase.id == build.database_id)
-        )).scalar_one_or_none() or ""
+        name = (
+            await db.execute(
+                select(BlastDatabase.name).where(BlastDatabase.id == build.database_id)
+            )
+        ).scalar_one_or_none() or ""
         return self._build_to_response(build, name)
 
     @staticmethod
     def _build_to_response(build: BlastIndexBuild, name: str) -> BlastIndexBuildResponse:
-        return BlastIndexBuildResponse(
-            build_id=str(build.id),
-            database_id=build.database_id or 0,
-            name=name,
-            state=build.state,
-            db_type=build.db_type,
-            index_identity=build.index_identity,
-            sequence_count=build.sequence_count,
-            total_length=build.total_length,
-            error_message=build.error_message,
-            created_at=build.created_at,
-            started_at=build.started_at,
-            completed_at=build.completed_at,
+        # Same boundary rule as the catalog response: the state/db_type checks
+        # live in the database constraint and in this response model.
+        return BlastIndexBuildResponse.model_validate(
+            {
+                "build_id": str(build.id),
+                "database_id": build.database_id,
+                "name": name,
+                "state": build.state,
+                "db_type": build.db_type,
+                "index_identity": build.index_identity,
+                "sequence_count": build.sequence_count,
+                "total_length": build.total_length,
+                "error_message": build.error_message,
+                "created_at": build.created_at,
+                "started_at": build.started_at,
+                "completed_at": build.completed_at,
+            }
         )
 
     async def set_database_active(
@@ -311,11 +329,11 @@ class BlastService:
 
         from ..core.audit import log_action
 
-        row = (await db.execute(
-            select(BlastDatabase)
-            .where(BlastDatabase.id == database_id)
-            .with_for_update()
-        )).scalar_one_or_none()
+        row = (
+            await db.execute(
+                select(BlastDatabase).where(BlastDatabase.id == database_id).with_for_update()
+            )
+        ).scalar_one_or_none()
         if row is None:
             raise NotFoundError(f"BLAST database {database_id} not found")
 
@@ -328,17 +346,23 @@ class BlastService:
             action="blast_database_state_update",
             resource_type="blast_database",
             resource_id=str(database_id),
-            old_value={"database_id": database_id, "is_active": previous,
-                       "operator": str(actor_id)},
-            new_value={"database_id": database_id, "is_active": is_active,
-                       "operator": str(actor_id)},
+            old_value={
+                "database_id": database_id,
+                "is_active": previous,
+                "operator": str(actor_id),
+            },
+            new_value={
+                "database_id": database_id,
+                "is_active": is_active,
+                "operator": str(actor_id),
+            },
             ip_address=ip_address,
         )
         return BlastDatabaseStateResponse(
-            id=row.id, name=row.name, is_active=bool(row.is_active),
+            id=row.id,
+            name=row.name,
+            is_active=bool(row.is_active),
         )
-
-
 
     async def resolve_genome_target(
         self,
@@ -362,7 +386,18 @@ class BlastService:
 
         from ..models.genomic import Gene, GeneAlias, Transcript
 
-        def unresolved(reason: str) -> BlastGenomeTargetResponse:
+        def unresolved(
+            reason: Literal[
+                "job_not_completed",
+                "authorization_failed",
+                "unsupported_program",
+                "subject_not_found",
+                "ambiguous_subject",
+                "assembly_mismatch",
+                "no_genomic_coordinates",
+                "invalid_subject_id",
+            ],
+        ) -> BlastGenomeTargetResponse:
             return BlastGenomeTargetResponse(status="unresolved", reason=reason)
 
         subject = subject_id.strip()
@@ -386,38 +421,56 @@ class BlastService:
         release_id = int(assembly.release_id)
         assembly_id = int(assembly.id)
 
-        gene = (await db.execute(
-            select(Gene).where(
-                Gene.accession == subject,
-                Gene.assembly_id == assembly_id,
-            )
-        )).scalar_one_or_none()
-        resolution = "gene_accession"
-        if gene is None:
-            alias_rows = (await db.execute(
-                select(GeneAlias).join(Gene, GeneAlias.gene_id == Gene.gene_pk).where(
-                    GeneAlias.alias == subject,
+        gene = (
+            await db.execute(
+                select(Gene).where(
+                    Gene.accession == subject,
                     Gene.assembly_id == assembly_id,
                 )
-            )).scalars().all()
+            )
+        ).scalar_one_or_none()
+        resolution: Literal["gene_accession", "gene_alias", "transcript_id"] = "gene_accession"
+        if gene is None:
+            alias_rows = (
+                (
+                    await db.execute(
+                        select(GeneAlias)
+                        .join(Gene, GeneAlias.gene_id == Gene.gene_pk)
+                        .where(
+                            GeneAlias.alias == subject,
+                            Gene.assembly_id == assembly_id,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
             if len(alias_rows) == 1:
-                gene = (await db.execute(
-                    select(Gene).where(Gene.gene_pk == alias_rows[0].gene_id)
-                )).scalar_one_or_none()
+                gene = (
+                    await db.execute(select(Gene).where(Gene.gene_pk == alias_rows[0].gene_id))
+                ).scalar_one_or_none()
                 resolution = "gene_alias"
             elif len(alias_rows) > 1:
                 return unresolved("ambiguous_subject")
         if gene is None:
-            transcript_rows = (await db.execute(
-                select(Transcript).join(Gene, Transcript.gene_id == Gene.gene_pk).where(
-                    Transcript.id == subject,
-                    Gene.assembly_id == assembly_id,
+            transcript_rows = (
+                (
+                    await db.execute(
+                        select(Transcript)
+                        .join(Gene, Transcript.gene_id == Gene.gene_pk)
+                        .where(
+                            Transcript.id == subject,
+                            Gene.assembly_id == assembly_id,
+                        )
+                    )
                 )
-            )).scalars().all()
+                .scalars()
+                .all()
+            )
             if len(transcript_rows) == 1:
-                gene = (await db.execute(
-                    select(Gene).where(Gene.gene_pk == transcript_rows[0].gene_id)
-                )).scalar_one_or_none()
+                gene = (
+                    await db.execute(select(Gene).where(Gene.gene_pk == transcript_rows[0].gene_id))
+                ).scalar_one_or_none()
                 resolution = "transcript_id"
             elif len(transcript_rows) > 1:
                 return unresolved("ambiguous_subject")
@@ -428,8 +481,11 @@ class BlastService:
         chromosome = getattr(gene, "chromosome", None)
         name = getattr(chromosome, "name", None) if chromosome is not None else None
         if (
-            not name or gene.start is None or gene.end is None
-            or gene.start < 1 or gene.end < gene.start
+            not name
+            or gene.start is None
+            or gene.end is None
+            or gene.start < 1
+            or gene.end < gene.start
         ):
             return unresolved("no_genomic_coordinates")
         return BlastGenomeTargetResponse(
@@ -458,14 +514,14 @@ class BlastService:
         catalog row is missing its assembly, so the two lookups stay here and
         are ``None``-safe.
         """
-        database = (await db.execute(
-            select(BlastDatabase).where(BlastDatabase.id == database_id)
-        )).scalar_one_or_none()
+        database = (
+            await db.execute(select(BlastDatabase).where(BlastDatabase.id == database_id))
+        ).scalar_one_or_none()
         assembly = None
         if database is not None:
-            assembly = (await db.execute(
-                select(Assembly).where(Assembly.id == database.assembly_id)
-            )).scalar_one_or_none()
+            assembly = (
+                await db.execute(select(Assembly).where(Assembly.id == database.assembly_id))
+            ).scalar_one_or_none()
         return database, assembly
 
     @staticmethod
@@ -510,11 +566,16 @@ class BlastService:
             .limit(1)
         )
         database = result.scalar_one_or_none()
-        return database if (
-            database and BlastService._is_runnable_database(database)
-            and database.engine == engine
-            and database.db_type == PROGRAM_DATABASE_TYPES[program]
-        ) else None
+        return (
+            database
+            if (
+                database
+                and BlastService._is_runnable_database(database)
+                and database.engine == engine
+                and database.db_type == PROGRAM_DATABASE_TYPES[program]
+            )
+            else None
+        )
 
     async def _resolve_database(
         self,
@@ -536,8 +597,11 @@ class BlastService:
         """
         if request.database_id is not None:
             blast_db = await self._get_active_database(
-                db, release_context, BlastDatabase.id == request.database_id,
-                engine=request.engine, program=request.program.value
+                db,
+                release_context,
+                BlastDatabase.id == request.database_id,
+                engine=request.engine,
+                program=request.program.value,
             )
             if blast_db is None:
                 raise NotFoundError(
@@ -552,8 +616,11 @@ class BlastService:
 
         if request.database is not None:
             blast_db = await self._get_active_database(
-                db, release_context, BlastDatabase.name == request.database,
-                engine=request.engine, program=request.program.value
+                db,
+                release_context,
+                BlastDatabase.name == request.database,
+                engine=request.engine,
+                program=request.program.value,
             )
             if blast_db is None:
                 raise NotFoundError(f"BLAST database {request.database!r} not found or inactive")
@@ -563,8 +630,11 @@ class BlastService:
         # database, then to the release's default assembly.
         if settings.blast_default_db:
             blast_db = await self._get_active_database(
-                db, release_context, BlastDatabase.name == settings.blast_default_db,
-                engine=request.engine, program=request.program.value
+                db,
+                release_context,
+                BlastDatabase.name == settings.blast_default_db,
+                engine=request.engine,
+                program=request.program.value,
             )
             if blast_db is not None:
                 return blast_db
@@ -578,8 +648,11 @@ class BlastService:
         assembly = assembly_result.scalars().first()
         if assembly is not None:
             blast_db = await self._get_active_database(
-                db, release_context, BlastDatabase.assembly_id == assembly.id,
-                engine=request.engine, program=request.program.value
+                db,
+                release_context,
+                BlastDatabase.assembly_id == assembly.id,
+                engine=request.engine,
+                program=request.program.value,
             )
             if blast_db is not None:
                 return blast_db
@@ -602,13 +675,15 @@ class BlastService:
         if user.scalar_one_or_none() is None:
             raise NotFoundError("BLAST submitting account not found")
         active_count = await db.scalar(
-            select(func.count()).select_from(BlastJob).where(
+            select(func.count())
+            .select_from(BlastJob)
+            .where(
                 BlastJob.user_id == user_id,
                 BlastJob.status.in_([BlastJobStatus.PENDING, BlastJobStatus.RUNNING]),
                 (BlastJob.expires_at.is_(None)) | (BlastJob.expires_at > datetime.now(UTC)),
             )
         )
-        if active_count >= settings.blast_max_active_jobs_per_user:
+        if (active_count or 0) >= settings.blast_max_active_jobs_per_user:
             raise RateLimitExceededError(
                 "Too many active BLAST jobs; wait for an existing job to finish",
                 retry_after=60,
@@ -682,13 +757,16 @@ class BlastService:
             query_sequence=normalized.normalized_fasta,
             parameters=(
                 {**worker_params, "_search_provenance": search_provenance, PUBLIC_JOB_MARKER: True}
-                if user_id is None else {**worker_params, "_search_provenance": search_provenance}
+                if user_id is None
+                else {**worker_params, "_search_provenance": search_provenance}
             ),
             status=BlastJobStatus.PENDING,
             submitted_at=datetime.now(UTC),
-            expires_at=datetime.now(UTC) + (
+            expires_at=datetime.now(UTC)
+            + (
                 timedelta(seconds=settings.blast_public_token_ttl_seconds)
-                if user_id is None else timedelta(days=7)
+                if user_id is None
+                else timedelta(days=7)
             ),
         )
         db.add(job)
@@ -729,9 +807,9 @@ class BlastService:
         await db.commit()
         await db.refresh(job)
 
-        assembly = (await db.execute(
-            select(Assembly).where(Assembly.id == blast_db.assembly_id)
-        )).scalar_one_or_none()
+        assembly = (
+            await db.execute(select(Assembly).where(Assembly.id == blast_db.assembly_id))
+        ).scalar_one_or_none()
         return self._job_to_response(job, blast_db, assembly)
 
     async def get_job(
@@ -760,8 +838,6 @@ class BlastService:
             response.result_url = None
         return response
 
-
-
     async def cancel_job(
         self,
         db: AsyncSession,
@@ -779,9 +855,7 @@ class BlastService:
         """
         if public_token is not None:
             verify_blast_capability(public_token, job_id)
-        result = await db.execute(
-            select(BlastJob).where(BlastJob.id == job_id).with_for_update()
-        )
+        result = await db.execute(select(BlastJob).where(BlastJob.id == job_id).with_for_update())
         job = result.scalar_one_or_none()
         if job is None:
             raise NotFoundError(f"BLAST job {job_id} not found")
@@ -854,7 +928,8 @@ class BlastService:
         await db.flush()
 
         worker_params = {
-            key: value for key, value in (job.parameters or {}).items()
+            key: value
+            for key, value in (job.parameters or {}).items()
             if key not in {"_search_provenance", PUBLIC_JOB_MARKER}
         }
         index_metadata = {
@@ -927,14 +1002,18 @@ class BlastService:
         catalog: dict[int, BlastDatabase] = {}
         assemblies: dict[int, Assembly] = {}
         if database_ids:
-            rows = (await db.execute(
-                select(BlastDatabase).where(BlastDatabase.id.in_(database_ids))
-            )).scalars().all()
+            rows = (
+                (await db.execute(select(BlastDatabase).where(BlastDatabase.id.in_(database_ids))))
+                .scalars()
+                .all()
+            )
             catalog = {row.id: row for row in rows}
             assembly_ids = {row.assembly_id for row in rows}
-            assembly_rows = (await db.execute(
-                select(Assembly).where(Assembly.id.in_(assembly_ids))
-            )).scalars().all()
+            assembly_rows = (
+                (await db.execute(select(Assembly).where(Assembly.id.in_(assembly_ids))))
+                .scalars()
+                .all()
+            )
             assemblies = {row.id: row for row in assembly_rows}
         return BlastJobListResponse(
             items=[
@@ -942,7 +1021,8 @@ class BlastService:
                     job,
                     catalog.get(job.database_id),
                     assemblies.get(catalog[job.database_id].assembly_id)
-                    if job.database_id in catalog else None,
+                    if job.database_id in catalog
+                    else None,
                 )
                 for job in jobs
             ],
@@ -977,7 +1057,8 @@ class BlastService:
             raise NotFoundError(f"BLAST job {job_id} not found")
         self._authorize_read(job, user_id, user_roles, public_token)
         error_message = (
-            self._public_error(job.error_message) if public_token is not None
+            self._public_error(job.error_message)
+            if public_token is not None
             else _sanitize_error(job.error_message)
         )
         base = BlastResultResponse(
@@ -1021,15 +1102,23 @@ class BlastService:
         download_url = None
         if job.result_path:
             deadline = min(
-                value for value in (job.expires_at, capability_expiry,
-                                    datetime.now(UTC) + timedelta(hours=1))
+                value
+                for value in (
+                    job.expires_at,
+                    capability_expiry,
+                    datetime.now(UTC) + timedelta(hours=1),
+                )
                 if value is not None
             )
             ttl = int((deadline - datetime.now(UTC)).total_seconds())
-            download_url = generate_presigned_url(
-                f"{settings.s3_blast_bucket}/{job.result_path}",
-                expires_in=max(1, ttl),
-            ) if ttl > 0 else None
+            download_url = (
+                generate_presigned_url(
+                    f"{settings.s3_blast_bucket}/{job.result_path}",
+                    expires_in=max(1, ttl),
+                )
+                if ttl > 0
+                else None
+            )
 
         return BlastResultResponse(
             job_id=str(job.id),
@@ -1119,7 +1208,8 @@ class BlastService:
             database=database.name if database is not None else None,
             query_sequence=job.query_sequence,
             parameters={
-                key: value for key, value in (job.parameters or {}).items()
+                key: value
+                for key, value in (job.parameters or {}).items()
                 if key != PUBLIC_JOB_MARKER
             },
             hit_count=job.hit_count or 0,
@@ -1128,10 +1218,10 @@ class BlastService:
             completed_at=job.completed_at,
             error_message=job.error_message,
             result_url=job.result_path,
-            release_id=(job.parameters or {}).get("_search_provenance", {}).get(
-                "release_id", assembly.release_id if assembly is not None else None
-            ),
-            assembly_name=(job.parameters or {}).get("_search_provenance", {}).get(
-                "assembly_name", assembly.name if assembly is not None else None
-            ),
+            release_id=(job.parameters or {})
+            .get("_search_provenance", {})
+            .get("release_id", assembly.release_id if assembly is not None else None),
+            assembly_name=(job.parameters or {})
+            .get("_search_provenance", {})
+            .get("assembly_name", assembly.name if assembly is not None else None),
         )

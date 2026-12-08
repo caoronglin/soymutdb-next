@@ -769,7 +769,7 @@ export default function PageBuilderEditorPage() {
   if (!pageId) {
     return (
       <PageContainer>
-        <Alert type="error" message={t("admin.pageBuilder.missingPageId", { defaultValue: "Missing page id" })} />
+        <Alert type="error" title={t("admin.pageBuilder.missingPageId", { defaultValue: "Missing page id" })} />
       </PageContainer>
     );
   }
@@ -780,7 +780,7 @@ export default function PageBuilderEditorPage() {
         {pageQuery.error || registryQuery.error ? (
           <Alert
             type="error"
-            message={t("admin.pageBuilder.loadFailed", { defaultValue: "Failed to load the page definition." })}
+            title={t("admin.pageBuilder.loadFailed", { defaultValue: "Failed to load the page definition." })}
             description={
               pageQuery.error instanceof Error
                 ? pageQuery.error.message
@@ -930,7 +930,7 @@ export default function PageBuilderEditorPage() {
           type="info"
           showIcon
           className="mb-4"
-          message={
+          title={
             dirty
               ? t("admin.pageBuilder.publishSavesFirst", {
                   defaultValue: "Unsaved changes will be saved as a new draft, then published.",
@@ -952,7 +952,7 @@ export default function PageBuilderEditorPage() {
           className="mt-4"
           type="info"
           showIcon
-          message={t("admin.pageBuilder.getStarted", {
+          title={t("admin.pageBuilder.getStarted", {
             defaultValue:
               "Start by selecting a component from the palette. The root is a columns container, so any component may be placed directly.",
           })}

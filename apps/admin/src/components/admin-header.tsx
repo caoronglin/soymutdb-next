@@ -1,4 +1,4 @@
-import { BellOutlined, MenuOutlined, SearchOutlined, SunOutlined, BulbOutlined, UserOutlined, LogoutOutlined, DownOutlined } from "@ant-design/icons";
+import { BellOutlined, MenuOutlined, SearchOutlined, SunOutlined, MoonOutlined, UserOutlined, LogoutOutlined, DownOutlined } from "@ant-design/icons";
 import { AdminCommandPalette, type AdminCommandDestination } from "./admin-command-palette";
 import type * as React from "react";
 // Ant Design icon component type is declared locally for the header.
@@ -14,7 +14,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { http, markNotificationsRead } from "@soymutdb/api-client";
 import { cn } from "../lib/cn";
-import { Button, Grid } from "@/lib/antd";
+import { Alert, Badge, Button, Empty, Grid, Skeleton } from "@/lib/antd";
 import { useAuth } from "../lib/auth-context";
 import { InstanceContextBadge } from "./instance-context-badge";
 interface AdminHeaderProps {
@@ -82,15 +82,16 @@ export function AdminHeader({ onToggleSidebar }: AdminHeaderProps) {
       <InstanceContextBadge />
 
       <div className="ml-auto flex items-center gap-1">
-        {screens.sm ? <Button
+        <Button
           aria-label={t("admin.shell.openCommandPalette", { defaultValue: "Open command palette" })}
           icon={<SearchOutlined className="size-4" />}
           onClick={() => setCommandPaletteOpen(true)}
           type="text"
+          style={{ minWidth: 44, minHeight: 44 }}
         >
-          <span className="text-xs text-muted-foreground">{t("admin.shell.commandPalette", { defaultValue: "Commands" })}</span>
-          <kbd className="ml-1 rounded border border-border px-1 text-[10px] text-muted-foreground">Ctrl K</kbd>
-        </Button> : null}
+          <span className="hidden text-xs text-muted-foreground sm:inline">{t("admin.shell.commandPalette", { defaultValue: "Commands" })}</span>
+          <kbd className="ml-1 hidden rounded border border-border px-1 text-[10px] text-muted-foreground md:inline">Ctrl K</kbd>
+        </Button>
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
         <NotificationBell />
         <UserMenu />
@@ -127,7 +128,7 @@ function ThemeToggle({
       title={t("admin.shell.toggleTheme", { defaultValue: "Toggle theme" })}
     >
       {theme === "light" ? (
-        <BulbOutlined className="size-4" />
+        <MoonOutlined className="size-4" />
       ) : (
         <SunOutlined className="size-4" />
       )}
@@ -197,7 +198,7 @@ export function NotificationBell() {
     onSuccess: invalidateNotifications,
   });
 
-  const unreadCount = unreadQuery.data?.unread_count ?? 0;
+  const unreadCount = unreadQuery.data?.unread_count;
   const items = listQuery.data?.items ?? [];
 
   useEffect(() => {
@@ -234,18 +235,23 @@ export function NotificationBell() {
         id={bellId}
         type="text"
         shape="circle"
+        style={{ minWidth: 44, minHeight: 44 }}
         onClick={() => setOpen((prev) => !prev)}
-        aria-label={t("admin.shell.notificationsAria", { defaultValue: "Notifications ({{count}} unread)", count: unreadCount })}
+        aria-label={
+          unreadQuery.isError
+            ? t("admin.shell.notificationsUnavailable", { defaultValue: "Notifications unavailable" })
+            : t("admin.shell.notificationsAria", {
+                defaultValue: "Notifications ({{count}} unread)",
+                count: unreadCount ?? 0,
+              })
+        }
         aria-controls={panelId}
         aria-expanded={open}
         aria-haspopup="dialog"
       >
-        <BellOutlined className="size-4" />
-        {unreadCount > 0 ? (
-          <span className="pointer-events-none absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-destructive-foreground">
-            {unreadCount}
-          </span>
-        ) : null}
+        <Badge count={unreadQuery.isError ? undefined : (unreadCount ?? 0)} overflowCount={99} size="small">
+          <BellOutlined className="size-4" />
+        </Badge>
       </Button>
 
       {open ? (
@@ -255,24 +261,47 @@ export function NotificationBell() {
           tabIndex={-1}
           aria-label={t("admin.shell.notifications", { defaultValue: "Notifications" })}
           aria-modal="false"
-          className="absolute right-0 top-full z-50 mt-2 w-80 overflow-hidden rounded-lg border border-border bg-popover shadow-lg focus-visible:outline-none"
+          className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-border bg-popover shadow-lg focus-visible:outline-none"
           role="dialog"
         >
           <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
             <p className="text-sm font-semibold">{t("admin.shell.notifications", { defaultValue: "Notifications" })}</p>
-            <button
-              type="button"
-              className="text-xs font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={unreadCount === 0 || markAllMutation.isPending}
+            <Button
+              type="link"
+              size="small"
+              className="px-0 text-xs"
+              disabled={!unreadCount || unreadCount === 0 || markAllMutation.isPending}
+              loading={markAllMutation.isPending}
               onClick={() => markAllMutation.mutate()}
             >
               {t("admin.shell.markAllRead", { defaultValue: "Mark all as read" })}
-            </button>
+            </Button>
           </div>
-          <ul className="max-h-80 overflow-y-auto">
+          {listQuery.isPending ? (
+            <div className="p-4" role="status" aria-label={t("common.loading")}>
+              <Skeleton active title={false} paragraph={{ rows: 4 }} />
+            </div>
+          ) : listQuery.isError ? (
+            <div className="p-4">
+              <Alert
+                type="error"
+                showIcon
+                title={t("admin.shell.notificationsUnavailable", { defaultValue: "Notifications unavailable" })}
+                action={
+                  <Button type="link" size="small" onClick={() => void listQuery.refetch()}>
+                    {t("common.retry")}
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+          <ul className="max-h-[min(20rem,calc(100vh-6rem))] overflow-y-auto overscroll-contain">
             {items.length === 0 ? (
-              <li className="px-4 py-6 text-center text-xs text-muted-foreground">
-                {t("admin.shell.notificationsEmpty", { defaultValue: "No notifications" })}
+              <li className="px-4 py-6">
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={t("admin.shell.notificationsEmpty", { defaultValue: "No notifications" })}
+                />
               </li>
             ) : null}
             {items.map((n) => (
@@ -300,19 +329,22 @@ export function NotificationBell() {
                   </p>
                 </div>
                 {!n.read_at ? (
-                  <button
-                    type="button"
-                    className="shrink-0 text-[11px] font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                  <Button
+                    type="link"
+                    size="small"
+                    className="shrink-0 px-0 text-[11px]"
                     aria-label={t("admin.shell.markReadAria", { defaultValue: "Mark as read: {{title}}", title: n.title })}
                     disabled={markOneMutation.isPending}
+                    loading={markOneMutation.isPending}
                     onClick={() => markOneMutation.mutate(n.id)}
                   >
                     {t("admin.shell.markRead", { defaultValue: "Mark read" })}
-                  </button>
+                  </Button>
                 ) : null}
               </li>
             ))}
           </ul>
+          )}
         </div>
       ) : null}
     </div>
@@ -371,9 +403,10 @@ function UserMenu() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={t("admin.shell.userMenuAria", { defaultValue: "User menu" })}
         aria-expanded={open}
+        aria-haspopup="menu"
       >
         <div className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
           {initials}

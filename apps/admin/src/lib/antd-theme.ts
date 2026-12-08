@@ -1,18 +1,17 @@
 import {
   BRAND_PRIMARY_HEX,
-  BRAND_PRIMARY_OKLCH,
-  BRAND_PRIMARY_OKLCH_DARK,
+  BRAND_PRIMARY_HEX_DARK,
   createSoyMutdbTheme,
+  readableTextOnPrimary,
   type ThemeConfig,
 } from "@soymutdb/ui-react";
 import type { Locale } from "antd/es/locale";
 import type { EffectiveMotionMode } from "./motion-policy";
+import { theme as antdTheme } from "./antd";
 
 export const ANTD_PRIMARY_HEX = BRAND_PRIMARY_HEX;
 export const ADMIN_PRIMARY_COLOR_STORAGE_KEY = "soymutdb-admin-primary-color";
 export const ADMIN_PRIMARY_COLOR_EVENT = "soymutdb-admin-primary-color-changed";
-export const ANTD_PRIMARY_OKLCH = BRAND_PRIMARY_OKLCH;
-export const ANTD_PRIMARY_OKLCH_DARK = BRAND_PRIMARY_OKLCH_DARK;
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 
@@ -52,23 +51,19 @@ export function createAntdTheme(opts?: {
 }): ThemeConfig {
   const dark = opts?.dark ?? false;
   const motion = opts?.motion ?? "standard";
-  const primaryColor = opts?.primaryColor && isValidAdminPrimaryColor(opts.primaryColor)
-    ? opts.primaryColor.toLowerCase()
-    : ANTD_PRIMARY_HEX;
+  let primaryColor = dark ? BRAND_PRIMARY_HEX_DARK : ANTD_PRIMARY_HEX;
+  if (opts?.primaryColor && isValidAdminPrimaryColor(opts.primaryColor)) {
+    primaryColor = opts.primaryColor.toLowerCase();
+  }
   const base = createSoyMutdbTheme(dark);
-  const visiblePrimary = opts?.primaryColor
-    ? primaryColor
-    : dark
-      ? ANTD_PRIMARY_OKLCH_DARK
-      : ANTD_PRIMARY_OKLCH;
-
-  return {
+  const seedTheme: ThemeConfig = {
     ...base,
     token: {
       ...base.token,
       colorPrimary: primaryColor,
       colorInfo: primaryColor,
       colorLink: primaryColor,
+      colorTextLightSolid: readableTextOnPrimary(primaryColor),
       motion: motion !== "off",
       ...(motion === "minimal"
         ? {
@@ -78,14 +73,17 @@ export function createAntdTheme(opts?: {
           }
         : {}),
     },
+  };
+  const derived = antdTheme.getDesignToken(seedTheme);
+
+  return {
+    ...seedTheme,
     components: {
       ...base.components,
-      Button: { ...base.components?.Button, colorPrimary: visiblePrimary },
-      Tag: { ...base.components?.Tag, colorPrimary: visiblePrimary },
       Menu: {
         ...base.components?.Menu,
-        itemSelectedBg: visiblePrimary,
-        itemSelectedColor: "#fff",
+        itemSelectedBg: derived.colorPrimaryBg,
+        itemSelectedColor: derived.colorPrimaryText,
       },
     },
   };

@@ -3,14 +3,13 @@
   "app": "jbrowse",
   "font_dir": "apps/jbrowse/public/fonts/harmonyos",
   "charset": {
-    "codepoint_count": 6891,
-    "charset_sha256": "4e2daf1a4f0dee12bcb42d3bc0ad31a4ce1d8a640fc9952db0120e237fe4ae06",
+    "codepoint_count": 6895,
+    "charset_sha256": "14de471adff2e73e43f4054f9527514d6d9f114f4309d8017e3c4b18893bdb96",
     "ranges": [
       "20-7e",
       "a7",
       "a9",
-      "b0",
-      "b2",
+      "b0-b2",
       "b7",
       "d7",
       "3b8",
@@ -21,7 +20,8 @@
       "2026",
       "2028-2029",
       "2032",
-      "2191-2193",
+      "2039-203a",
+      "2190-2193",
       "2212",
       "2264-2265",
       "3001-3002",
@@ -3574,17 +3574,17 @@
       "ff1f"
     ],
     "parts": {
-      "latin": 118,
+      "latin": 122,
       "cjk": 6773
     },
     "sources": {
       "locale_json": {
-        "packages/i18n-core/src/locales/en/common.json": 104,
-        "packages/i18n-core/src/locales/zh/common.json": 980
+        "packages/i18n-core/src/locales/en/common.json": 105,
+        "packages/i18n-core/src/locales/zh/common.json": 990
       },
       "app_typescript": {
-        "apps/admin/src": 192,
-        "apps/web/src": 577
+        "apps/admin/src": 189,
+        "apps/web/src": 578
       },
       "gb2312_level_1_2": 6763,
       "ascii_printable": 95,
@@ -3596,83 +3596,71 @@
       "weight": 400,
       "role": "latin",
       "file": "HarmonyOS-Sans-SC-Regular-latin.woff2",
-      "bytes": 14800,
-      "sha256": "10d03f2e290376ed08b9fde41753a820355da043bcb8105e7a495ee61528bc90",
-      "codepoint_count": 119,
-      "missing_codepoints": [
-        8596,
-        8629,
-        8984
-      ],
-      "source_bytes": 8261128,
-      "source_sha256": "297b088424be212207df2ce8b98e335468b782aa6b96832af0b8b773d711e2b1"
+      "bytes": 14932,
+      "sha256": "700ad5bb1ec4ce26a612c6e9a9a49c139628af7649fb67f3550c5cf6eccb40b7",
+      "codepoint_count": 122,
+      "missing_codepoints": [],
+      "source_bytes": 4279032,
+      "source_sha256": "8fc45ce960b84c2dc6884e428e51452b63f702ccc10ef1f3eefdab50250f6db6"
     },
     {
       "weight": 400,
       "role": "cjk",
       "file": "HarmonyOS-Sans-SC-Regular-cjk.woff2",
-      "bytes": 915584,
-      "sha256": "60a33fb6acb3f39ffc5a4da8efb2e822aebc4a956cc01bd704139dfac2cff89d",
+      "bytes": 915888,
+      "sha256": "34b2716d3d5c78c22e35e579b1057f6d85009d25c81da58703480b3345042ef0",
       "codepoint_count": 6773,
       "missing_codepoints": [],
-      "source_bytes": 8261128,
-      "source_sha256": "297b088424be212207df2ce8b98e335468b782aa6b96832af0b8b773d711e2b1"
+      "source_bytes": 4279032,
+      "source_sha256": "8fc45ce960b84c2dc6884e428e51452b63f702ccc10ef1f3eefdab50250f6db6"
     },
     {
       "weight": 500,
       "role": "latin",
       "file": "HarmonyOS-Sans-SC-Medium-latin.woff2",
-      "bytes": 15984,
-      "sha256": "eb7443192eaa42a83886ed8813daaa9a9d6a6bebc1eced6af43b8993181b71f2",
-      "codepoint_count": 119,
-      "missing_codepoints": [
-        8596,
-        8629,
-        8984
-      ],
-      "source_bytes": 8227312,
-      "source_sha256": "6ed1553edccddc48eb27ff25d134a4a715cf54211238d4840b3038576cba1944"
+      "bytes": 16200,
+      "sha256": "bbb1af86225af8f4c3d55a80fa34c70dc1e06abdfdf009a70b5123932e19ce2b",
+      "codepoint_count": 122,
+      "missing_codepoints": [],
+      "source_bytes": 4341792,
+      "source_sha256": "292ed8adea73a71ec25870d32a3f668f6e313e40bb33fde968e602362e9c0e62"
     },
     {
       "weight": 500,
       "role": "cjk",
       "file": "HarmonyOS-Sans-SC-Medium-cjk.woff2",
-      "bytes": 924652,
-      "sha256": "267a1af23f11de09242d024a625e86efb14310b346d4c51449eeed9dd79f7a8a",
+      "bytes": 924704,
+      "sha256": "7321e6590bfcce46eb0defef552da77b11263a589240f328044c5f688e35509b",
       "codepoint_count": 6773,
       "missing_codepoints": [],
-      "source_bytes": 8227312,
-      "source_sha256": "6ed1553edccddc48eb27ff25d134a4a715cf54211238d4840b3038576cba1944"
+      "source_bytes": 4341792,
+      "source_sha256": "292ed8adea73a71ec25870d32a3f668f6e313e40bb33fde968e602362e9c0e62"
     },
     {
       "weight": 700,
       "role": "latin",
       "file": "HarmonyOS-Sans-SC-Bold-latin.woff2",
-      "bytes": 16012,
-      "sha256": "deea2fa6dfb6473be5f53cb772b5e6f78f5572591c56f97c0bb7162717d64572",
-      "codepoint_count": 119,
-      "missing_codepoints": [
-        8596,
-        8629,
-        8984
-      ],
-      "source_bytes": 8158996,
-      "source_sha256": "43a424b85e47fb53a17b3b32026a71801f86f8e022ca6798d186b47d39fa5f01"
+      "bytes": 16204,
+      "sha256": "bc9eade0581cd1665994f2dff5fd9836bdf5c2ada6970c7fe15ad6beaad51c4e",
+      "codepoint_count": 122,
+      "missing_codepoints": [],
+      "source_bytes": 4403468,
+      "source_sha256": "7aad825a235487a8fe3959d4175512d32433eb62398a1d7751bf7d1ecbfb473d"
     },
     {
       "weight": 700,
       "role": "cjk",
       "file": "HarmonyOS-Sans-SC-Bold-cjk.woff2",
-      "bytes": 930120,
-      "sha256": "27f34adfba84cc29bc98d4398b1ed16caf51862a814398c2a046d1e45e16aa84",
+      "bytes": 930196,
+      "sha256": "51c150aaf65b43e7b770e6ded2073943d9da3dbb1f8a71b156c03258933b2c93",
       "codepoint_count": 6773,
       "missing_codepoints": [],
-      "source_bytes": 8158996,
-      "source_sha256": "43a424b85e47fb53a17b3b32026a71801f86f8e022ca6798d186b47d39fa5f01"
+      "source_bytes": 4403468,
+      "source_sha256": "7aad825a235487a8fe3959d4175512d32433eb62398a1d7751bf7d1ecbfb473d"
     }
   ],
   "totals": {
-    "bytes": 2817152
+    "bytes": 2818124
   },
   "budgets": {
     "max_latin_file_bytes": 262144,

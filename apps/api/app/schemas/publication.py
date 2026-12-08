@@ -60,6 +60,8 @@ class PublicationResponse(BaseModel):
     superseded_by_publication_id: int | None = None
     error_message: str | None = None
     requested_by: str | None = None
+    rollback_status: str | None = None
+    is_live: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -77,6 +79,7 @@ class PublicationTargetResponse(BaseModel):
     target: str
     description: str
     is_configured: bool
+    supports_rollback: bool = False
 
 
 class PublicationTargetListResponse(BaseModel):

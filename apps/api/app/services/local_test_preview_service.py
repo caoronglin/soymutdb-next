@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,30 @@ PREVIEW_ASSEMBLY_NAME = "Gmax_880_v6.0"
 PREVIEW_ASSEMBLY_VERSION = "v6.0"
 PREVIEW_ANNOTATION_VERSION = "Wm82.a6.v1"
 MAX_GENE_IDS = 100
+
+
+def _strand(value: str) -> Literal["+", "-"]:
+    """Validate the stored strand at the response boundary."""
+    if value == "+":
+        return "+"
+    if value == "-":
+        return "-"
+    raise ValidationError(f"unsupported preview strand: {value!r}")
+
+
+def _confidence(value: str) -> Literal["H", "M", "L"]:
+    """Validate the stored confidence at the response boundary.
+
+    The staging table's CHECK constraint admits H/M/L; the response contract
+    now states the same vocabulary rather than silently dropping `M`.
+    """
+    if value == "H":
+        return "H"
+    if value == "M":
+        return "M"
+    if value == "L":
+        return "L"
+    raise ValidationError(f"unsupported preview confidence: {value!r}")
 
 
 async def get_preview_meta(db: AsyncSession) -> LocalTestPreviewMeta:
@@ -60,9 +85,7 @@ async def get_preview_meta(db: AsyncSession) -> LocalTestPreviewMeta:
     )
     gene_count = int(
         await db.scalar(
-            select(func.count())
-            .select_from(Gene)
-            .where(Gene.assembly_id == assembly.id)
+            select(func.count()).select_from(Gene).where(Gene.assembly_id == assembly.id)
         )
         or 0
     )
@@ -83,8 +106,7 @@ async def get_preview_meta(db: AsyncSession) -> LocalTestPreviewMeta:
         ),
         assembly=PreviewAssembly(),
         chromosomes=[
-            PreviewChromosome(name=name, length=int(length))
-            for name, length in chromosomes.all()
+            PreviewChromosome(name=name, length=int(length)) for name, length in chromosomes.all()
         ],
     )
 
@@ -104,10 +126,7 @@ async def search_preview_genes(
         Gene.accession.in_(identifiers),
         Gene.name.in_(identifiers),
     )
-    base = (
-        select(Gene.gene_pk)
-        .where(Gene.assembly_id == assembly.id, identity_filter)
-    )
+    base = select(Gene.gene_pk).where(Gene.assembly_id == assembly.id, identity_filter)
     total = int(await db.scalar(select(func.count()).select_from(base.subquery())) or 0)
 
     site_count_join = and_(
@@ -123,9 +142,7 @@ async def search_preview_genes(
     # clause" the moment a relationship is added to the model. A scalar
     # subquery keeps the count and the entity independent.
     site_count = (
-        select(func.count(LocalTestMutationSite.id))
-        .where(site_count_join)
-        .scalar_subquery()
+        select(func.count(LocalTestMutationSite.id)).where(site_count_join).scalar_subquery()
     )
     rows = await db.execute(
         select(Gene, Chromosome.name, site_count.label("site_count"))
@@ -141,7 +158,7 @@ async def search_preview_genes(
             chromosome=chromosome,
             start_pos=gene.start,
             end_pos=gene.end,
-            strand=gene.strand,
+            strand=_strand(gene.strand),
             biotype=gene.biotype,
             mutation_site_count=int(site_count),
         )
@@ -178,9 +195,7 @@ async def search_preview_mutation_sites(
         )
     )
     if chromosome_row is None:
-        raise ValidationError(
-            f"Unknown chromosome for {PREVIEW_ASSEMBLY_NAME}: {chromosome}"
-        )
+        raise ValidationError(f"Unknown chromosome for {PREVIEW_ASSEMBLY_NAME}: {chromosome}")
 
     filters = (
         LocalTestMutationSite.dataset_key == PREVIEW_DATASET_KEY,
@@ -191,11 +206,7 @@ async def search_preview_mutation_sites(
         LocalTestMutationSite.position <= end,
     )
     total = int(
-        await db.scalar(
-            select(func.count())
-            .select_from(LocalTestMutationSite)
-            .where(*filters)
-        )
+        await db.scalar(select(func.count()).select_from(LocalTestMutationSite).where(*filters))
         or 0
     )
     rows = await db.execute(
@@ -214,7 +225,7 @@ async def search_preview_mutation_sites(
             mutant_line_name=site.mutant_line_name,
             chromosome=chromosome_row.name,
             position=site.position,
-            confidence=site.confidence,
+            confidence=_confidence(site.confidence),
             gene_id=gene_accession,
             feature=site.feature,
             available=site.available,
@@ -237,9 +248,7 @@ async def search_preview_mutation_sites(
 
 async def _get_preview_assembly(db: AsyncSession) -> Assembly:
     """Resolve only the known draft preview release and its v6 assembly."""
-    table_exists = await db.scalar(
-        text("SELECT to_regclass('local_preview_mutation_sites')")
-    )
+    table_exists = await db.scalar(text("SELECT to_regclass('local_preview_mutation_sites')"))
     if table_exists is None:
         raise NotFoundError("The local preview dataset has not been imported")
     result = await db.execute(
@@ -330,7 +339,7 @@ async def list_preview_mutation_sites_for_gene(
             mutant_line_name=site.mutant_line_name,
             chromosome=chromosome_name,
             position=site.position,
-            confidence=site.confidence,
+            confidence=_confidence(site.confidence),
             gene_id=gene_accession,
             feature=site.feature,
             available=site.available,
@@ -378,7 +387,7 @@ async def update_preview_mutation_site(
         mutant_line_name=site.mutant_line_name,
         chromosome=chromosome_name,
         position=site.position,
-        confidence=site.confidence,
+        confidence=_confidence(site.confidence),
         gene_id=gene_accession,
         feature=site.feature,
         available=site.available,

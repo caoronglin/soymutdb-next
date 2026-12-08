@@ -14,7 +14,7 @@ to the internal SoyMutDB REST API (apps/api) via httpx:
 
 Write-path IDOR protection (oracle R4): ``blast_submit`` generates a random
 ``submitter_token`` and binds it to the job id in an in-memory ownership
-registry; ``blast_job_status`` / ``analyses_query`` require that token and
+registry; ``blast_job_status`` requires that token and
 reject any caller that does not present the binding (``forbidden``).  The
 registry is process-local — see README for the multi-process (Redis) note.
 
@@ -37,6 +37,7 @@ Run (local)::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -46,8 +47,10 @@ from typing import Any
 import httpx
 from fastmcp import Context, FastMCP
 from fastmcp.server.auth import AccessToken, AuthProvider
+from fastmcp.server.dependencies import get_access_token
 
-from .manifest import MANIFEST
+from .manifest import MANIFEST, SERVER_NAME
+from .ownership import get_ownership_store
 from .ratelimit import GLOBAL_LIMITER, SUBMIT_LIMITER
 
 # ---------------------------------------------------------------------------
@@ -55,7 +58,27 @@ from .ratelimit import GLOBAL_LIMITER, SUBMIT_LIMITER
 # ---------------------------------------------------------------------------
 
 API_BASE: str = os.environ.get("SOYMUTDB_API_BASE", "http://localhost:8010").rstrip("/")
+#: The MCP server's own credential when it calls the API. Never handed to a
+#: client: an inbound bearer that equalled this would let any caller replay it
+#: straight at the API and borrow whatever scope the service identity holds.
 API_TOKEN: str = os.environ.get("SOYMUTDB_MCP_API_TOKEN", "")
+
+#: The API's own limit for a seqfetch batch (seqfetch_service.MAX_GENES).
+#: Mirrored so this layer can refuse the same list the API would refuse,
+#: instead of quietly dropping the overflow.
+MAX_SEQFETCH_GENES = 200
+
+#: What a *client* presents to this server. Falls back to `API_TOKEN` so a
+#: single-token deployment keeps working, but setting it separates the two
+#: credentials: revoking MCP access then costs one value instead of rotating the
+#: API service token, and the client value is useless against the API itself.
+CLIENT_TOKEN: str = os.environ.get("SOYMUTDB_MCP_CLIENT_TOKEN", "")
+
+#: What a client must present to reach a write tool. Falls back to
+#: `CLIENT_TOKEN`, which is the historical single-token behaviour; set it apart
+#: to make "read-only caller" a fact the server can enforce rather than a
+#: promise in the docs.
+WRITE_TOKEN: str = os.environ.get("SOYMUTDB_MCP_WRITE_TOKEN", "")
 
 #: Per-request HTTP timeout (seconds).
 HTTP_TIMEOUT = 30.0
@@ -64,18 +87,59 @@ logger = logging.getLogger("mcp.audit")
 #: In-memory job ownership registry: ``job_id -> submitter_token``.
 #: Populated by ``blast_submit``; consulted (and enforced) by the poll tools.
 #: Process-local by design (B4); swap for Redis when scaling out (G3).
-_JOB_OWNERSHIP: dict[str, str] = {}
+#: The ownership registry is shared through Redis when it is reachable; the
+#: in-memory backend is only correct on a single replica (see ownership.py).
+_OWNERSHIP: Any = None
+
+
+async def _ownership() -> Any:
+    global _OWNERSHIP
+    if _OWNERSHIP is None:
+        _OWNERSHIP = await get_ownership_store()
+    return _OWNERSHIP
+
+
+def _client_token() -> str:
+    """The inbound read credential; the API token when nothing else is set."""
+    return CLIENT_TOKEN or API_TOKEN
+
+
+def _write_token() -> str:
+    """The inbound write credential; the read credential unless set apart."""
+    return WRITE_TOKEN or _client_token()
+
+
+def _scopes_for(authorization: str | None) -> list[str] | None:
+    """Scopes for an inbound bearer, or None when it is not a valid credential.
+
+    A write credential may also read — BLAST submits have to be polled — but a
+    read credential may never write.
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    presented = authorization[len("Bearer ") :]
+    write_token = _write_token()
+    if write_token and presented == write_token:
+        return ["read", "write"]
+    client_token = _client_token()
+    if client_token and presented == client_token:
+        return ["read"]
+    return None
 
 
 def _authenticate_request(authorization: str | None) -> bool:
-    return bool(API_TOKEN) and authorization == f"Bearer {API_TOKEN}"
+    return _scopes_for(authorization) is not None
 
 
 class _McpTokenAuth(AuthProvider):
     async def verify_token(self, token: str) -> AccessToken | None:
-        if not _authenticate_request(f"Bearer {token}"):
+        scopes = _scopes_for(f"Bearer {token}")
+        if scopes is None:
             return None
-        return AccessToken(token=token, client_id="soymutdb", scopes=[])
+        # `scopes` is the one place a write tool can learn that this caller may
+        # write; an empty list here used to mean every authenticated caller was
+        # indistinguishable.
+        return AccessToken(token=token, client_id="soymutdb", scopes=scopes)
 
 
 # ---------------------------------------------------------------------------
@@ -235,12 +299,70 @@ async def _api_request(
 # ---------------------------------------------------------------------------
 
 
+def _bounded_int(value: object, *, name: str, low: int, high: int) -> int | None:
+    """Parse and clamp an integer argument, or None when it is not a number.
+
+    A tool argument arrives as whatever the caller sent -- a model can hand it a
+    word. `int("abc")` raised ValueError, which escaped as a transport failure
+    instead of the documented error envelope, so the caller learned nothing about
+    which argument was wrong.
+    """
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return max(low, min(number, high))
+
+
+def _path_segment(value: str, *, name: str) -> str | None:
+    """Validate an identifier that is about to become part of a URL path.
+
+    Two tools interpolate a caller-supplied id straight into the request path.
+    A value containing a separator or a parent reference is not an accession --
+    it is a path, and forwarding it lets the caller name something outside the
+    endpoint the tool means to call. Percent-encoded forms are caught too,
+    because the API would decode them before routing.
+
+    Returns the value when it is a plain identifier, else None.
+    """
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate:
+        return None
+    if "/" in candidate or "\\" in candidate or ".." in candidate:
+        return None
+    # A percent-encoded separator decodes into one on the far side.
+    lowered = candidate.lower()
+    if "%2f" in lowered or "%5c" in lowered or "%2e%2e" in lowered:
+        return None
+    if candidate.startswith((".", "-")):
+        return None
+    return candidate
+
+
 def _caller_key(ctx: Context | None) -> str:
-    """Per-client identity for rate limiting / quota accounting."""
-    # FastMCP's client_id is metadata supplied by the client, not an
-    # authentication fact. Until an authenticated principal is exposed by the
-    # transport, fail closed to one shared anonymous budget.
-    return "authenticated" if API_TOKEN else "anonymous"
+    """Per-caller identity for rate limiting / quota accounting.
+
+    FastMCP's ``client_id`` is metadata supplied by the client, not an
+    authentication fact -- it cannot key a budget. The authenticated principal
+    is one: ``_McpTokenAuth`` verified the presented bearer against the
+    configured credentials before any tool ran, so the 60/min window and the
+    10/hour submission quota belong to the token, not to the process. Without
+    an authenticated principal, fail closed to one shared anonymous budget --
+    one key for every unverified caller, never a fresh key per request.
+    """
+    # get_access_token's own contract is to return None when no principal is
+    # available in this context (probe, unit test), so the None check below is
+    # the whole story; an SDK invariant violation would crash loudly rather
+    # than be swallowed into the shared anonymous budget.
+    access_token = get_access_token()
+    presented = getattr(access_token, "token", None)
+    if presented:
+        # A digest, not the credential: limiter keys reach Redis and logs, and
+        # a bearer must not be readable there.
+        return "tok-" + hashlib.sha256(presented.encode()).hexdigest()[:16]
+    return "anonymous"
 
 
 def _enforce_rate_limit(ctx: Context | None, *, submit_quota: bool = False) -> None:
@@ -253,6 +375,30 @@ def _enforce_rate_limit(ctx: Context | None, *, submit_quota: bool = False) -> N
         allowed, retry_after = SUBMIT_LIMITER.check(key)
         if not allowed:
             raise RateLimitedError(retry_after)
+
+
+def _write_scope_error() -> dict[str, Any] | None:
+    """Refuse a write tool when the caller's credential cannot write.
+
+    Only enforced when the operator separated the credentials: with the default
+    single token (`WRITE_TOKEN is CLIENT_TOKEN`) every authenticated caller is a
+    writer by definition, and inventing a distinction the deployment does not
+    make would only break existing installations. Once
+    `SOYMUTDB_MCP_WRITE_TOKEN` is set apart, the scopes assigned in
+    `_McpTokenAuth.verify_token` are the fact this check reads.
+    """
+    if _write_token() == _client_token():
+        return None
+    access_token = get_access_token()
+    if access_token is not None and "write" in (access_token.scopes or []):
+        return None
+    return {
+        "error": "forbidden",
+        "message": (
+            "this tool needs a write credential; present "
+            "SOYMUTDB_MCP_WRITE_TOKEN instead of the read token"
+        ),
+    }
 
 
 def _rate_limit_error(
@@ -299,17 +445,21 @@ def _is_error(data: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _bind_job(job_id: str, submitter_token: str) -> None:
-    _JOB_OWNERSHIP[job_id] = submitter_token
+async def _bind_job(job_id: str, submitter_token: str) -> None:
+    """Bind the job to its submitter. First writer wins, so a replay cannot
+    re-point an existing job at a different token."""
+    await (await _ownership()).bind(job_id, submitter_token)
 
 
-def _check_ownership(job_id: str, submitter_token: str) -> dict[str, Any] | None:
+async def _check_ownership(
+    job_id: str, submitter_token: str
+) -> dict[str, Any] | None:
     """Return an error dict when the caller is not the job owner, else None.
 
     Fails closed: jobs with no binding (never submitted through this MCP
     server, or the registry was reset) are refused.
     """
-    bound = _JOB_OWNERSHIP.get(job_id)
+    bound = await (await _ownership()).bound_token(job_id)
     if bound is None:
         return {
             "error": "forbidden",
@@ -328,12 +478,12 @@ def _check_ownership(job_id: str, submitter_token: str) -> dict[str, Any] | None
 # ---------------------------------------------------------------------------
 
 mcp = FastMCP(
-    MANIFEST["server"],
+    SERVER_NAME,
     instructions=(
         "SoyMutDB knowledge assistant. Read tools query the public API; "
         "write tools require the configured service token. BLAST "
         "submissions are asynchronous: blast_submit returns a "
-        "submitter_token, and blast_job_status / analyses_query poll the "
+        "submitter_token, and blast_job_status polls that job under it. "
         "job (the token is the ownership proof - keep it private)."
     ),
     version=str(MANIFEST["version"]),
@@ -355,10 +505,20 @@ async def gene_by_id(
     rate_err = _rate_limit_error(ctx)
     if rate_err is not None:
         return rate_err
+    safe_gene_id = _path_segment(gene_id, name="gene_id")
+    if safe_gene_id is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'gene_id' must be a plain accession; a path, a separator or a "
+                "parent reference is not an identifier"
+            ),
+            "details": {"field": "gene_id"},
+        }
     params = {"assembly_id": assembly_id} if assembly_id is not None else None
     data = await _safe_call(
         _api_request(
-            "GET", f"/api/v1/genes/{gene_id}", params=params, release_id=release_id
+            "GET", f"/api/v1/genes/{safe_gene_id}", params=params, release_id=release_id
         )
     )
     if _is_error(data):
@@ -397,7 +557,14 @@ async def variant_by_region(
     if rate_err is not None:
         return rate_err
     # The API caps max_results at 10_000; clamp here so callers never 422.
-    max_results = max(1, min(int(max_results), 10_000))
+    bounded = _bounded_int(max_results, name="max_results", low=1, high=10_000)
+    if bounded is None:
+        return {
+            "error": "validation",
+            "message": f"'max_results' must be an integer, got {max_results!r}",
+            "details": {"field": "max_results"},
+        }
+    max_results = bounded
     data = await _safe_call(
         _api_request(
             "GET",
@@ -446,8 +613,18 @@ async def news_list(
     rate_err = _rate_limit_error(ctx)
     if rate_err is not None:
         return rate_err
-    page = max(1, int(page))
-    page_size = max(1, min(int(page_size), 200))
+    bounded_page = _bounded_int(page, name="page", low=1, high=1_000_000)
+    bounded_size = _bounded_int(page_size, name="page_size", low=1, high=200)
+    if bounded_page is None or bounded_size is None:
+        bad = "page" if bounded_page is None else "page_size"
+        given = page if bounded_page is None else page_size
+        return {
+            "error": "validation",
+            "message": f"'{bad}' must be an integer, got {given!r}",
+            "details": {"field": bad},
+        }
+    page = bounded_page
+    page_size = bounded_size
     params: dict[str, Any] = {"page": page, "page_size": page_size}
     if category:
         params["category"] = category
@@ -525,7 +702,22 @@ async def seqfetch(
     if assembly:
         payload["assembly"] = assembly
     if genes:
-        payload["genes"] = genes[:200]
+        # The API refuses more than 200 IDs (seqfetch_service.MAX_GENES). This
+        # layer used to truncate with genes[:200], which silently dropped the
+        # overflow and handed back a partial answer as if it were complete --
+        # and defeated the API's own refusal, because the API never saw the
+        # oversized list. Fail closed here instead: the caller learns the list
+        # was too long and can split it deliberately.
+        if len(genes) > MAX_SEQFETCH_GENES:
+            return {
+                "error": "validation",
+                "message": (
+                    f"'genes' accepts at most {MAX_SEQFETCH_GENES} IDs; "
+                    f"{len(genes)} were given"
+                ),
+                "details": {"limit": MAX_SEQFETCH_GENES, "given": len(genes)},
+            }
+        payload["genes"] = genes
     if region:
         payload["region"] = region
     data = await _safe_call(_api_request("POST", "/api/v1/tools/seqfetch", payload=payload))
@@ -549,7 +741,7 @@ async def seqfetch(
         "Submit a BLAST job (write). NCBI BLAST+ is the default engine; "
         "pass engine='diamond' explicitly for DIAMOND. Asynchronous: returns a job handle "
         "plus a submitter_token that proves ownership for later polls "
-        "(blast_job_status / analyses_query). Requires the write bearer "
+        "(blast_job_status). Requires the write bearer "
         "token; quota 10 submissions/hour/client."
     ),
 )
@@ -563,6 +755,9 @@ async def blast_submit(
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     """POST {API_BASE}/api/v1/blast/jobs → {job_id, status, submitter_token}."""
+    scope_err = _write_scope_error()
+    if scope_err is not None:
+        return scope_err
     rate_err = _rate_limit_error(ctx, submit_quota=True)
     if rate_err is not None:
         return rate_err
@@ -586,7 +781,7 @@ async def blast_submit(
     job_id = data.get("job_id")
     submitter_token = uuid.uuid4().hex
     if job_id:
-        _bind_job(str(job_id), submitter_token)
+        await _bind_job(str(job_id), submitter_token)
     return {
         "job_id": job_id,
         "status": data.get("status"),
@@ -615,11 +810,21 @@ async def blast_job_status(
     rate_err = _rate_limit_error(ctx)
     if rate_err is not None:
         return rate_err
-    denied = _check_ownership(job_id, submitter_token)
+    safe_job_id = _path_segment(job_id, name="job_id")
+    if safe_job_id is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'job_id' must be a plain identifier; a path, a separator or a "
+                "parent reference is not an identifier"
+            ),
+            "details": {"field": "job_id"},
+        }
+    denied = await _check_ownership(job_id, submitter_token)
     if denied is not None:
         return denied
     data = await _safe_call(
-        _api_request("GET", f"/api/v1/blast/jobs/{job_id}")
+        _api_request("GET", f"/api/v1/blast/jobs/{safe_job_id}")
     )
     if _is_error(data):
         return data
@@ -635,43 +840,571 @@ async def blast_job_status(
     }
 
 
-@mcp.tool(
-    name="analyses_query",
-    description=(
-        "Query analysis job status / results (write-category). Pass the "
-        "submitter_token returned by blast_submit; jobs cannot be read "
-        "across submitter tokens (IDOR protection)."
-    ),
-)
-async def analyses_query(
-    job_id: str, submitter_token: str, ctx: Context | None = None
-) -> dict[str, Any]:
-    """GET {API_BASE}/api/v1/analyses/{job_id} (ownership-checked)."""
-    rate_err = _rate_limit_error(ctx)
-    if rate_err is not None:
-        return rate_err
-    denied = _check_ownership(job_id, submitter_token)
-    if denied is not None:
-        return denied
-    data = await _safe_call(
-        _api_request("GET", f"/api/v1/analyses/{job_id}")
-    )
-    if _is_error(data):
-        return data
-    return {
-        "job_id": data.get("job_id"),
-        "analysis_type": data.get("analysis_type"),
-        "status": data.get("status"),
-        "error_message": data.get("error_message"),
-        "result": data.get("result"),
-        "created_at": data.get("created_at"),
-        "updated_at": data.get("updated_at"),
-    }
-
+# `analyses_query` was removed here. It required a `submitter_token` that only
+# `blast_submit` ever issues, while the job id it polls belongs to an analysis
+# submitted through the web console — so the ownership check could never pass and
+# the tool answered `forbidden` every time. The public analysis pages are gone
+# (ADR-0013) and no MCP tool submits an analysis, so there was no caller that
+# could have used it. A tool that can only fail is worse than an absent one: it
+# costs a round trip and teaches the model the capability exists.
+#
+# If analysis jobs return to the MCP surface, the entry point is a submit tool
+# that registers ownership, not a poller without one.
 
 # ---------------------------------------------------------------------------
 # Entrypoint
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Read tools (B5): faithful projections of existing public GET endpoints.
+# ---------------------------------------------------------------------------
+#
+# Each of these is a thin read over one endpoint the web portal itself serves,
+# so it inherits the API's released-and-public-only visibility and adds no
+# permission of its own. The conventions are the ones the first seven tools
+# established: one rate-limit guard per tool, ids interpolated into the request
+# path validated by _path_segment, numeric arguments parsed and clamped by
+# _bounded_int, and release_id forwarded only for operations whose OpenAPI
+# entry publishes the X-SoyMutDB-Release header (the other three take no such
+# parameter rather than inventing one the API would ignore).
+
+
+@mcp.tool(
+    name="mutant_lines",
+    description="Search mutant lines by name keyword or mutagen (read-only).",
+)
+async def mutant_lines(
+    q: str | None = None,
+    mutagen: str | None = None,
+    offset: int = 0,
+    limit: int = 20,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/mutants → paginated mutant lines."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    bounded_offset = _bounded_int(offset, name="offset", low=0, high=1_000_000)
+    bounded_limit = _bounded_int(limit, name="limit", low=1, high=200)
+    if bounded_offset is None or bounded_limit is None:
+        bad = "offset" if bounded_offset is None else "limit"
+        given = offset if bounded_offset is None else limit
+        return {
+            "error": "validation",
+            "message": f"'{bad}' must be an integer, got {given!r}",
+            "details": {"field": bad},
+        }
+    params: dict[str, Any] = {"offset": bounded_offset, "limit": bounded_limit}
+    if q:
+        params["q"] = q
+    if mutagen:
+        params["mutagen"] = mutagen
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/mutants", params=params, release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    items = [
+        {
+            "public_id": line.get("public_id"),
+            "name": line.get("name"),
+            "species": line.get("species"),
+            "mutagen": line.get("mutagen"),
+            "is_public": line.get("is_public"),
+        }
+        for line in (data.get("items") or data.get("results") or [])
+    ]
+    return {
+        "items": items,
+        "total": data.get("total"),
+        "offset": bounded_offset,
+        "limit": bounded_limit,
+    }
+
+
+@mcp.tool(
+    name="mutant_by_public_id",
+    description="Look up one mutant line by its public_id (read-only).",
+)
+async def mutant_by_public_id(
+    public_id: str,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/mutants/{public_id} → one public mutant record."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    safe_id = _path_segment(public_id, name="public_id")
+    if safe_id is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'public_id' must be a plain identifier; a path, a separator or a "
+                "parent reference is not an identifier"
+            ),
+            "details": {"field": "public_id"},
+        }
+    data = await _safe_call(
+        _api_request("GET", f"/api/v1/mutants/{safe_id}", release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    return {
+        "public_id": data.get("public_id"),
+        "name": data.get("name"),
+        "species": data.get("species"),
+        "cultivar": data.get("cultivar"),
+        "mutagen": data.get("mutagen"),
+        "generation": data.get("generation"),
+        "description": data.get("description"),
+        "phenotype_summary": data.get("phenotype_summary"),
+        "is_public": data.get("is_public"),
+    }
+
+
+@mcp.tool(
+    name="gene_search",
+    description="Search genes by keyword, chromosome or biotype (read-only).",
+)
+async def gene_search(
+    q: str | None = None,
+    chromosome: str | None = None,
+    biotype: str | None = None,
+    assembly_id: int | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/genes → paginated gene records."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    bounded_page = _bounded_int(page, name="page", low=1, high=1_000_000)
+    bounded_size = _bounded_int(page_size, name="page_size", low=1, high=100)
+    if bounded_page is None or bounded_size is None:
+        bad = "page" if bounded_page is None else "page_size"
+        given = page if bounded_page is None else page_size
+        return {
+            "error": "validation",
+            "message": f"'{bad}' must be an integer, got {given!r}",
+            "details": {"field": bad},
+        }
+    params: dict[str, Any] = {"page": bounded_page, "page_size": bounded_size}
+    if q:
+        params["q"] = q
+    if chromosome:
+        params["chromosome"] = chromosome
+    if biotype:
+        params["biotype"] = biotype
+    if assembly_id is not None:
+        params["assembly_id"] = assembly_id
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/genes", params=params, release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    items = [
+        {
+            "gene_id": gene.get("gene_id") or gene.get("id"),
+            "name": gene.get("name"),
+            "chromosome": gene.get("chromosome"),
+            "start": gene.get("start"),
+            "end": gene.get("end"),
+            "biotype": gene.get("biotype"),
+            "assembly_name": gene.get("assembly_name"),
+        }
+        for gene in (data.get("items") or data.get("results") or [])
+    ]
+    return {
+        "items": items,
+        "total": data.get("total"),
+        "page": bounded_page,
+        "page_size": bounded_size,
+    }
+
+
+@mcp.tool(
+    name="global_search",
+    description="Cross-entity identifier search: genes, mutants, variants (read-only).",
+)
+async def global_search(
+    query: str,
+    types: str | None = None,
+    limit: int = 20,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/search → released records matching a query."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    if not query or not query.strip():
+        return {
+            "error": "validation",
+            "message": "'query' is required",
+            "details": {"field": "query"},
+        }
+    bounded_limit = _bounded_int(limit, name="limit", low=1, high=100)
+    if bounded_limit is None:
+        return {
+            "error": "validation",
+            "message": f"'limit' must be an integer, got {limit!r}",
+            "details": {"field": "limit"},
+        }
+    params: dict[str, Any] = {"query": query, "limit": bounded_limit}
+    if types:
+        params["types"] = types
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/search", params=params, release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    return {
+        "query": query,
+        "results": data.get("results") or data.get("items") or [],
+        "total": data.get("total"),
+        "next_cursor": data.get("next_cursor"),
+    }
+
+
+@mcp.tool(
+    name="search_suggest",
+    description="Identifier autocomplete for the global search (read-only).",
+)
+async def search_suggest(
+    q: str,
+    limit: int = 10,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/search/suggest → completion candidates."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    if not q or not q.strip():
+        return {
+            "error": "validation",
+            "message": "'q' is required",
+            "details": {"field": "q"},
+        }
+    bounded_limit = _bounded_int(limit, name="limit", low=1, high=50)
+    if bounded_limit is None:
+        return {
+            "error": "validation",
+            "message": f"'limit' must be an integer, got {limit!r}",
+            "details": {"field": "limit"},
+        }
+    data = await _safe_call(
+        _api_request(
+            "GET",
+            "/api/v1/search/suggest",
+            params={"q": q, "limit": bounded_limit},
+            release_id=release_id,
+        )
+    )
+    if _is_error(data):
+        return data
+    return {"q": q, "suggestions": data.get("suggestions") or data.get("items") or []}
+
+
+@mcp.tool(
+    name="variant_by_id",
+    description="Look up one variant by its identifier (read-only).",
+)
+async def variant_by_id(
+    variant_id: str,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/variants/{variant_id} → one variant record."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    safe_id = _path_segment(variant_id, name="variant_id")
+    if safe_id is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'variant_id' must be a plain identifier; a path, a separator or "
+                "a parent reference is not an identifier"
+            ),
+            "details": {"field": "variant_id"},
+        }
+    data = await _safe_call(
+        _api_request("GET", f"/api/v1/variants/{safe_id}", release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    return {
+        "variant_id": data.get("variant_id") or data.get("id"),
+        "chromosome": data.get("chromosome"),
+        "position": data.get("position") or data.get("start"),
+        "ref_allele": data.get("ref_allele") or data.get("ref"),
+        "alt_allele": data.get("alt_allele") or data.get("alt"),
+        "variant_type": data.get("variant_type"),
+        "impact": data.get("impact"),
+        "assembly_name": data.get("assembly_name"),
+        "mutant_line_public_id": data.get("mutant_line_public_id"),
+    }
+
+
+@mcp.tool(
+    name="featured_news",
+    description="Featured published news articles (read-only).",
+)
+async def featured_news(ctx: Context | None = None) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/news/featured → editorially featured articles.
+
+    No release_id parameter: the operation publishes no release pin, so one
+    would be fiction the API silently ignores.
+    """
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    data = await _safe_call(_api_request("GET", "/api/v1/news/featured"))
+    if _is_error(data):
+        return data
+    items = data.get("items") or data.get("featured") or []
+    return {
+        "items": [
+            {
+                "slug": article.get("slug"),
+                "title_en": article.get("title_en"),
+                "title_zh": article.get("title_zh"),
+                "category": article.get("category"),
+                "published_at": article.get("published_at"),
+            }
+            for article in items
+        ]
+    }
+
+
+@mcp.tool(
+    name="blast_databases",
+    description="Catalogue of BLAST databases for the active release (read-only).",
+)
+async def blast_databases(
+    release_id: int | None = None, ctx: Context | None = None
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/blast/databases → database descriptors."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/blast/databases", release_id=release_id)
+    )
+    if _is_error(data):
+        return data
+    items = data.get("items") or data.get("databases") or []
+    return {
+        "databases": [
+            {
+                "id": db.get("id"),
+                "name": db.get("name"),
+                "kind": db.get("kind") or db.get("type"),
+                "assembly": db.get("assembly"),
+                "record_count": db.get("record_count"),
+            }
+            for db in items
+        ]
+    }
+
+
+@mcp.tool(
+    name="downloads_list",
+    description="Catalogue of downloadable data files (read-only).",
+)
+async def downloads_list(
+    category: str | None = None,
+    release_id: int | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/content/downloads → download descriptors."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    params: dict[str, Any] = {}
+    if category:
+        params["category"] = category
+    data = await _safe_call(
+        _api_request(
+            "GET", "/api/v1/content/downloads", params=params, release_id=release_id
+        )
+    )
+    if _is_error(data):
+        return data
+    items = data.get("items") or data.get("files") or []
+    return {
+        "items": [
+            {
+                "id": item.get("id") or item.get("file_id"),
+                "name": item.get("name") or item.get("filename"),
+                "category": item.get("category"),
+                "size_bytes": item.get("size_bytes") or item.get("size"),
+                "updated_at": item.get("updated_at"),
+            }
+            for item in items
+        ]
+    }
+
+
+@mcp.tool(
+    name="news_detail",
+    description="One published news article by slug (read-only).",
+)
+async def news_detail(slug: str, ctx: Context | None = None) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/news/{slug} → one published article.
+
+    No release_id parameter and no preview/exp parameters: the operation
+    publishes no release pin, and preview tokens are an internal
+    authorization the MCP surface does not carry.
+    """
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    safe_slug = _path_segment(slug, name="slug")
+    if safe_slug is None:
+        return {
+            "error": "validation",
+            "message": (
+                "'slug' must be a plain slug; a path, a separator or a parent "
+                "reference is not a slug"
+            ),
+            "details": {"field": "slug"},
+        }
+    data = await _safe_call(_api_request("GET", f"/api/v1/news/{safe_slug}"))
+    if _is_error(data):
+        return data
+    return {
+        "slug": data.get("slug"),
+        "title_en": data.get("title_en"),
+        "title_zh": data.get("title_zh"),
+        "category": data.get("category"),
+        "published_at": data.get("published_at"),
+        "summary_en": data.get("summary_en"),
+        "body": data.get("body") or data.get("content"),
+    }
+
+
+@mcp.tool(
+    name="sequence_capabilities",
+    description=(
+        "Sequence engine capabilities: programs, genetic codes, translational "
+        "and format tools (read-only)."
+    ),
+)
+async def sequence_capabilities(ctx: Context | None = None) -> dict[str, Any]:
+    """GET {API_BASE}/api/v1/tools/sequence/capabilities → engine facts."""
+    rate_err = _rate_limit_error(ctx)
+    if rate_err is not None:
+        return rate_err
+    data = await _safe_call(
+        _api_request("GET", "/api/v1/tools/sequence/capabilities")
+    )
+    if _is_error(data):
+        return data
+    return {
+        "engine": data.get("engine"),
+        "programs": data.get("programs") or [],
+        "genetic_codes": data.get("genetic_codes") or data.get("tables") or [],
+        "formats": data.get("formats") or [],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Resources (read-only views of the public API)
+# ---------------------------------------------------------------------------
+#
+# A resource is a URI a client can attach to a conversation. Each one is a thin
+# read over the same endpoint its tool already uses -- no new semantics, no new
+# permissions, and the same released-and-public-only visibility the API applies.
+
+
+@mcp.resource("soymutdb://release/active")
+async def release_active_resource() -> dict[str, Any]:
+    """The release the public site is currently serving."""
+    data = await _safe_call(_api_request("GET", "/api/v1/releases/active"))
+    if _is_error(data):
+        return data
+    return {
+        "id": data.get("id"),
+        "version": data.get("version"),
+        "name": data.get("name"),
+        "published_at": data.get("published_at"),
+    }
+
+
+@mcp.resource("soymutdb://gene/{gene_id}")
+async def gene_resource(gene_id: str) -> dict[str, Any]:
+    """One gene record, by public accession."""
+    return await gene_by_id(gene_id)
+
+
+@mcp.resource("soymutdb://stats/summary")
+async def stats_resource() -> dict[str, Any]:
+    """Catalogue totals for the active release."""
+    return await stats_summary()
+
+
+@mcp.resource("soymutdb://news")
+async def news_resource() -> dict[str, Any]:
+    """Published news items, newest first."""
+    return await news_list()
+
+
+# ---------------------------------------------------------------------------
+# Prompts (guidance only -- they carry no data)
+# ---------------------------------------------------------------------------
+
+
+@mcp.prompt()
+def gene_lookup(gene_id: str = "") -> str:
+    """How to look up a gene and read its coordinates."""
+    target = f" for `{gene_id}`" if gene_id else ""
+    return (
+        f"Look up the gene{target} with the `gene_by_id` tool.\n\n"
+        "Read the answer as follows:\n"
+        "- `assembly_name` and `release_name` give the coordinate namespace; v4 and v5\n"
+        "  are separate namespaces and a position only means something inside one.\n"
+        "- `chromosome`, `start`, `end`, `strand` are 1-based inclusive coordinates.\n"
+        "- A count rendered as `null` means the API did not report it -- it is not zero.\n"
+        "  Never state a count the API did not return."
+    )
+
+
+@mcp.prompt()
+def variant_region(
+    assembly_id: str = "", chromosome: str = "", start: str = "", end: str = ""
+) -> str:
+    """How to query variants in a region and read the envelope."""
+    example = (
+        f"assembly_id={assembly_id}, chromosome={chromosome}, start={start}, end={end}"
+        if all([assembly_id, chromosome, start, end])
+        else "your assembly_id, chromosome, start and end"
+    )
+    return (
+        f"Call `variant_by_region` with {example}.\n\n"
+        "The response is paginated: follow `next_cursor` until it is null rather than\n"
+        "assuming the first page is the whole result. Coordinates are 1-based inclusive\n"
+        "and scoped to one assembly; do not compare positions across assemblies."
+    )
+
+
+@mcp.prompt()
+def blast_submission(program: str = "blastn") -> str:
+    """How to submit a BLAST job and follow it to completion."""
+    return (
+        f"Submit with `blast_submit` using program `{program}`. The call returns a\n"
+        "`job_id` and a `submitter_token`.\n\n"
+        "Keep the token: `blast_job_status` refuses a job that is not bound to the token\n"
+        "you present, and that refusal is deliberate (it prevents reading someone else's\n"
+        "job). Poll with the same token until `status` is `succeeded` or `failed`; on\n"
+        "`failed`, report `error_message` verbatim instead of guessing a cause."
+    )
 
 
 def main() -> None:
@@ -680,9 +1413,29 @@ def main() -> None:
         prog="soymutdb-mcp",
         description="SoyMutDB MCP server (Streamable HTTP).",
     )
-    parser.add_argument("--host", default="0.0.0.0", help="bind address")
+    # Loopback by default: a developer running this locally should not expose
+    # the service to their network by accident. The container image passes
+    # `--host 0.0.0.0`, which is the deliberate opt-in for that environment.
+    parser.add_argument(
+        "--host",
+        default=os.environ.get("SOYMUTDB_MCP_HOST", "127.0.0.1"),
+        help="bind address (the container image sets 0.0.0.0 explicitly)",
+    )
     parser.add_argument("--port", type=int, default=9000, help="bind port")
+    # stdio is the transport an editor-spawned MCP client speaks: the process
+    # reads requests on stdin and writes responses on stdout, with no socket at
+    # all. streamable-http stays the default because the container deployment
+    # reaches the server over the network.
+    parser.add_argument(
+        "--transport",
+        choices=("streamable-http", "stdio"),
+        default=os.environ.get("SOYMUTDB_MCP_TRANSPORT", "streamable-http"),
+        help="MCP transport (stdio ignores --host/--port)",
+    )
     args = parser.parse_args()
+    if args.transport == "stdio":
+        mcp.run(transport="stdio")
+        return
     mcp.run(transport="streamable-http", host=args.host, port=args.port)
 
 

@@ -13,12 +13,13 @@
 # offline by construction: GOFLAGS=-mod=vendor plus GOPROXY=off means a missing
 # vendored package is a build error, never a silent download.
 #
-# Release wiring is NOT part of this file: no pipeline builds, scans or signs
-# this image yet (not listed in scripts/list-images.sh), so a production
-# GATEWAY_IMAGE_REF has to be produced out-of-band. See docs/dev/go-gateway.md.
+# Release wiring lives outside this file: `scripts/list-images.sh` lists the
+# `gateway` entry, so the verify pipeline builds, scans, attests and signs this
+# image together with the Python ones, and the publisher reads the same list.
+# See docs/dev/go-gateway.md.
 # =============================================================================
 
-FROM golang:1.24.4-alpine AS build
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 
 WORKDIR /src
 ENV GOFLAGS=-mod=vendor \

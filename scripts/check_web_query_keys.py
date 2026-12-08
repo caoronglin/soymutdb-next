@@ -102,14 +102,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--routes-dir", type=Path, default=ROUTES_DIR)
     directory = parser.parse_args(argv).routes_dir
     files = route_files(directory)
+    features_dir = directory.parent / "features"
+    feature_files = route_files(features_dir) if features_dir.is_dir() else []
     failures = []
     consumers = []
     if not files:
         failures.append("empty React route scan")
-    for path in files:
+    for path in [*files, *feature_files]:
         issues, consumer = inspect_source(path.read_text(encoding="utf-8"))
         if consumer:
-            consumers.append(path.relative_to(directory).as_posix())
+            label_root = directory.parent if path.is_relative_to(features_dir) else directory
+            consumers.append(path.relative_to(label_root).as_posix())
         failures.extend(f"{path}: {issue}" for issue in issues)
     if not consumers:
         failures.append("no actual assembly query consumers found")
@@ -118,7 +121,8 @@ def main(argv: list[str] | None = None) -> int:
         for failure in failures:
             print(f"  - {failure}", file=sys.stderr)
         return 1
-    print(f"Portal query-key architecture check passed ({len(files)} React modules, "
+    scanned = len(files) + len(feature_files)
+    print(f"Portal query-key architecture check passed ({scanned} React modules, "
           f"{len(consumers)} assembly consumer modules):")
     for consumer in consumers:
         print(f"  - {consumer}")

@@ -869,9 +869,7 @@ def _check_timeout_seconds(check: dict[str, Any]) -> int:
     return override
 
 
-def _timeout_stderr(
-    expired: subprocess.TimeoutExpired, timeout_seconds: int
-) -> str:
+def _timeout_stderr(expired: subprocess.TimeoutExpired, timeout_seconds: int) -> str:
     """Explain a killed analyzer in the same file the evidence bundle reads.
 
     The partial output matters: a compile that stalled shows the last package
@@ -912,7 +910,9 @@ def _harms_audited_input(command: Any) -> bool:
     )
 
 
-def _prepare_acceptance_report(check: dict[str, Any], row: dict[str, Any]) -> bool | None:
+def _prepare_acceptance_report(
+    check: dict[str, Any], row: dict[str, Any]
+) -> bool | None:
     """Judge a normalization that reported nothing to judge.
 
     `pip-audit` with `--disable-pip --no-deps` never rewrites the requirement
@@ -1223,8 +1223,7 @@ def _run_check(check: dict[str, Any], output: Path) -> dict[str, Any]:
             # failure: declaring `normalize` here must not soften the gate.
             evaluate = (
                 evaluate_pip_audit_report
-                if category == "vulnerabilities"
-                and name.startswith("pip-audit-")
+                if category == "vulnerabilities" and name.startswith("pip-audit-")
                 else evaluate_advisory_report
             )
             try:
@@ -1243,14 +1242,14 @@ def _run_check(check: dict[str, Any], output: Path) -> dict[str, Any]:
                 result_row["accepted"] = accepted
                 result_row["status"] = "passed" if passed else "failed"
                 result_row["reason"] = (
-                    "passed" if passed
+                    "passed"
+                    if passed
                     else f"{len(findings)} unaccepted advisory finding(s)"
                 )
     elif normalization is not None:
         result_row["status"] = "failed"
         result_row["reason"] = f"normalization_unavailable:{normalization}"
     return result_row
-
 
 
 # -----------------------------------------------------------------------------
@@ -1299,7 +1298,9 @@ def _parse_iso_date(value: str) -> date:
         raise AcceptancePolicyError(f"not an ISO date: {value!r}") from exc
 
 
-def load_advisory_acceptances(path: Path, *, today: date | None = None) -> list[dict[str, Any]]:
+def load_advisory_acceptances(
+    path: Path, *, today: date | None = None
+) -> list[dict[str, Any]]:
     """Read and validate the acceptance file, or raise.
 
     Validation happens before any analyzer runs, so a malformed directive is a
@@ -1321,7 +1322,9 @@ def load_advisory_acceptances(path: Path, *, today: date | None = None) -> list[
     for index, entry in enumerate(entries):
         if not isinstance(entry, dict):
             raise AcceptancePolicyError(f"acceptance #{index} is not an object")
-        missing = [f for f in ACCEPTANCE_REQUIRED_FIELDS if not str(entry.get(f, "")).strip()]
+        missing = [
+            f for f in ACCEPTANCE_REQUIRED_FIELDS if not str(entry.get(f, "")).strip()
+        ]
         if missing:
             raise AcceptancePolicyError(
                 f"acceptance #{index} ({entry.get('advisory', '?')}) is missing "
@@ -1346,6 +1349,25 @@ def load_advisory_acceptances(path: Path, *, today: date | None = None) -> list[
     return validated
 
 
+def _for_ecosystem(
+    acceptances: list[dict[str, Any]], ecosystem: str
+) -> list[dict[str, Any]]:
+    """Only an acceptance for this ecosystem may be consumed or judged stale.
+
+    The record is shared by pnpm-audit and pip-audit, but a JavaScript
+    advisory does not exist in a Python lock. Without a scope, a correctly
+    accepted npm finding is reported as a stale entry by all three pip
+    analyzers -- which is both noise and a temptation to delete a real
+    acceptance. An entry may declare ``ecosystem: "npm"`` or ``"python"``;
+    entries without one keep the historical "all" meaning.
+    """
+    return [
+        entry
+        for entry in acceptances
+        if str(entry.get("ecosystem") or "all") in ("all", ecosystem)
+    ]
+
+
 def evaluate_advisory_report(
     report_path: Path, acceptances: list[dict[str, Any]]
 ) -> tuple[bool, list[str], list[dict[str, Any]]]:
@@ -1358,7 +1380,7 @@ def evaluate_advisory_report(
     advisories = payload.get("advisories") if isinstance(payload, dict) else None
     if not isinstance(advisories, dict):
         raise AcceptancePolicyError("pnpm audit report has no `advisories` mapping")
-    return _judge_advisories(advisories, acceptances)
+    return _judge_advisories(advisories, _for_ecosystem(acceptances, "npm"))
 
 
 def evaluate_pip_audit_report(
@@ -1371,7 +1393,9 @@ def evaluate_pip_audit_report(
     acceptance record names, and both are judged by `_judge_advisories`.
     """
     payload = json.loads(report_path.read_text(encoding="utf-8"))
-    return _judge_advisories(_pip_audit_advisories(payload), acceptances)
+    return _judge_advisories(
+        _pip_audit_advisories(payload), _for_ecosystem(acceptances, "python")
+    )
 
 
 def _pip_audit_advisories(payload: Any) -> dict[str, dict[str, Any]]:
@@ -1603,7 +1627,9 @@ def _audit_failure_evidence(row: dict[str, Any], output: Path) -> list[str]:
             if symbols:
                 shown = ", ".join(str(symbol) for symbol in symbols[:5])
                 more = "" if len(symbols) <= 5 else f" (+{len(symbols) - 5} more)"
-                evidence.append(f"  unused exports in {issue.get('file')}: {shown}{more}")
+                evidence.append(
+                    f"  unused exports in {issue.get('file')}: {shown}{more}"
+                )
     elif name == "pnpm-duplicate-versions":
         if "Run pnpm dedupe" in detail.get("stdout", ""):
             evidence.append("  pnpm dedupe --check recommends lockfile deduplication")
@@ -1684,7 +1710,9 @@ def run_audits(config_path: Path, output: Path) -> int:
         "source_revision": os.environ.get("GITHUB_SHA", "working-tree"),
         # `report_path` is an in-process handle for the normalization step, not
         # evidence; the report's repository-relative name is already in `report`.
-        "checks": [{k: v for k, v in row.items() if k != "report_path"} for row in rows],
+        "checks": [
+            {k: v for k, v in row.items() if k != "report_path"} for row in rows
+        ],
     }
     _write_json(output / "summary.json", summary)
     for row in rows:
@@ -1896,7 +1924,9 @@ class _GrantParser:
         self._position = 0
 
     def _peek(self) -> str | None:
-        return self._tokens[self._position] if self._position < len(self._tokens) else None
+        return (
+            self._tokens[self._position] if self._position < len(self._tokens) else None
+        )
 
     def _next(self) -> str | None:
         token = self._peek()
@@ -1944,9 +1974,7 @@ class _GrantParser:
         return [[canonical]] if canonical else []
 
     @staticmethod
-    def _and(
-        left: list[list[str]], right: list[list[str]]
-    ) -> list[list[str]]:
+    def _and(left: list[list[str]], right: list[list[str]]) -> list[list[str]]:
         """Cartesian product: an AND requires every option of both sides."""
         if not left or not right:
             return left or right
@@ -2168,12 +2196,8 @@ def evaluate_license_report(
             offending = sorted(
                 {option for alternative in alternatives for option in alternative}
             )
-            findings.append(
-                f"{name}:{version} is {'; '.join(offending)}"
-            )
+            findings.append(f"{name}:{version} is {'; '.join(offending)}")
     return (not findings), findings
-
-
 
 
 def _parser() -> argparse.ArgumentParser:

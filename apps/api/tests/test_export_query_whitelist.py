@@ -66,10 +66,25 @@ def test_every_supported_filter_round_trips_through_the_request() -> None:
         "min_af": 0.1,
         "max_af": 0.9,
         "mutant_line_public_id": "ML-0001",
+        "gene_list": ["Glyma.01G000100", "Glyma.01G000200"],
+        "species": "Glycine max",
+        "biotype": "protein_coding",
+        "go_term": "GO:0008150",
+        "kegg_term": "ko00010",
+        "expression_threshold": 1.5,
+        "homolog_species": "Arabidopsis thaliana",
     }
     assert set(values) == set(SUPPORTED_QUERY_FILTERS)
     request = ExportQueryRequest(filters=values)
     assert set(request.filters) == set(SUPPORTED_QUERY_FILTERS)
+
+
+def test_unknown_query_filter_still_rejected() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="Unsupported query filter"):
+        ExportQueryRequest(filters={"nonexistent_filter": "x"})
 
 
 def test_frontend_mirror_matches_the_api_whitelist() -> None:

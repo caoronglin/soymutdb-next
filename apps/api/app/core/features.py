@@ -40,11 +40,24 @@ FEATURES: Final[dict[str, FeatureDefinition]] = {
     "imports.local_upload": FeatureDefinition(
         "imports.local_upload", True, True, "Enable browser-direct multipart uploads."
     ),
-    # The remaining classic scientific import types default to OFF: their
-    # durable persistence writers are not implemented (data_adapters raise
-    # UnsupportedImportError; import_vcf/import_gff3/import_mutant_lines are
-    # fail-closed or count-only).  They must be hidden in Admin and rejected at
-    # the API until a writer closes the loop.  See docs/ops/first-release-data-plan.md §5.
+    # Classic scientific import types stay OFF by default, but for two
+    # different reasons that must not be conflated:
+    #
+    #   * FASTA, GFF3 and VCF have durable writers (annotation_writers writes
+    #     chromosomes / genes / transcripts / parts / exons; import_vcf stages,
+    #     verifies and finalizes variant facts in PostgreSQL behind
+    #     SOYMUTDB_ENABLE_VCF_IMPORT). They remain OFF until their acceptance
+    #     gates pass in the deployment being enabled; flipping them is an
+    #     operational decision, not a missing implementation.
+    #   * blast_db and seed_data also have durable PostgreSQL writers
+    #     (BlastDbAdapter registers validated FASTA/DMND artifacts in
+    #     blast_databases; SeedDataAdapter upserts seed_inventory on
+    #     uq_seed_inventory_mutant_lot). They remain OFF by default until
+    #     enabled explicitly per deployment.
+    #
+    # The retired count-only tasks (ingest.import_gff3, ingest.import_mutant_lines)
+    # are fail-closed; the adapter path is the only writer. See
+    # docs/ops/first-release-data-plan.md §5.
     "imports.fasta": FeatureDefinition(
         "imports.fasta",
         False,
@@ -64,10 +77,16 @@ FEATURES: Final[dict[str, FeatureDefinition]] = {
         "Enable VCF variant imports (durable writer exists; gated by SOYMUTDB_ENABLE_VCF_IMPORT).",
     ),
     "imports.blast_db": FeatureDefinition(
-        "imports.blast_db", False, True, "Enable BLAST database imports (writer not yet closed)."
+        "imports.blast_db",
+        False,
+        True,
+        "Enable BLAST database imports (durable blast_databases catalog writer; opt-in).",
     ),
     "imports.seed_data": FeatureDefinition(
-        "imports.seed_data", False, True, "Enable Seed data imports (writer not yet closed)."
+        "imports.seed_data",
+        False,
+        True,
+        "Enable Seed data imports (durable seed_inventory upsert writer; opt-in).",
     ),
     "imports.expression_csv": FeatureDefinition(
         "imports.expression_csv",
@@ -135,9 +154,7 @@ class FeatureFlagService:
     """Read/update registered feature flags within the caller's transaction."""
 
     @staticmethod
-    async def snapshot(
-        db: AsyncSession, *, public_only: bool = False
-    ) -> dict[str, bool]:
+    async def snapshot(db: AsyncSession, *, public_only: bool = False) -> dict[str, bool]:
         definitions = {
             key: definition
             for key, definition in FEATURES.items()
@@ -158,9 +175,7 @@ class FeatureFlagService:
     @staticmethod
     async def is_enabled(db: AsyncSession, key: str) -> bool:
         definition = get_definition(key)
-        row = await db.scalar(
-            select(SystemSetting).where(SystemSetting.key == f"feature.{key}")
-        )
+        row = await db.scalar(select(SystemSetting).where(SystemSetting.key == f"feature.{key}"))
         return parse_feature_value(row.value if row else None, definition.default)
 
     @staticmethod

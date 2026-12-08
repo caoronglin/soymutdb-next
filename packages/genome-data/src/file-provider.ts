@@ -44,7 +44,9 @@ export class MemoryFileProvider implements FileProvider {
     if (!bytes) {
       throw new GenomeDataError("fetch", "No in-memory file for " + locationKey(location));
     }
-    // See BufferFilehandle: the framework's readFile overload is not satisfiable.
+    // SAFETY: BufferFilehandle implements GenericFilehandle, but htslib's
+    // `readFile` overloads reject the constructor's argument type, so the
+    // framework's own generic type is not satisfiable at this call site.
     return new BufferFilehandle(bytes, locationKey(location)) as unknown as GenericFilehandle;
   }
 }

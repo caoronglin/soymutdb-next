@@ -13,8 +13,9 @@ configured target:
 Concurrency contract (see services/publication_service.py):
   - ``publication_id`` is monotonically increasing and unique per target
     (``(target, publication_id)`` unique).  A later request always wins.
-  - A target-scoped lease row guards allocation/final promotion only, never
-    network I/O inside the same transaction.
+  - A target-scoped lease row guards allocation. Stage/verify happen outside
+    it; final remote promotion and rollback hold it across the adapter call so
+    the remote pointer and the database live pointer cannot cross operations.
   - ``superseded`` is a terminal state marking a stale job that must not
     promote over a newer request.
 """
@@ -98,7 +99,8 @@ class StaticPublication(Base, TimestampMixin):
     __tablename__ = "static_publications"
     __table_args__ = (
         UniqueConstraint(
-            "target", "publication_id",
+            "target",
+            "publication_id",
             name="uq_static_publications_target_publication_id",
         ),
         Index("ix_static_publications_target_status", "target", "status"),
@@ -188,7 +190,9 @@ class PublicationTargetLease(Base):
     The workflow acquires this row with ``SELECT ... FOR UPDATE`` for the
     short critical section of allocating a new ``publication_id`` or of
     comparing the current job against the target's latest request before
-    promotion; it must never be held across network I/O.
+    promotion. The final remote promotion and rollback hold it across the
+    adapter call because the remote pointer and this row must change as one
+    serialized operation; staging and verification remain outside the lock.
     """
 
     __tablename__ = "publication_target_leases"
@@ -203,6 +207,12 @@ class PublicationTargetLease(Base):
         primary_key=True,
     )
     latest_publication_id: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: Database primary key of the deployment currently serving this target.
+    #: Historical rows remain ``published``; this pointer is the only authority
+    #: for which one is live and eligible for rollback.
+    current_publication_id: Mapped[int | None] = mapped_column(
+        ForeignKey("static_publications.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 __all__ = [

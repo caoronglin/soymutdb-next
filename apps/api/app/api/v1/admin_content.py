@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit import log_action
 from ...core.database import get_db
 from ...core.exceptions import AuthorizationError, NotFoundError
 from ...core.sanitize import sanitize_rich_html
@@ -21,6 +22,7 @@ from ...schemas.content import (
     StaticPageDetailResponse,
     StaticPageMigrationDryRunRequest,
     StaticPageMigrationDryRunResponse,
+    StaticPageMigrationItemResponse,
     StaticPageUpdate,
 )
 from ...services.content_snapshot_cache import invalidate_mutable_content_snapshot
@@ -40,17 +42,13 @@ def _require_admin(user: User) -> None:
 async def _get_current_version(db: AsyncSession, page_id: int) -> int:
     """Return the highest version number for *page_id* (0 if none)."""
     result = await db.execute(
-        select(func.max(ContentVersion.version)).where(
-            ContentVersion.page_id == page_id
-        )
+        select(func.max(ContentVersion.version)).where(ContentVersion.page_id == page_id)
     )
     current = result.scalar_one_or_none()
     return int(current) if current is not None else 0
 
 
-async def _get_current_versions(
-    db: AsyncSession, page_ids: list[int]
-) -> dict[int, int]:
+async def _get_current_versions(db: AsyncSession, page_ids: list[int]) -> dict[int, int]:
     """Load current version numbers for a page list in one grouped query."""
     if not page_ids:
         return {}
@@ -62,9 +60,7 @@ async def _get_current_versions(
     return {page_id: int(version) for page_id, version in result.all() if version is not None}
 
 
-def _page_to_detail_response(
-    page: StaticPage, current_version: int
-) -> StaticPageDetailResponse:
+def _page_to_detail_response(page: StaticPage, current_version: int) -> StaticPageDetailResponse:
     """Serialise a :class:`StaticPage` into a :class:`StaticPageDetailResponse`."""
     author_name: str | None = None
     if page.author is not None:
@@ -76,7 +72,7 @@ def _page_to_detail_response(
         title_zh=page.title_zh,
         content_en=page.content_en,
         content_zh=page.content_zh,
-        status=page.status,
+        status=PageStatus(page.status),
         category=page.category,
         summary=page.summary,
         sort_order=page.sort_order,
@@ -152,7 +148,6 @@ async def list_pages(
     return {"items": items, "total": total}
 
 
-
 @router.post(
     "/pages/migrate-to-page-builder/dry-run",
     response_model=StaticPageMigrationDryRunResponse,
@@ -171,17 +166,18 @@ async def dry_run_page_builder_migration(
         skipped=report.skipped,
         invalid=report.invalid,
         items=[
-            {
-                "static_page_id": item.static_page_id,
-                "slug": item.slug,
-                "route": item.route,
-                "outcome": item.outcome,
-                "error_code": item.error_code,
-                "message": item.message,
-            }
+            StaticPageMigrationItemResponse(
+                static_page_id=item.static_page_id,
+                slug=item.slug,
+                route=item.route,
+                outcome=item.outcome,
+                error_code=item.error_code,
+                message=item.message,
+            )
             for item in report.items
         ],
     )
+
 
 # ---------------------------------------------------------------------------
 # 2. Get a single page
@@ -225,18 +221,14 @@ async def create_page(
 
     published_at: datetime | None = None
     if payload.status == PageStatus.PUBLISHED:
-        published_at = datetime.now(datetime.UTC)
+        published_at = datetime.now(UTC)
 
     page = StaticPage(
         slug=payload.slug,
         title_en=payload.title_en,
         title_zh=payload.title_zh,
         content_en=sanitize_rich_html(payload.content_en),
-        content_zh=(
-            sanitize_rich_html(payload.content_zh)
-            if payload.content_zh
-            else None
-        ),
+        content_zh=(sanitize_rich_html(payload.content_zh) if payload.content_zh else None),
         status=payload.status.value,
         author_id=current_user.id,
         summary=payload.summary,
@@ -253,11 +245,7 @@ async def create_page(
         title_en=payload.title_en,
         title_zh=payload.title_zh,
         content_en=sanitize_rich_html(payload.content_en),
-        content_zh=(
-            sanitize_rich_html(payload.content_zh)
-            if payload.content_zh
-            else None
-        ),
+        content_zh=(sanitize_rich_html(payload.content_zh) if payload.content_zh else None),
         summary=payload.summary,
         edited_by=current_user.id,
         edit_comment=payload.edit_comment,
@@ -305,9 +293,7 @@ async def update_page(
     )
     new_summary = payload.summary if payload.summary is not None else page.summary
     new_category = payload.category if payload.category is not None else page.category
-    new_sort_order = (
-        payload.sort_order if payload.sort_order is not None else page.sort_order
-    )
+    new_sort_order = payload.sort_order if payload.sort_order is not None else page.sort_order
 
     page.title_en = new_title_en
     page.title_zh = new_title_zh
@@ -358,6 +344,14 @@ async def delete_page(
     if page is None:
         raise NotFoundError(f"Page {page_id} not found")
 
+    await log_action(
+        db,
+        current_user.id,
+        "content_page_deleted",
+        "static_page",
+        str(page_id),
+        old_value={"status": page.status, "title_en": page.title_en},
+    )
     await db.delete(page)
     await db.commit()
     await invalidate_mutable_content_snapshot()
@@ -383,9 +377,23 @@ async def publish_page(
     if page is None:
         raise NotFoundError(f"Page {page_id} not found")
 
+    published_before = page.published_at.isoformat() if page.published_at else None
+    previous = {"status": page.status, "published_at": published_before}
     page.status = PageStatus.PUBLISHED.value
     if page.published_at is None:
-        page.published_at = datetime.now(datetime.UTC)
+        page.published_at = datetime.now(UTC)
+    await log_action(
+        db,
+        current_user.id,
+        "content_page_published",
+        "static_page",
+        str(page_id),
+        old_value=previous,
+        new_value={
+            "status": page.status,
+            "published_at": page.published_at.isoformat(),
+        },
+    )
     await db.commit()
     await invalidate_mutable_content_snapshot()
     await db.refresh(page)
@@ -413,7 +421,17 @@ async def unpublish_page(
     if page is None:
         raise NotFoundError(f"Page {page_id} not found")
 
+    previous = page.status
     page.status = PageStatus.DRAFT.value
+    await log_action(
+        db,
+        current_user.id,
+        "content_page_unpublished",
+        "static_page",
+        str(page_id),
+        old_value={"status": previous},
+        new_value={"status": page.status},
+    )
     await db.commit()
     await invalidate_mutable_content_snapshot()
     await db.refresh(page)
@@ -439,9 +457,7 @@ async def list_versions(
     """List all content versions for a page (newest first)."""
     _require_admin(current_user)
 
-    page_result = await db.execute(
-        select(StaticPage).where(StaticPage.id == page_id)
-    )
+    page_result = await db.execute(select(StaticPage).where(StaticPage.id == page_id))
     if page_result.scalar_one_or_none() is None:
         raise NotFoundError(f"Page {page_id} not found")
 
@@ -480,9 +496,7 @@ async def get_version(
     )
     version = result.scalar_one_or_none()
     if version is None:
-        raise NotFoundError(
-            f"Version {version_num} for page {page_id} not found"
-        )
+        raise NotFoundError(f"Version {version_num} for page {page_id} not found")
     return _version_to_response(version)
 
 
@@ -505,9 +519,7 @@ async def restore_version(
     """Restore a previous version: copy its content back to the page and snapshot."""
     _require_admin(current_user)
 
-    page_result = await db.execute(
-        select(StaticPage).where(StaticPage.id == page_id)
-    )
+    page_result = await db.execute(select(StaticPage).where(StaticPage.id == page_id))
     page = page_result.scalar_one_or_none()
     if page is None:
         raise NotFoundError(f"Page {page_id} not found")
@@ -520,9 +532,7 @@ async def restore_version(
     )
     version = version_result.scalar_one_or_none()
     if version is None:
-        raise NotFoundError(
-            f"Version {version_num} for page {page_id} not found"
-        )
+        raise NotFoundError(f"Version {version_num} for page {page_id} not found")
 
     page.title_en = version.title_en
     page.title_zh = version.title_zh

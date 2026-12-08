@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -185,3 +186,19 @@ class ReleaseCreateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     assembly: str | None = Field(default=None, max_length=128)
     data_set_ids: list[int] = Field(min_length=1)
+
+
+class AdminReleaseDatasetResponse(BaseModel):
+    id: int
+    type: str
+    status: str
+    release_id: int | None = None
+    source_object_count: int = 0
+    created_at: datetime | None = None
+
+
+class AdminReleaseDatasetListResponse(BaseModel):
+    items: list[AdminReleaseDatasetResponse] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = 50

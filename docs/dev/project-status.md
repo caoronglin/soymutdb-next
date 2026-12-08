@@ -1,4 +1,76 @@
-# SoyMutDB 项目状态（2026-11-10 更新）
+# SoyMutDB 项目状态（2026-11-28 更新）
+
+## 2026-12-05 v8.0 第一轮执行（决策 D5/D7/D8 已拍板）
+
+决策：**D5 = 退役 analyses**、**D7 = 网关生产化**、**D8 = 远端回滚声明不支持**。
+
+已交付（本轮实跑）：
+
+| 项 | 结果 |
+| --- | --- |
+| 遗留 count-only 导入任务 | `ingest.import_gff3` / `import_mutant_lines` 改为 fail-closed 并保留注册名；新增 6 项守卫测试；注册表守卫 **30 tasks OK** |
+| 写入可读回 | FASTA/GFF3 写入器补 PostgreSQL 读回测试（2 项），与 CSV 集成套件同一 bootstrap → 该套件 **6 passed** |
+| Worker 受影响套件 | **71 passed / 1 skipped** |
+| SRA 契约 | 客户端 `source` 收窄为 `"ncbi" \| "demo"`，UI 只渲染 demo 标签，docstring 改为 503 fail-closed；API **27 passed / 1 skipped** |
+| 网关进入发布契约 | `scripts/list-images.sh` 增加 `gateway`；构建脚本加无数据库硬冒烟；`docker build` **exit 0**；交付契约套件 **197 passed / 5 subtests** |
+| 缺口关闭 | G03/G05/G13/G17/G18/G20/G21 已关闭（见 `docs/agents/ms/gap-register.md`） |
+
+阻塞（不在本轮伪造通过）：
+
+- **T4 analyses 退役** 与 **T8 远端回滚声明** 均为 `BLOCKED_CONFLICT`：相关文件（17 个 publication 文件、4 个 analyses 文件、`docs/ops/data-import-and-release.md`）带未提交改动，删除/重写会覆盖在途工作（H-01）。
+- **前端门禁**：本机 `node v22.23.3`，仓库 pin `26.13.1` → vitest/turbo 未运行。
+- **镜像全链**（9 镜像 + Trivy + SBOM）与 **T0 完整五组基线**未跑。
+
+执行视图与逐项证据：[`aegis/plans/2026-12-05-next-gen-optimization-execution.md`](../aegis/plans/2026-12-05-next-gen-optimization-execution.md) §8。
+
+## 2026-12-05 全模块盘点入口（文档增量，未重跑门禁）
+
+按当前工作树（基线 `0760a581`，223 个已跟踪文件有 diff）逐模块盘点了 `apps/` 8 个应用与
+`packages/` 14 个共享包：技术栈、实现方式、未完成/刻意退役项及源码证据集中在
+[`docs/agents/ms/module-inventory.md`](../agents/ms/module-inventory.md) 和
+[`docs/agents/ms/gap-register.md`](../agents/ms/gap-register.md)。本轮没有运行测试，不更新既有门禁数字；
+同时更正 `README.md` 中 ClickHouse、`genome-view` 与迁移版本号的过时描述。
+
+## 2026-12-05 下一代优化设计 v8.0（提案，未授权实施）
+
+基于模块盘点写出 [`下一代优化设计`](../superpowers/specs/2026-12-05-next-gen-optimization-design.md)
+（主题：收敛与可信）与 [`执行计划`](../aegis/plans/2026-12-05-next-gen-optimization-execution.md)（T0–T14）。
+本轮实读新增 5 条缺口（G17–G21）：count-only 遗留导入任务仍注册、SRA 客户端/服务端取值与 docstring 矛盾、
+analyses 能力无门户入口且 docstring 过期、未加括号 `except` 的过期“Python 2 语法”说法、VCF docstring 自相矛盾；
+并更正“W6 未入 CI”的旧表述（`db-ab` 已是可复现性门禁，不是性能门禁）。
+本轮**未运行任何门禁**，不产生新的通过数字；D1–D10 需拍板后对应任务才能开工。
+
+## 2026-11-28 管理后台拆分、Release 与静态发布闭环
+
+本轮完成三条工作线：
+
+1. **前端拆分**：`settings.tsx` 从 1163 行拆为 74 行容器，设置表单 hook、通用卡片、
+   站点内容、外观与高级设置各自独立；`imports.tsx` 从 754 行拆为 113 行容器，
+   新导入向导 `imports/new.tsx` 从 851 行拆为 141 行容器，文件选择、来源、预览、
+   检查与确认步骤独立；六大治理模块从 591 行单文件拆为 barrel + 六个页面 + 共享组件。
+2. **数据库 Release 管理**：`/releases` 接通数据集选择、创建、校验、记录 manifest/四项
+   readiness、发布与回滚。新增管理员数据集列表端点和 typed client；发布/回滚必须填写
+   理由，API 继续做 administrator 鉴权、事务切换、审计与 outbox。
+3. **静态门户发布**：新增 `/publication` 页面，接通已配置 target、已发布 Release、
+   不可变制品 URL、发布历史、真实详情查询与带理由回滚；进行中的发布和回滚自动刷新。
+4. **真实回滚状态机**：新增目标级 live pointer（迁移 `0062`）。API 只提交回滚请求、审计和 outbox，
+   当前行在 worker 确认前保持 `published`；worker 锁定目标 lease 后恢复 previous，成功才移动指针并写
+   `rolled_back`。Local adapter 校验根目录与 manifest 后原子切换；GitHub Pages / Cloudflare Pages
+   明确失败，不再返回旧 `remote_id` 伪装成功。
+5. **导入状态词表对齐**：导入任务在 `import_status_enum` 中的持久化词表是
+   `uploading → validating → ingesting → ready → published → rolled_back`（失败为 `failed`）。
+   Admin 徽标/统计/看板、API 响应与 worker 状态写入此前各用一套拼写（`queued`/`running`/
+   `completed`/`succeeded`/`cancelled`），现已统一到持久化词表；worker 的共享状态映射不再写出
+   enum 里不存在的值。
+6. **控制台契约修正**：Release 列表对非管理员使用公开只读投影；详情展示 assembly、manifest、
+   readiness 与 datasets；provenance 由操作者提供；数据集分页且拒绝重复绑定。设置与导入拆分的
+   标签关联、内联保存反馈、模板 selector id 和 hook 边界已修复。
+
+当前针对性验证：Admin 拆分/发布相关 9 文件 / 46 tests、Release 页 18 tests、API client 13 tests、
+API 发布/导入聚焦 44 tests、Worker 发布/仓储聚焦 60 tests、OpenAPI 相关 190 tests均通过；
+Admin/API client typecheck、lint、locale key 与 CRLF-aware diff check 通过。真实 PostgreSQL 发布指针、
+迁移升级/降级与 worker 回滚测试已启动，最终全量与浏览器读数在完成后写入
+[go-no-go evidence](go-no-go-evidence.md) §9。
 
 ## 2026-11-10 当前状态
 
@@ -14,9 +86,9 @@
 
 `.ai-memory/LOCAL-RUN-ENV.md` 已按**本机实测**重写。旧正文描述的是另一台宿主
 （`/mnt/data02/T25ronglin/...`、mamba/miniforge、`.mamba-root/envs/py315`、`webdb` 环境里的 PG），
-那些路径在本机**全部不存在**。现行事实：Node 26.13.0 + pnpm 12.11.2 在 `/usr/local/bin`
-（默认 PATH 首位是 Pi 自带 Node 22，必须显式前置）；API/Worker venv 均为 Python 3.15.0；
-PostgreSQL 用 `scripts/with-postgres-service.sh` 起一次性 18.6 容器；本机是 root，可绑 80。
+那些路径在本机**全部不存在**。现行事实：本机 Node 26.13.0 + pnpm 12.11.2 在 `/usr/local/bin`
+（默认 PATH 首位是 Pi 自带 Node 22，必须显式前置；仓库 `.nvmrc` pin 为 26.13.1，本机 26.13.0 满足 engines 区间）；API/Worker venv 均为 Python 3.15.0；
+PostgreSQL 用 `scripts/with-postgres-service.sh` 起一次性 18.7 容器；本机是 root，可绑 80。
 
 ### 真实数据导入（不是 fixture）
 

@@ -20,6 +20,7 @@ from typing import cast
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit import log_action
 from ...core.database import get_db
 from ...core.exceptions import AuthorizationError
 from ...core.security import RoleName, has_role
@@ -113,6 +114,10 @@ async def create_table_view_template(
 ) -> TableViewTemplateResponse:
     _require_admin(current_user)
     template = await service.create_template(db, payload)
+    await log_action(
+        db, current_user.id, "table_view_template_created", "table_view_template",
+        str(template.id),
+    )
     return _to_response(template)
 
 
@@ -125,6 +130,10 @@ async def update_table_view_template(
 ) -> TableViewTemplateResponse:
     _require_admin(current_user)
     template = await service.update_template(db, template_id, payload)
+    await log_action(
+        db, current_user.id, "table_view_template_updated", "table_view_template", str(template.id),
+        new_value=payload.model_dump(exclude_unset=True),
+    )
     return _to_response(template)
 
 
@@ -135,6 +144,10 @@ async def delete_table_view_template(
     current_user: User = Depends(get_current_user),
 ) -> Response:
     _require_admin(current_user)
+    await log_action(
+        db, current_user.id, "table_view_template_deleted", "table_view_template",
+        str(template_id),
+    )
     await service.delete_template(db, template_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -191,6 +204,10 @@ async def create_species_instance(
 ) -> SpeciesInstanceResponse:
     _require_admin(current_user)
     instance = await service.create_species_instance(db, payload)
+    await log_action(
+        db, current_user.id, "species_instance_created", "species_instance", str(instance.id),
+        new_value=payload.model_dump(exclude_unset=True),
+    )
     return _to_instance_response(instance)
 
 
@@ -203,6 +220,10 @@ async def update_species_instance(
 ) -> SpeciesInstanceResponse:
     _require_admin(current_user)
     instance = await service.update_species_instance(db, instance_id, payload)
+    await log_action(
+        db, current_user.id, "species_instance_updated", "species_instance", str(instance.id),
+        new_value=payload.model_dump(exclude_unset=True),
+    )
     return _to_instance_response(instance)
 
 
@@ -213,6 +234,9 @@ async def delete_species_instance(
     current_user: User = Depends(get_current_user),
 ) -> Response:
     _require_admin(current_user)
+    await log_action(
+        db, current_user.id, "species_instance_deleted", "species_instance", str(instance_id),
+    )
     await service.delete_species_instance(db, instance_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

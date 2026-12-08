@@ -64,7 +64,7 @@ def publish_definition(*, page_id: str, version_id: str) -> dict[str, Any]:
             )
             .values(status="published", published_at=now, updated_at=now)
         )
-        if result.rowcount != 1:
+        if int(getattr(result, "rowcount", 0)) != 1:
             raise RuntimeError(f"Concurrent publication conflict for version {version_id}")
 
     return {

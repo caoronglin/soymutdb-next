@@ -35,6 +35,7 @@ deliver the same object in either order; without a version guard the slower one
 wins and silently reverts a newer value. `apply_remote_result` refuses to move
 a record backwards, and reports the rejection instead of hiding it.
 """
+
 from __future__ import annotations
 
 import logging
@@ -54,11 +55,13 @@ class OutboxStore(Protocol):
 
     def append(self, record: OutboundRecord) -> OutboundRecord:
         """Insert or return the existing record for this idempotency key."""
+        ...
 
     def get(self, idempotency_key: str) -> OutboundRecord | None: ...
 
     def due(self, *, now: datetime, limit: int) -> Sequence[OutboundRecord]:
         """Pending records whose next attempt is at or before ``now``."""
+        ...
 
     def update(self, record: OutboundRecord) -> OutboundRecord: ...
 

@@ -16,6 +16,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -52,7 +53,10 @@ class SeedInventory(Base, TimestampMixin):
         "MutantLine", back_populates="seed_inventory", lazy="joined"
     )
 
-    __table_args__ = (Index("ix_seed_inv_ml", "mutant_line_id"),)
+    __table_args__ = (
+        Index("ix_seed_inv_ml", "mutant_line_id"),
+        UniqueConstraint("mutant_line_id", "seed_lot", name="uq_seed_inventory_mutant_lot"),
+    )
 
     def __repr__(self) -> str:
         return f"<SeedInventory id={self.id} lot={self.seed_lot!r}>"

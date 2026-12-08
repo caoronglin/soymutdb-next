@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit import log_action
 from ...core.database import get_db
 from ...core.exceptions import AuthorizationError, NotFoundError
 from ...core.security import RoleName, has_role
@@ -125,6 +126,8 @@ async def create_publication(
         is_featured=payload.is_featured,
     )
     db.add(pub)
+    await db.flush()
+    await log_action(db, current_user.id, "publication_created", "publication", str(pub.id))
     await db.commit()
     await invalidate_mutable_content_snapshot()
     await db.refresh(pub)
@@ -141,8 +144,13 @@ async def update_publication(
     """Update a publication (admin)."""
     _require_admin(current_user)
     pub = await _get(db, publication_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    for field, value in changes.items():
         setattr(pub, field, value)
+    await log_action(
+        db, current_user.id, "publication_updated", "publication", str(pub.id),
+        new_value=changes,
+    )
     await db.commit()
     await invalidate_mutable_content_snapshot()
     await db.refresh(pub)
@@ -158,6 +166,7 @@ async def delete_publication(
     """Delete a publication (admin)."""
     _require_admin(current_user)
     pub = await _get(db, publication_id)
+    await log_action(db, current_user.id, "publication_deleted", "publication", str(pub.id))
     await db.delete(pub)
     await db.commit()
     await invalidate_mutable_content_snapshot()

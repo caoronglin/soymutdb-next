@@ -1,14 +1,15 @@
 import { Button, PageContainer, ProCard, ProDescriptions } from "@/lib/antd";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { http } from "@soymutdb/api-client";
+import { http, type ImportTaskStatus } from "@soymutdb/api-client";
 import { useTranslation } from "react-i18next";
+import { StatusBadge } from "../../components/status-badge";
 
 type ImportTaskDetail = {
   id: number;
   filename: string;
   type: string;
-  status: string;
+  status: ImportTaskStatus;
   progress: number;
   processed_records: number;
   total_records: number;
@@ -96,7 +97,8 @@ export function ImportTaskDetailPage({ taskId }: { taskId: number | null }) {
             },
             {
               title: t("admin.importDetail.status", { defaultValue: "Status" }),
-              dataIndex: "status",
+              key: "status",
+              render: (_value, row) => <StatusBadge status={row.status} type="import" />,
             },
             {
               title: t("admin.importDetail.progress", { defaultValue: "Progress" }),

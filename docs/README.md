@@ -7,6 +7,8 @@
 
 | 想知道 | 读这份 |
 | --- | --- |
+| 每个模块怎么实现、技术栈是什么、还缺什么 | [`agents/ms/`](agents/ms/README.md)（模块档案：apps + packages + 支撑层） |
+| 下一代优化方向、决策项与任务顺序 | [`superpowers/specs/2026-12-05-next-gen-optimization-design.md`](superpowers/specs/2026-12-05-next-gen-optimization-design.md)（设计 v8.0）· [`aegis/plans/2026-12-05-next-gen-optimization-execution.md`](aegis/plans/2026-12-05-next-gen-optimization-execution.md)（执行 T0–T14） |
 | 现在到底是什么状态（门禁数字、红灯、缺口） | [`dev/project-status.md`](dev/project-status.md) |
 | 2026-10-17 非 Docker 验收、真实服务演练与剩余生产边界 | [`dev/native-validation-20261017.md`](dev/native-validation-20261017.md) |
 | 改代码前的双基线、需求判据、七维复审 | [`aegis/baseline/2026-10-01-react-only-baseline.md`](aegis/baseline/2026-10-01-react-only-baseline.md) |
@@ -16,6 +18,7 @@
 | 在新对话开始实施的完整提示词 | [`dev/execute-audited-optimization-prompt.md`](dev/execute-audited-optimization-prompt.md) |
 | 生物信息学核心契约（身份、assembly、双站、缓存、测试矩阵） | [`dev/database-core-contract.md`](dev/database-core-contract.md) |
 | 架构、状态机、接口契约、CI 与部署 | [`dev/architecture-and-deployment.md`](dev/architecture-and-deployment.md) |
+| 前端 MVU 分层与前后端隔离架构规范 | [`architecture/mvu-frontend-backend-isolation.md`](architecture/mvu-frontend-backend-isolation.md) |
 | 数据导入、Release 与恢复的操作手册 | [`ops/README.md`](ops/README.md) |
 | 交付流水线怎么跑（CNB 主链路） | [`ops/ci-cd.md`](ops/ci-cd.md) |
 | 跨应用总览、API 与端口、部署运维、多实例信任 | [`wiki/README.md`](wiki/README.md) |

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit import log_action
 from ...core.database import get_db
 from ...core.exceptions import AuthorizationError
 from ...core.plugins import get_plugin_registry
@@ -160,6 +161,7 @@ async def create_template(
     )
     db.add(template)
     await db.flush()
+    await log_action(db, current_user.id, "page_template_created", "page_template", template.key)
     return _template_response(template)
 
 
@@ -179,6 +181,10 @@ async def update_template(
         values["definition"] = validate_definition(values["definition"])
     for field, value in values.items():
         setattr(template, field, value)
+    await log_action(
+        db, current_user.id, "page_template_updated", "page_template", template.key,
+        new_value=values,
+    )
     await db.flush()
     await db.refresh(template)
     return _template_response(template)
@@ -192,6 +198,7 @@ async def delete_template(
     template = await _get_template(db, key)
     if template.builtin:
         raise HTTPException(status_code=403, detail="Builtin templates cannot be deleted")
+    await log_action(db, current_user.id, "page_template_deleted", "page_template", template.key)
     await db.delete(template)
 
 
@@ -370,6 +377,10 @@ async def publish_now(
 ) -> PublishRequestResponse:
     """Publish a version immediately without the asynchronous task round-trip."""
     _require_admin(current_user)
+    await log_action(
+        db, current_user.id, "page_published_now", "page_definition", str(page_id),
+        new_value={"version_id": str(payload.version_id), "reason": payload.reason},
+    )
     plugin_states = await PluginService.snapshot(db, get_plugin_registry())
     _page, version = await page_service.publish_now(
         db,

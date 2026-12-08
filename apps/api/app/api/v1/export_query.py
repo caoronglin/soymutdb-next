@@ -51,7 +51,12 @@ async def submit_export_query(
     """
     export_request = ExportRequest(
         format=request.format,
-        filters=VariantExportFilters(**request.filters),
+        # `model_validate` rather than `VariantExportFilters(**request.filters)`:
+        # the request body carries a whitelist mapping whose value types are
+        # only known to the filter model, and Pydantic -- not a splat -- is the
+        # layer that resolves them. `extra='forbid'` still applies, so an
+        # unknown filter is refused exactly as before.
+        filters=VariantExportFilters.model_validate(request.filters),
         compress=request.compress,
     )
     export_id = await _submit_export(
@@ -67,7 +72,5 @@ async def submit_export_query(
         status="pending",
         message="Export job submitted",
         format=request.format,
-        applied_filters={
-            key: value for key, value in request.filters.items()
-        },
+        applied_filters={key: value for key, value in request.filters.items()},
     )

@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from soymutdb_worker.tables import data_sets, module_data_rows
@@ -85,23 +85,25 @@ def postgres_engine() -> Iterator[object]:
             .render_as_string(hide_password=False)
         )
         _upgrade_test_database(async_url)
-        engine = create_engine(sync_url)
+        external_engine = create_engine(sync_url)
         try:
-            yield engine
+            yield external_engine
         finally:
-            engine.dispose()
+            external_engine.dispose()
         return
 
     try:
-        from testcontainers.community.postgres import PostgresContainer
+        from testcontainers.community.postgres import PostgresContainer  # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
     except ImportError as exc:
         pytest.fail(
             "testcontainers-postgres is required when "
             f"{POSTGRES_INTEGRATION_ENV}=1: {exc}"
         )
 
-    container = PostgresContainer("postgres:18.6-alpine")
-    engine = None
+    # The fixture returns early when the optional dependency is missing, so the
+    # binding stays optional for the `finally` below. One annotation, one name.
+    engine: Engine | None = None
+    container = PostgresContainer("postgres:18.7-alpine")
     try:
         container.start()
         sync_url = container.get_connection_url()
@@ -447,6 +449,7 @@ def test_genes_promotion_is_idempotent_and_updates_coordinates(
     assembly_id = _seed_release(worker_session_factory, release_id=11)
     _seed_dataset(worker_session_factory, data_set_id=11, release_id=11)
 
+    result = None
     for index, source in enumerate((first_source, second_source)):
         result = get_adapter("module_tsv").run(
             ImportContext(
@@ -458,6 +461,7 @@ def test_genes_promotion_is_idempotent_and_updates_coordinates(
                 filename=source.name,
             )
         )
+    assert result is not None, "both snapshots must have been promoted"
     assert result.evidence["promotion"]["genes_removed"] == 1
 
     genes = _canonical_genes(worker_session_factory, assembly_id=assembly_id)

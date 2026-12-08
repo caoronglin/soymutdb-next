@@ -3,6 +3,9 @@
 The worker image ships without ``soymutdb-jobs`` installed yet; this module
 makes the package importable from the monorepo checkout and re-exports every
 symbol worker code needs, so tasks never import API source code.
+
+The API and worker Pyright configs also declare ``packages/jobs-py/src`` as an
+extra path, so static analysis resolves the same source that this bridge loads.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ __all__ = [
     "SEED_REQUEST_EMAIL_TASK",
     "RELEASE_POINTER_CHANGED_TASK",
     "STATIC_PUBLISH_TASK",
+    "STATIC_PUBLISH_ROLLBACK_TASK",
     "TASK_QUEUE_MAP",
     "transition_allowed",
 ]
@@ -72,6 +76,7 @@ from soymutdb_jobs.contract import (  # noqa: E402
     QUEUE_STATS,
     RELEASE_POINTER_CHANGED_TASK,
     SEED_REQUEST_EMAIL_TASK,
+    STATIC_PUBLISH_ROLLBACK_TASK,
     STATIC_PUBLISH_TASK,
     TASK_QUEUE_MAP,
 )

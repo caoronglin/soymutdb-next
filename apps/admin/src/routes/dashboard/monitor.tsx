@@ -14,15 +14,16 @@ function ChartLoading() {
   return <div className="h-80 animate-pulse rounded-lg border border-border bg-muted/40" />;
 }
 
-const ACTIVE_STATUSES = new Set(["running", "queued", "pending"]);
+const ACTIVE_STATUSES = new Set(["uploading", "validating", "ingesting"]);
 
 const STATUS_COLOR: Record<string, string> = {
-  completed: "success",
-  running: "processing",
-  queued: "default",
-  pending: "default",
+  ready: "success",
+  published: "success",
+  uploading: "default",
+  validating: "processing",
+  ingesting: "processing",
   failed: "error",
-  cancelled: "warning",
+  rolled_back: "warning",
 };
 
 /** Monitor workbench: a live, auto-refreshing view of pipeline and query health. */

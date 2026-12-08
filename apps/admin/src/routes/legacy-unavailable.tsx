@@ -1,4 +1,4 @@
-import { Button, Result } from "@/lib/antd";
+import { Button, PageContainer, Result } from "@/lib/antd";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
@@ -17,13 +17,15 @@ export default function LegacyUnavailablePage() {
   const resourceCatalog = pathname === "/resource-catalog";
   const retired = [...RETIRED_PATHS].some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
+  const title = resourceCatalog
+    ? t("admin.legacyUnavailable.resourceCatalogTitle", { defaultValue: "Resource catalog unavailable" })
+    : t("admin.legacyUnavailable.retiredTitle", { defaultValue: "This legacy page is unavailable" });
+
   return (
-    <div className="container-prose py-8">
+    <PageContainer title={title}>
       <Result
         status={resourceCatalog ? "warning" : "info"}
-        title={resourceCatalog
-          ? t("admin.legacyUnavailable.resourceCatalogTitle", { defaultValue: "Resource catalog unavailable" })
-          : t("admin.legacyUnavailable.retiredTitle", { defaultValue: "This legacy page is unavailable" })}
+        title={title}
         subTitle={resourceCatalog
           ? t("admin.legacyUnavailable.resourceCatalogReason", { defaultValue: "There is no backing API for the former static link catalog, so no catalog data is fabricated." })
           : retired
@@ -42,6 +44,6 @@ export default function LegacyUnavailablePage() {
             : []),
         ]}
       />
-    </div>
+    </PageContainer>
   );
 }

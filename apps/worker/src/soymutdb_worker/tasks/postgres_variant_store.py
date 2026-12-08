@@ -81,13 +81,13 @@ class PostgresVariantStore:
         rows = list(payloads.values())
         for offset in range(0, len(rows), 500):
             batch = rows[offset:offset + 500]
-            statement = insert(STAGING).values(batch)
+            base_statement = insert(STAGING).values(batch)
             identical = tuple_(*(STAGING.c[name] for name in FACT_COLUMNS)).is_not_distinct_from(
-                tuple_(*(statement.excluded[name] for name in FACT_COLUMNS))
+                tuple_(*(base_statement.excluded[name] for name in FACT_COLUMNS))
             )
-            statement = statement.on_conflict_do_update(
+            statement = base_statement.on_conflict_do_update(
                 index_elements=["import_id", "assembly_id", "variant_id"],
-                set_={"batch_id": statement.excluded.batch_id}, where=identical,
+                set_={"batch_id": base_statement.excluded.batch_id}, where=identical,
             ).returning(STAGING.c.variant_id)
             inserted = {int(identity) for identity in self.session.execute(statement).scalars()}
             conflicts = [(int(row["variant_id"]), 2) for row in batch
@@ -142,13 +142,13 @@ class PostgresVariantStore:
             raise ValueError("Staged variant count or scope does not match the source")
 
         incoming = select(*(STAGING.c[name] for name in FACT_COLUMNS)).where(scope)
-        statement = insert(FACTS).from_select(FACT_COLUMNS, incoming)
+        base_statement = insert(FACTS).from_select(FACT_COLUMNS, incoming)
         identical = tuple_(*(FACTS.c[name] for name in FACT_COLUMNS)).is_not_distinct_from(
-            tuple_(*(statement.excluded[name] for name in FACT_COLUMNS))
+            tuple_(*(base_statement.excluded[name] for name in FACT_COLUMNS))
         )
-        statement = statement.on_conflict_do_update(
+        statement = base_statement.on_conflict_do_update(
             index_elements=["release_id", "variant_id"],
-            set_={"variant_id": statement.excluded.variant_id}, where=identical,
+            set_={"variant_id": base_statement.excluded.variant_id}, where=identical,
         ).returning(FACTS.c.variant_id)
         # Count RETURNING rows on the server rather than buffering the complete
         # release in the DBAPI client. Every collision must be an identical retry.

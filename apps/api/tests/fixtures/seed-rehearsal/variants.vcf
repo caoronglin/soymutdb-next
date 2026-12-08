@@ -1,0 +1,4 @@
+##fileformat=VCFv4.2
+##contig=<ID=RehearsalChr1,length=120>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+RehearsalChr1	25	.	A	G	50	PASS	GENE=RehearsalGene1;DP=20;AF=0.5

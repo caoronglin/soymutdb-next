@@ -922,7 +922,7 @@ export default function DataViewsPage() {
 
       <Drawer
         open={Boolean(viewEditor)}
-        width={520}
+        size={520}
         title={t(viewEditor?.mode === "edit" ? "admin.dataViews.editView" : "admin.dataViews.newView")}
         onClose={() => setViewEditor(null)}
         data-testid="data-views-editor"
@@ -974,7 +974,7 @@ export default function DataViewsPage() {
 
             <div className="text-sm">
               {t("admin.dataViews.filtersLabel")}
-              <Space direction="vertical">
+              <Space orientation="vertical">
                 {viewEditor.draft.filter_rows.map((row, index) => (
                   <Space key={index}>
                     <Select

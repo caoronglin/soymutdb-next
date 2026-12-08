@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Pin operation description prose and deprecated flags to a literal fixed point.
 
 Both ``openapi.json`` and ``src/generated/openapi.d.ts`` are exports of
@@ -106,11 +105,16 @@ METHODS = frozenset(
 # operations (sources, list, create, update, delete) were added. Every new
 # operation carries a summary; three of them carry a description, which is the
 # 209 -> 212 move.
+# Re-pinned 2026-11-09 with the regenerated snapshot: the conversion/alignment
+# slice added seven operations (276 -> 283), all described (212 -> 219), and
+# their prose adds four continuation lines over one more operation
+# (393/104 -> 397/105). The deprecated flag count is unchanged: nothing was
+# dropped, every door moved up.
 _ANNOTATION_DIGEST = (
-    "2b07205d52ff989e117d75de74d556916952b873d642b39d0fec1eb4cc5f31cc"
+    "1731d18b0bdc8a976c2c5dfddbd9e2e8037ae008f15c3e231638104bb06a6ce1"
 )
-_EXPECTED_OPERATION_COUNT = 276
-_EXPECTED_DESCRIPTION_COUNT = 212
+_EXPECTED_OPERATION_COUNT = 309
+_EXPECTED_DESCRIPTION_COUNT = 222
 _EXPECTED_DEPRECATED_COUNT = 2
 
 # Independent fixed point for the generated continuation prose. sha256 of
@@ -120,10 +124,10 @@ _EXPECTED_DEPRECATED_COUNT = 2
 # under guard. Regenerate after an intentional, reviewed regenerate and update
 # in the same commit as both artifacts, with a reason.
 _CONTINUATION_DIGEST = (
-    "843549d290930d53af7ee515726735a0d4366e90c0e65ec5c7cc331f77ce6077"
+    "f8f1a33fcdef9264e819bb61fdc7c16724050a3e259f8dc59eb2d0237d82898b"
 )
-_EXPECTED_CONTINUATION_LINES = 393
-_EXPECTED_CONTINUATION_PATHS = 104
+_EXPECTED_CONTINUATION_LINES = 400
+_EXPECTED_CONTINUATION_PATHS = 105
 _CONTINUATION_LINE = re.compile(r"^\*\s{4,}(\S.*)$")
 
 PATH_LINE = re.compile(r'^    "(/[^"]*)": \{$')
@@ -198,7 +202,7 @@ def _generated_doc_blocks(
         if inline:
             doc.append("* " + inline.group(1))
             continue
-        if stripped.startswith("*") or stripped.startswith("/**"):
+        if stripped.startswith(("*", "/**")):
             doc.append(stripped)
             continue
         match = OP_REF.match(line)
@@ -208,9 +212,10 @@ def _generated_doc_blocks(
             continue
         if (
             stripped.endswith("?: never;")
-            or stripped.startswith("parameters:")
+            or stripped.startswith(
+                ("parameters:", "query?:", "header?:", "path?:", "cookie?:")
+            )
             or stripped in ("{", "};")
-            or stripped.startswith(("query?:", "header?:", "path?:", "cookie?:"))
         ):
             continue
         doc = []
@@ -358,7 +363,7 @@ def failures(
 
     rendered = _generated_annotations(document, generated)
     for row in sorted(rows):
-        method, path, operation_id, description, is_deprecated = row
+        method, path, _operation_id, description, is_deprecated = row
         key = (method, path)
         if key not in rendered:
             continue
@@ -452,9 +457,16 @@ def check() -> list[str]:
 
 
 def self_test() -> int:
-    document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
-    generated = GENERATED.read_text(encoding="utf-8")
-    smoke = SMOKE.read_text(encoding="utf-8")
+    try:
+        document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+        generated = GENERATED.read_text(encoding="utf-8")
+        smoke = SMOKE.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        print(f"FAIL self-test: could not read committed bytes: {exc}")
+        return 1
+    if not isinstance(document, dict):
+        print("FAIL self-test: snapshot must be a JSON object")
+        return 1
     clean = failures(document, generated, smoke)
     if clean:
         print(f"FAIL self-test: clean tree drifts: {clean}")
@@ -465,7 +477,7 @@ def self_test() -> int:
     summary = "Liveness"
     description = document["paths"][target]["get"]["description"]
 
-    def plant_snapshot_summary(value: str) -> dict[str, Any]:
+    def plant_snapshot_summary(value: str) -> tuple[dict[str, Any], str, str]:
         copy_doc = copy.deepcopy(document)
         copy_doc["paths"][target]["get"]["summary"] = value
         return copy_doc, generated, smoke

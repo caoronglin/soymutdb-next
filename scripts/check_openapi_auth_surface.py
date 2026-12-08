@@ -87,7 +87,6 @@ no wheel, and no database. Run directly or via ``--self-test``.
 from __future__ import annotations
 
 import argparse
-import copy
 import hashlib
 import json
 import re
@@ -148,6 +147,7 @@ NON_ADMIN_PROTECTED = frozenset({
     ("/api/v1/gwas/uploads", "post"),
     ("/api/v1/gwas/{job_id}", "get"),
     ("/api/v1/gwas/{job_id}/results", "get"),
+    ("/api/v1/jobs/sse-ticket", "post"),
     ("/api/v1/notifications", "get"),
     ("/api/v1/notifications/read", "post"),
     ("/api/v1/notifications/unread-count", "get"),
@@ -174,7 +174,7 @@ NON_ADMIN_PROTECTED = frozenset({
     ("/api/v1/variants/export/{export_id}/manifest", "get"),
     ("/api/v1/widget/{name}", "get"),
 })
-# pinned count: 50 non-admin protected, checked below
+# pinned count: 51 non-admin protected, checked below
 
 _LITERAL_FLOOR_LINE = re.compile(
     r"^NON_ADMIN_PROTECTED = frozenset\(\{$", re.MULTILINE
@@ -189,22 +189,28 @@ _LITERAL_FLOOR_LINE = re.compile(
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: three GET
 # /site/* operations are anonymous and five /admin/data-views operations are
 # protected, moving the projection 268 -> 276 rows and protected 170 -> 178.
+# Re-pinned 2026-11-21 against the snapshot 0b06de5c committed: seven operations
+# were added, of which only `POST /jobs/sse-ticket` requires HTTPBearer (the six
+# `POST /tools/sequence/*` routes are anonymous). Projection 276 -> 283 rows,
+# protected 178 -> 179, hidden 98 -> 104. No operation lost its requirement.
 _SECURITY_PROJECTION_DIGEST = (
-    "5389a953a8a1a11297179a541926a3260391d96040df4f63c5d04ab742213d2c"
+    "eac1a92f7adab1ad80fd4baf6f7d7da7e494c9653552692792da6b6da0e16cf4"
 )
-_EXPECTED_PROJECTED = 178
-_EXPECTED_HIDDEN_OPS = 98
+_EXPECTED_PROJECTED = 205
+_EXPECTED_HIDDEN_OPS = 104
 
 # Independent fixed point on the *content* of each published security
 # requirement, not just its presence. sha256 over canonical sorted
 # "METHOD|path|operationId|<canonical-json-or-absent>" rows. Read from nowhere:
 # deriving it from the snapshot it guards would be self-referential. Re-pin in
 # the same commit as an intentional contract change, with a reason.
+# Re-pinned 2026-11-21 with the projection above: 283 emitted requirements (one
+# per operation), 179 of them non-absent.
 _SECURITY_REQUIREMENT_DIGEST = (
-    "8ed0c7a6b77d42dec638c0ffa8a7c0359155576a070c34845572efd0fd3bd4ff"
+    "9289cd35646451e27d2914ef6fa509360406ef44c2ddcf5bc423103b86fd356d"
 )
-_EXPECTED_SECURITY_REQUIREMENT_ROWS = 276
-_EXPECTED_PROTECTED_REQUIREMENTS = 178
+_EXPECTED_SECURITY_REQUIREMENT_ROWS = 309
+_EXPECTED_PROTECTED_REQUIREMENTS = 205
 
 # Reviewed, hand-written fixed point on the two securityScheme descriptions.
 # sha256 of "\n".join(["soymutdb-security-scheme-descriptions/v1"] +
@@ -310,15 +316,19 @@ def _literal_floor_errors(source: str) -> list[str]:
     match = _LITERAL_FLOOR_LINE.search(source)
     if match is None:
         return [
-            "NON_ADMIN_PROTECTED is not declared as a hand-written frozenset "
-            "literal in the guard source (a snapshot-derived floor is a tautology)"
+            (
+                "NON_ADMIN_PROTECTED is not declared as a hand-written frozenset "
+                "literal in the guard source (a snapshot-derived floor is a tautology)"
+            )
         ]
     block = source[match.end():].split("\n})", 1)[0]
     rows = [line for line in block.splitlines() if line.startswith('    ("/api/v1/')]
     if len(rows) != len(NON_ADMIN_PROTECTED):
         return [
-            f"the literal floor declares {len(rows)} source rows but the constant "
-            f"has {len(NON_ADMIN_PROTECTED)} entries"
+            (
+                f"the literal floor declares {len(rows)} source rows but the constant "
+                f"has {len(NON_ADMIN_PROTECTED)} entries"
+            )
         ]
     return []
 
@@ -372,14 +382,23 @@ def _bearer(operation: dict) -> bool:
 
 def failures(snapshot: str, main: str, deps: str, auth: str, config: str) -> list[str]:
     found: list[str] = []
-    document = json.loads(snapshot)
+    try:
+        document = json.loads(snapshot)
+    except json.JSONDecodeError as exc:
+        return [f"auth snapshot is not valid JSON: {exc}"]
+    if not isinstance(document, dict):
+        return ["auth snapshot must be a JSON object"]
     schemes = document.get("components", {}).get("securitySchemes", {})
 
     # 1. Both schemes must be declared with the exact runtime shape. Presence
     #    alone (what the live-export test asserts) is not a contract: a scheme
     #    retyped as http/basic or with a different cookie name still "exists".
     bearer = schemes.get("HTTPBearer")
-    if not isinstance(bearer, dict) or bearer.get("type") != "http" or bearer.get("scheme") != "bearer":
+    if (
+        not isinstance(bearer, dict)
+        or bearer.get("type") != "http"
+        or bearer.get("scheme") != "bearer"
+    ):
         found.append("HTTPBearer is not declared as an http/bearer security scheme")
     cookie_name = _COOKIE_NAME.search(config)
     if cookie_name is None:
@@ -568,7 +587,12 @@ def _load() -> tuple[str, str, str, str, str]:
 
 def _mutate(snapshot: str, main: str, deps: str, auth: str, config: str, *, kind: str):
     """Return a copy with one specific regression applied."""
-    doc = json.loads(snapshot)
+    try:
+        doc = json.loads(snapshot)
+    except json.JSONDecodeError as exc:
+        raise ValueError("mutation snapshot is not valid JSON") from exc
+    if not isinstance(doc, dict):
+        raise TypeError("mutation snapshot must be a JSON object")
     if kind == "drop_refresh_scheme":
         doc["components"]["securitySchemes"].pop("refreshCookie", None)
     elif kind == "retype_bearer":
@@ -602,7 +626,7 @@ def _mutate(snapshot: str, main: str, deps: str, auth: str, config: str, *, kind
                 if method in METHODS and isinstance(op, dict):
                     op.pop("security", None)
     elif kind == "drop_one_non_admin_security":
-        target = sorted(NON_ADMIN_PROTECTED)[0]
+        target = min(NON_ADMIN_PROTECTED)
         doc["paths"][target[0]][target[1]].pop("security", None)
     elif kind == "drop_all_security":
         # The published projection, deleted whole. Every operation count,

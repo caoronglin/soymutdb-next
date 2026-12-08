@@ -297,7 +297,10 @@ def _remove_stale_genes(
         ),
         {"assembly_id": assembly_id},
     )
-    return int(result.rowcount or 0)
+    # ``rowcount`` exists on DML results only; the repository pattern used
+    # elsewhere in this module reads it through getattr so a non-DML
+    # result cannot crash the promotion bookkeeping.
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 def promote_module_rows(

@@ -1,11 +1,11 @@
 # =====================================================================
 # SoyMutDB Web Frontend Dockerfile
-# node:26.13.0-alpine, pnpm, multi-stage build
+# node:26.13.1-alpine, pnpm, multi-stage build
 # Includes SSG build + gzip pre-compression for gzip_static
 # =====================================================================
 
 # ---------- Stage 1: Dependencies ----------
-FROM node:26.13.0-alpine AS deps
+FROM node:26.13.1-alpine AS deps
 
 # Node 25+ ships no corepack; this image is on the Node 26 pin, so pnpm comes
 # from the bundled npm at the same reviewed version.
@@ -28,7 +28,7 @@ COPY packages/genome-view/package.json ./packages/genome-view/
 RUN pnpm install --frozen-lockfile
 
 # ---------- Stage 2: Builder ----------
-FROM node:26.13.0-alpine AS builder
+FROM node:26.13.1-alpine AS builder
 
 # Node 25+ ships no corepack; this image is on the Node 26 pin, so pnpm comes
 # from the bundled npm at the same reviewed version.
@@ -78,7 +78,7 @@ RUN sh /tmp/precompress.sh apps/web/dist/external
 RUN mkdir -p apps/web/dist/external/samples
 
 # ---------- Stage 3: Runtime ----------
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.30.7-alpine AS runtime
 
 RUN rm /etc/nginx/conf.d/default.conf
 

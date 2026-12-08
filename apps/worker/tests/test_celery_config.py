@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import importlib
 
+import pytest
+
 import soymutdb_worker.main as worker_main
 
 _MODULE = "soymutdb_worker.main"
@@ -79,6 +81,14 @@ def test_default_result_expires_is_seven_days(monkeypatch) -> None:
 
     assert worker_main.RESULT_EXPIRES == 604800
     assert 86400 <= mod.celery_app.conf.result_expires <= 7 * 86400
+
+
+@pytest.mark.parametrize("value", ["not-an-integer", "0", "-1"])
+def test_invalid_result_expiry_fails_loudly(monkeypatch, value: str) -> None:
+    monkeypatch.setenv("SOYMUTDB_CELERY_RESULT_EXPIRES", value)
+
+    with pytest.raises(RuntimeError, match="CELERY_RESULT_EXPIRES"):
+        worker_main._result_expires()
 
 
 def test_native_retention_is_loaded_and_scheduled_hourly() -> None:
