@@ -1,0 +1,61 @@
+# ============================================================================
+# SoyMutDB Genome Browser (apps/jbrowse) — Cloudflare Pages custom headers
+# Docs: https://developers.cloudflare.com/pages/configuration/headers/
+#
+# Rules are matched per request path; a request inherits headers from ALL
+# matching rules, and duplicate headers are comma-joined. Therefore `/*`
+# below deliberately carries NO Cache-Control (it would merge with the
+# /assets/* rule). Cache-Control is set only by the specific rules below.
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+# Security headers — applied to every response (browsers ignore CSP on
+# non-HTML responses, so applying it to assets is harmless).
+# HSTS: Cloudflare Pages always serves HTTPS; max-age without
+# includeSubDomains so the header never forces HTTPS on sibling subdomains that
+# are not Cloudflare-fronted.
+#
+# The CSP below is the PRE-BUILD value and is same-origin only. The build
+# rewrites it (apps/jbrowse/scripts/build-artifact.ts) with:
+#
+#   connect-src     + the API origin, and the track-data origin when the data
+#                     plane is served from a different host than the app
+#   frame-ancestors + the portal origin, and the admin origin
+#
+# The variable names the build reads, and which host each one has to be, are in
+# docs/ops/production-build.md. They are deliberately not repeated here: a bare
+# build-variable name inside a published header file cannot be distinguished
+# from a substitution that silently did not happen, and the artifact contract
+# rejects the artefact when it sees one.
+#
+# It is written as a valid policy rather than as placeholder domains, because a
+# partial build must never publish a placeholder host into a live artifact.
+# scripts/check_artifact_headers.py fails any tree that still carries one, or
+# that lacks a real connect-src origin.
+# ---------------------------------------------------------------------------
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://caoronglin.github.io; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://caoronglin.github.io; object-src 'none'; worker-src 'self' blob:
+
+# ---------------------------------------------------------------------------
+# Hashed Umi/webpack assets under /assets/ — safe to cache immutable for 1 year.
+# ---------------------------------------------------------------------------
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# ---------------------------------------------------------------------------
+# HTML documents — always revalidate (same policy Cloudflare Pages sends by
+# default; declared explicitly so it survives any future default change).
+# ---------------------------------------------------------------------------
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# ---------------------------------------------------------------------------
+# Origins are injected at build time; see the header block above and
+# deploy/cloudflare.md. Nothing to replace by hand in this file.
+# ---------------------------------------------------------------------------
