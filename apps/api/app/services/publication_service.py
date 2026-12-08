@@ -23,13 +23,14 @@ identifiers and immutable evidence (digest, remote id).
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.task_contract import STATIC_PUBLISH_TASK
+from ..core.task_contract import STATIC_PUBLISH_ROLLBACK_TASK, STATIC_PUBLISH_TASK
 from ..models.auth import AuditLog
 from ..models.content import Release, ReleaseStatus
 from ..models.publication import (
@@ -42,6 +43,7 @@ from ..models.publication import (
     transition_allowed,
 )
 from ..services.outbox_service import enqueue_task_event
+from ..services.publication_targets import get_target_config
 
 
 class PublicationError(ValueError):
@@ -103,9 +105,7 @@ def _parse_target(target: str | PublicationTarget) -> PublicationTarget:
         raise PublicationError(f"unknown publication target: {target}") from exc
 
 
-async def _require_published_page_version(
-    db: AsyncSession, version: int
-) -> None:
+async def _require_published_page_version(db: AsyncSession, version: int) -> None:
     """Refuse a page-definition version that is not published.
 
     Imported lazily so this service keeps working in a deployment where the
@@ -144,6 +144,8 @@ async def request_publication(
     well before any network I/O in the worker.
     """
     target_enum = _parse_target(target)
+    if not get_target_config(target_enum).is_configured:
+        raise TargetNotConfigured(f"publication target {target_enum.value} is not configured")
 
     # Gate the request on authoritative release state. The request used to
     # accept any positive integer and enqueue a build labelled with it, so a
@@ -164,6 +166,17 @@ async def request_publication(
         await _require_published_page_version(db, page_definition_version)
 
     lease = await _acquire_lease(db, target_enum)
+    if lease.current_publication_id is not None:
+        live = await db.scalar(
+            select(StaticPublication).where(StaticPublication.id == lease.current_publication_id)
+        )
+        live_evidence = live.evidence if live is not None and live.evidence else {}
+        pending = live_evidence.get("rollback") if isinstance(live_evidence, dict) else None
+        if isinstance(pending, dict) and pending.get("status") in {
+            "requested",
+            "running",
+        }:
+            raise PublicationError("a rollback is in progress for the live publication")
     new_id = await _get_counter(db, target_enum)
 
     pub = StaticPublication(
@@ -181,19 +194,21 @@ async def request_publication(
 
     # Record this request as the latest for the target (under the lease).
     lease.latest_publication_id = new_id
-    db.add(AuditLog(
-        user_id=actor_id,
-        action="static_publication_requested",
-        resource_type="static_publication",
-        resource_id=str(pub.id),
-        new_value={
-            "target": target_enum.value,
-            "publication_id": new_id,
-            "release_id": release_id,
-            "page_definition_version": page_definition_version,
-            "build_artifact_url": build_artifact_url,
-        },
-    ))
+    db.add(
+        AuditLog(
+            user_id=actor_id,
+            action="static_publication_requested",
+            resource_type="static_publication",
+            resource_id=str(pub.id),
+            new_value={
+                "target": target_enum.value,
+                "publication_id": new_id,
+                "release_id": release_id,
+                "page_definition_version": page_definition_version,
+                "build_artifact_url": build_artifact_url,
+            },
+        )
+    )
 
     await enqueue_task_event(
         db,
@@ -245,9 +260,7 @@ async def transition(
     if is_terminal(current):
         raise InvalidTransition(f"publication {publication_id} is terminal ({current.value})")
     if not transition_allowed(current, to_status):
-        raise InvalidTransition(
-            f"cannot transition {current.value} -> {to_status.value}"
-        )
+        raise InvalidTransition(f"cannot transition {current.value} -> {to_status.value}")
     pub.status = to_status.value
     for field, value in fields.items():
         if field in {
@@ -322,6 +335,12 @@ async def record_published(
     evidence: dict | None = None,
 ) -> StaticPublication:
     """Persist a successful promotion (remote id + evidence)."""
+    target_row = (
+        await db.execute(select(StaticPublication).where(StaticPublication.id == publication_id))
+    ).scalar_one_or_none()
+    if target_row is None:
+        raise PublicationError(f"publication {publication_id} not found")
+    lease = await _acquire_lease(db, PublicationTarget(target_row.target))
     pub = await _get(db, publication_id)
     current = PublicationStatus(pub.status)
     if current == PublicationStatus.DEPLOYING:
@@ -333,21 +352,17 @@ async def record_published(
     pub.remote_id = remote_id
     if evidence is not None:
         pub.evidence = evidence
-    # Link to previous published publication on the same target (rollback).
-    previous = (
-        await db.execute(
-            select(StaticPublication)
-            .where(
-                StaticPublication.target == pub.target,
-                StaticPublication.status == PublicationStatus.PUBLISHED.value,
-                StaticPublication.id != pub.id,
-            )
-            .order_by(StaticPublication.publication_id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if previous is not None:
-        pub.previous_publication_id = previous.id
+    # The live pointer, not historical status, defines the rollback predecessor.
+    if lease.latest_publication_id != pub.publication_id:
+        raise InvalidTransition(f"publication {publication_id} is no longer the latest request")
+    if current == PublicationStatus.PUBLISHED:
+        if lease.current_publication_id != pub.id:
+            raise InvalidTransition(f"publication {publication_id} is no longer live")
+        await db.flush()
+        return pub
+    previous_id = lease.current_publication_id
+    pub.previous_publication_id = previous_id if previous_id != pub.id else None
+    lease.current_publication_id = pub.id
     await db.flush()
     return pub
 
@@ -370,27 +385,98 @@ async def rollback(
     *,
     actor_id: str | None,
     reason: str = "",
+    request_id: str | None = None,
 ) -> StaticPublication:
-    """Mark a published publication rolled back, restoring the previous one.
+    """Request a rollback without claiming the live pointer has changed.
 
-    The actual pointer restore on the target is driven by the worker using
-    the previous publication's ``remote_id``; this persists the state and
-    returns the restored publication id so the caller can enqueue it.
+    The current publication remains ``published`` until the worker adapter
+    confirms restoration. The request, audit row and outbox command are committed
+    atomically; a failed adapter call leaves the live publication untouched.
     """
     if not reason or not reason.strip():
         raise PublicationError("rollback reason is required")
+    target_row = (
+        await db.execute(select(StaticPublication).where(StaticPublication.id == publication_id))
+    ).scalar_one_or_none()
+    if target_row is None:
+        raise PublicationError(f"publication {publication_id} not found")
+    target_enum = _parse_target(target_row.target)
+    if not get_target_config(target_enum).supports_rollback:
+        raise PublicationError(
+            f"publication target {target_enum.value} does not support rollback"
+        )
+    # Lock in the same order as request allocation and worker promotion.
+    lease = await _acquire_lease(db, target_enum)
     pub = await _get(db, publication_id)
     if PublicationStatus(pub.status) != PublicationStatus.PUBLISHED:
         raise PublicationError("only a published publication can be rolled back")
-    pub.status = PublicationStatus.ROLLED_BACK.value
-    db.add(AuditLog(
-        user_id=actor_id,
-        action="static_publication_rolled_back",
-        resource_type="static_publication",
-        resource_id=str(pub.id),
-        old_value={"remote_id": pub.remote_id},
-        new_value={"reason": reason, "previous_publication_id": pub.previous_publication_id},
-    ))
+    if lease.current_publication_id != pub.id:
+        raise PublicationError("publication is not the current live deployment")
+    if lease.latest_publication_id != pub.publication_id:
+        raise PublicationError("a newer publication request is in flight")
+    previous_id = pub.previous_publication_id
+    if previous_id is None:
+        raise PublicationError("no previous published publication is available")
+    previous = await _get(db, previous_id)
+    if previous.target != pub.target:
+        raise PublicationError("rollback target does not match the previous publication")
+    if PublicationStatus(previous.status) != PublicationStatus.PUBLISHED:
+        raise PublicationError("previous publication is not published")
+    if not previous.remote_id:
+        raise PublicationError("previous publication has no restore target")
+
+    evidence = dict(pub.evidence or {})
+    pending = evidence.get("rollback")
+    if isinstance(pending, dict) and pending.get("status") in {"requested", "running"}:
+        raise PublicationError("a rollback is already in progress")
+
+    rollback_id = uuid.uuid4().hex
+    pub.evidence = {
+        **evidence,
+        "rollback": {
+            "id": rollback_id,
+            "status": "requested",
+            "reason": reason,
+            "previous_publication_id": previous_id,
+            "requested_at": _utcnow().isoformat(),
+            "requested_by": str(actor_id) if actor_id else None,
+        },
+    }
+    pub.error_message = None
+    db.add(
+        AuditLog(
+            user_id=actor_id,
+            action="static_publication_rollback_requested",
+            resource_type="static_publication",
+            resource_id=str(pub.id),
+            old_value={"remote_id": pub.remote_id},
+            new_value={
+                "reason": reason,
+                "previous_publication_id": previous_id,
+                "rollback_id": rollback_id,
+            },
+        )
+    )
+    await enqueue_task_event(
+        db,
+        aggregate_type="static_publication",
+        aggregate_id=str(pub.id),
+        event_type="static_publish_rollback_requested",
+        task_name=STATIC_PUBLISH_ROLLBACK_TASK,
+        kwargs={
+            "publication_id": pub.id,
+            "publication_publication_id": pub.publication_id,
+            "previous_publication_id": previous_id,
+            "previous_publication_publication_id": previous.publication_id,
+            "previous_remote_id": previous.remote_id,
+            "previous_manifest_digest": previous.manifest_digest,
+            "actor_id": str(actor_id) if actor_id else None,
+            "target": pub.target,
+            "rollback_id": rollback_id,
+            "reason": reason,
+            "request_id": request_id,
+        },
+    )
     await db.flush()
     return pub
 

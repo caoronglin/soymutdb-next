@@ -81,7 +81,8 @@ export const NAV_SECTIONS: NavSection[] = [
     labelKey: "admin.shell.dataManagement",
     items: [
       { path: "/data-views", label: "Data views", labelKey: "admin.shell.dataViews", icon: LayoutOutlined },
-      { path: "/releases", label: "Releases", labelKey: "admin.releases", icon: RiseOutlined },
+      { path: "/releases", label: "Releases", labelKey: "admin.releases.title", icon: RiseOutlined },
+      { path: "/publication", label: "Site Publication", labelKey: "admin.staticPublication.title", icon: CloudServerOutlined },
       { path: "/instances", label: "Instances", labelKey: "admin.instances.title", icon: EnvironmentOutlined },
       { path: "/preview-test-data", label: "Test Data Preview", labelKey: "admin.shell.previewTestData", icon: ExperimentOutlined },
     ],

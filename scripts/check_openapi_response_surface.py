@@ -137,13 +137,13 @@ METHODS = frozenset(
 # Regenerate with _digest() after an intentional contract change and update in
 # the same commit, with a reason.
 _RESPONSE_SURFACE_DIGEST = (
-    "da9fde746bc87c44f8ee7e169f8ac6cb58d2c71e416be37003c2a38afeae5072"
+    "b21b08278a8d24169c9f9d55554a7159ced5c110e3bf989c8bd41eebadb11e0e"
 )
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: 3 GET /site/*
 # and 5 /admin/data-views operations add 24 response entries (808 -> 832) and
 # move the operation count 268 -> 276.
-_EXPECTED_RESPONSE_ENTRIES = 928
-_EXPECTED_OPERATION_COUNT = 308
+_EXPECTED_RESPONSE_ENTRIES = 931
+_EXPECTED_OPERATION_COUNT = 309
 
 # Second independent fixed point, on the GENERATED half. Every literal above
 # walks the snapshot; the three-way agreement below compares the two halves to
@@ -158,9 +158,9 @@ _EXPECTED_OPERATION_COUNT = 308
 # reviewed regenerate, in the same commit as both artifacts and both literals,
 # with a reason.
 _CLIENT_RESPONSE_SURFACE_DIGEST = (
-    "ebca31bf9374b307d006b491d139ff4c0d963eee47b8f61f8e287b26cfe6c430"
+    "cd763fda14dbc6b3174de5d5fb38120bbb990db0cf30e6d44079c82b1200757e"
 )
-_EXPECTED_CLIENT_RESPONSE_ENTRIES = 928
+_EXPECTED_CLIENT_RESPONSE_ENTRIES = 931
 
 # Independent fixed point for the operation-level ``summary`` prose. sha256 of
 # "\n".join(["soymutdb-operation-summary/v1"] +
@@ -168,9 +168,9 @@ _EXPECTED_CLIENT_RESPONSE_ENTRIES = 928
 # _summary_digest() after an intentional, reviewed contract change and update
 # in the same commit as the two artifacts, with a reason.
 _OPERATION_SUMMARY_DIGEST = (
-    "ec0068b47bfdeb3ef3ed1fa601b70a99338e06b4089bc455faa516ceb5d6d5f5"
+    "d3ad9a6486c015cd916a9fc6ecdeb838608e8d47451484db09a5104b10489195"
 )
-_EXPECTED_SUMMARY_OPERATIONS = 308
+_EXPECTED_SUMMARY_OPERATIONS = 309
 
 # Independent fixed point for the request-body surface. ``openapi-typescript``
 # renders ``requestBody.required: true`` as ``requestBody: {`` and a missing
@@ -188,7 +188,7 @@ _EXPECTED_SUMMARY_OPERATIONS = 308
 # ``absent`` / ``true`` / ``false``. Read from nowhere; re-pin in the same
 # commit as an intentional contract change, with a reason.
 _REQUEST_BODY_SURFACE_DIGEST = (
-    "e34849a1da53864c31be7dd663eea01f01e5ce8c75992203e355ae5f654351c9"
+    "b953d70c9c6e1d42e697e00afb1f3ace8b0bdda74d6d04087b793a4196c6349c"
 )
 _EXPECTED_REQUEST_BODY_BEARING_OPERATIONS = 104
 
@@ -216,12 +216,12 @@ _EXPECTED_RESPONSE_HEADERS = 1
 # Hand-written, NOT derived from either artifact under guard. A regenerate
 # that reorders two statuses must re-pin BOTH in the same commit, with a reason.
 _RESPONSE_STATUS_ORDER_DIGEST = (
-    "39394b4f4e25800a4ff3c2cbd81a8657ce3787bac3ffe53fdb6c36c9516b3504"
+    "d6227916c2e4bc583af80482a0e138ed3f1fcbfe1a095e28ba857cbd226b92f2"
 )
 _CLIENT_RESPONSE_STATUS_ORDER_DIGEST = (
-    "c944cac30b7b844ae3a48ce456062f495322f15366e096bcc8301e59be25105b"
+    "e94f238df084353b6a4de0c80e2105d30e3f0b0424f45d49b40d6f8531870f39"
 )
-_EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 928
+_EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 931
 
 # Independent fixed point on the DECLARATION ORDER of the generated ``operations``
 # interface symbols (276 ``export interface operations`` blocks). Every digest
@@ -239,9 +239,9 @@ _EXPECTED_RESPONSE_STATUS_ORDER_ROWS = 928
 #   "index|symbol" rows IN DECLARATION ORDER), read from nowhere; re-pin in the
 # same commit as an intentional, reviewed regenerate, with a reason.
 _OPERATION_SYMBOL_ORDER_DIGEST = (
-    "6309f514bf7ad674ca7286d306a48f6c2155ad68c11dd3c67b525d58e78034b5"
+    "6ead59f0d7ca9c800f5c734dc331ef18d6214b6198adae44aa5f74dcf40dffa1"
 )
-_EXPECTED_OPERATION_SYMBOLS = 308
+_EXPECTED_OPERATION_SYMBOLS = 309
 
 # The generated ``paths`` interface maps (METHOD, path) -> operations["symbol"].
 PATH_LINE = re.compile(r'^    "(/[^"]*)": \{$')
@@ -595,7 +595,7 @@ def _snapshot_response_headers(
                 headers = response.get("headers") or {}
                 for name, header in headers.items():
                     if not isinstance(header, dict):
-                        raise ValueError(
+                        raise TypeError(
                             f"{method.upper()} {path} {status} header {name!r} "
                             "is not an object"
                         )

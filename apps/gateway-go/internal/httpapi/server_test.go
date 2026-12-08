@@ -43,6 +43,8 @@ type fakeReadSource struct {
 	trackCategories []readmodel.TrackCategory
 	releaseID       *int64
 	active          readmodel.ActiveRelease
+	searchResponse  readmodel.GlobalSearchResponse
+	suggestItems    []readmodel.SearchSuggestion
 	err             error
 	calls           int
 }
@@ -121,6 +123,22 @@ func (f *fakeReadSource) NewsPage(_ context.Context, _ *string, _, _ int) (readm
 	return f.newsPage, nil
 }
 
+func (f *fakeReadSource) GlobalSearch(context.Context, string, readmodel.GlobalSearchParams) (readmodel.GlobalSearchResponse, error) {
+	f.calls++
+	if f.err != nil {
+		return readmodel.GlobalSearchResponse{}, f.err
+	}
+	return f.searchResponse, nil
+}
+
+func (f *fakeReadSource) SearchSuggest(context.Context, string, int, *int64) ([]readmodel.SearchSuggestion, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.suggestItems, nil
+}
+
 // adminIndex is larger than the compression threshold, like the real document
 // (which carries the CSP meta tag and the preload links).
 var adminIndex = `<!DOCTYPE html><html><head><title>SoyMutDB Admin</title>` +
@@ -168,12 +186,13 @@ func upstream(t *testing.T) *httptest.Server {
 }
 
 type testServerOptions struct {
-	source   StatsSource
-	reads    ReadSource
-	upstream string
-	artifact string
-	limiter  *ratelimit.Limiter
-	timeout  time.Duration
+	source       StatsSource
+	reads        ReadSource
+	cursorSecret string
+	upstream     string
+	artifact     string
+	limiter      *ratelimit.Limiter
+	timeout      time.Duration
 }
 
 func newTestHandler(t *testing.T, options testServerOptions) http.Handler {
@@ -197,6 +216,7 @@ func newTestHandler(t *testing.T, options testServerOptions) http.Handler {
 	server, err := New(Config{
 		Stats:        options.source,
 		Reads:        options.reads,
+		CursorSecret: options.cursorSecret,
 		QueryTimeout: time.Second,
 		StaticDir:    options.artifact,
 		Upstream:     &apiproxy.Options{Upstream: parsed, Timeout: options.timeout},
@@ -1000,5 +1020,76 @@ func TestLocalAPIRoutesAreRateLimited(t *testing.T) {
 	}
 	if reads.calls != 1 {
 		t.Fatalf("a rejected request must not reach the store (calls = %d)", reads.calls)
+	}
+}
+
+func TestGlobalSearchRoutingAndGuards(t *testing.T) {
+	total := 1
+	relID := int64(7)
+	asmID := int64(3)
+	reads := &fakeReadSource{
+		searchResponse: readmodel.GlobalSearchResponse{
+			Query:      "Glyma.01G000100",
+			Results:    []readmodel.SearchResultItem{{Type: "gene", ID: "Glyma.01G000100", Score: 3.0, MatchType: "exact", Source: "internal", ReleaseID: &relID, AssemblyID: &asmID, CrossVersion: []readmodel.CrossVersionLink{}}},
+			ByType:     map[string]int{"gene": 1},
+			ByAssembly: map[string]int{"3": 1},
+			TotalCount: &total,
+		},
+		suggestItems: []readmodel.SearchSuggestion{{Text: "Glyma.01G000100", Score: 1.0, Metadata: map[string]any{"assembly_id": int64(3)}}},
+	}
+	handler := newTestHandler(t, testServerOptions{reads: reads, cursorSecret: "test-secret"})
+
+	// 1. Unauthenticated /search serves locally without internal_id leakage.
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v1/search?query=Glyma.01G000100", nil))
+	if res.Code != http.StatusOK {
+		t.Fatalf("search status = %d, want 200 (%s)", res.Code, res.Body.String())
+	}
+	if strings.Contains(res.Body.String(), "internal_id") {
+		t.Fatalf("public search leaked internal_id: %s", res.Body.String())
+	}
+
+	// 2. Missing query returns 422.
+	bad := httptest.NewRecorder()
+	handler.ServeHTTP(bad, httptest.NewRequest(http.MethodGet, "/api/v1/search", nil))
+	if bad.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("empty query status = %d, want 422", bad.Code)
+	}
+
+	// 3. Conflicting release_id query and X-SoyMutDB-Release header returns 422.
+	conflict := httptest.NewRecorder()
+	reqConflict := httptest.NewRequest(http.MethodGet, "/api/v1/search?query=Gm&release_id=1", nil)
+	reqConflict.Header.Set("X-SoyMutDB-Release", "2")
+	handler.ServeHTTP(conflict, reqConflict)
+	if conflict.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("conflict status = %d, want 422", conflict.Code)
+	}
+
+	// 4. Authenticated /search delegates cleanly to upstream proxy instead of local store.
+	callsBefore := reads.calls
+	authRes := httptest.NewRecorder()
+	authReq := httptest.NewRequest(http.MethodGet, "/api/v1/search?query=Gm", nil)
+	authReq.Header.Set("Authorization", "Bearer tok")
+	handler.ServeHTTP(authRes, authReq)
+	if authRes.Code != http.StatusOK || !strings.Contains(authRes.Body.String(), `"proxied":true`) {
+		t.Fatalf("authenticated request was not proxied: %d %s", authRes.Code, authRes.Body.String())
+	}
+	if reads.calls != callsBefore {
+		t.Fatalf("authenticated request must not hit local read store")
+	}
+
+	// 5. Missing CursorSecret delegates /search to upstream proxy cleanly.
+	noSecretHandler := newTestHandler(t, testServerOptions{reads: reads})
+	nsRes := httptest.NewRecorder()
+	noSecretHandler.ServeHTTP(nsRes, httptest.NewRequest(http.MethodGet, "/api/v1/search?query=Gm", nil))
+	if !strings.Contains(nsRes.Body.String(), `"proxied":true`) {
+		t.Fatalf("unconfigured CursorSecret should proxy /search: %s", nsRes.Body.String())
+	}
+
+	// 6. Unauthenticated /search/suggest serves locally.
+	sugRes := httptest.NewRecorder()
+	handler.ServeHTTP(sugRes, httptest.NewRequest(http.MethodGet, "/api/v1/search/suggest?q=Glyma", nil))
+	if sugRes.Code != http.StatusOK || !strings.Contains(sugRes.Body.String(), "Glyma.01G000100") {
+		t.Fatalf("suggest status=%d body=%s", sugRes.Code, sugRes.Body.String())
 	}
 }

@@ -56,7 +56,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -165,9 +165,11 @@ def _opaque_session_id(value: object) -> uuid.UUID | None:
 
 def _bounded_window_days(days: object) -> int:
     """Return the summary window length clamped to the published bounds."""
+    if isinstance(days, bool) or not isinstance(days, (int, str)):
+        return MIN_SUMMARY_DAYS
     try:
-        value = int(days)  # type: ignore[call-overload]
-    except (TypeError, ValueError):
+        value = int(days)
+    except ValueError:
         value = MIN_SUMMARY_DAYS
     return max(MIN_SUMMARY_DAYS, min(value, MAX_SUMMARY_DAYS))
 
@@ -182,9 +184,18 @@ def _summary_event_label(value: object) -> str:
     return text if text in SUMMARY_EVENT_TYPES else SUMMARY_EVENT_TYPE_OTHER
 
 
+def _row_count(value: object) -> int:
+    """Narrow a SQL COUNT value without accepting arbitrary objects."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return int(value)
+    raise TypeError("analytics aggregate returned a non-integer count")
+
+
 def _merged_breakdown(
     label_of: Callable[[object], str],
-    rows: Any,
+    rows: Iterable[Sequence[object]],
     *,
     limit: int | None = SUMMARY_LIMIT,
 ) -> list[dict[str, Any]]:
@@ -203,8 +214,8 @@ def _merged_breakdown(
         if not label:
             # An empty stored value carries no category and is not reported.
             continue
-        merged[label] = merged.get(label, 0) + int(row[1])
-    items = [
+        merged[label] = merged.get(label, 0) + _row_count(row[1])
+    items: list[dict[str, Any]] = [
         {"label": label, "count": count}
         for label, count in merged.items()
     ]
@@ -212,7 +223,7 @@ def _merged_breakdown(
     return items[:limit] if limit is not None else items
 
 
-def _day_series(rows: Any) -> list[dict[str, Any]]:
+def _day_series(rows: Iterable[Sequence[object]]) -> list[dict[str, Any]]:
     """Return the daily counts with their dates preserved exactly.
 
     The time series is never merged: a date bucket stays one bucket, and a row
@@ -224,7 +235,7 @@ def _day_series(rows: Any) -> list[dict[str, Any]]:
         label = str(row[0])
         if not _DAY_LABEL.match(label):
             continue
-        items.append({"label": label, "count": int(row[1])})
+        items.append({"label": label, "count": _row_count(row[1])})
     items.sort(key=lambda item: item["label"])
     return items
 

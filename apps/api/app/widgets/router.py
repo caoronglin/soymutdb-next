@@ -41,10 +41,12 @@ from .models import PageLayout, Widget, WidgetPermission
 from .schemas import (
     LayoutResponse,
     LayoutUpdateRequest,
+    WidgetCategoryEnum,
     WidgetCreate,
     WidgetDescriptor,
     WidgetHealthResponse,
     WidgetListResponse,
+    WidgetPermissionEnum,
     WidgetPreviewRequest,
     WidgetResponse,
     WidgetUpdate,
@@ -66,13 +68,15 @@ def _widget_to_response(w: Widget) -> WidgetResponse:
         name=w.name,
         display_name=w.display_name,
         description=w.description,
-        category=w.category,
+        # The column stores the enum's value; the API contract states the
+        # enum, so the conversion happens here instead of being implied.
+        category=WidgetCategoryEnum(w.category),
         template_path=w.template_path,
         data_source=w.data_source,
         params_schema=w.params_schema or {},
         cache_ttl=w.cache_ttl,
         admin_config=w.admin_config or {},
-        permissions=w.permissions,
+        permissions=WidgetPermissionEnum(w.permissions),
         is_active=w.is_active,
         created_at=w.created_at,
         updated_at=w.updated_at,
@@ -83,7 +87,7 @@ def _widget_to_descriptor(w: Widget) -> WidgetDescriptor:
     return WidgetDescriptor(
         name=w.name,
         display_name=w.display_name,
-        category=w.category,
+        category=WidgetCategoryEnum(w.category),
         params_schema=w.params_schema or {},
         cache_ttl=w.cache_ttl,
     )
@@ -194,9 +198,7 @@ async def get_layout(
 ) -> LayoutResponse:
     """Return the ordered list of active, public widget descriptors for *page*."""
     result = await db.execute(
-        select(PageLayout).where(
-            PageLayout.page_name == page, PageLayout.is_active.is_(True)
-        )
+        select(PageLayout).where(PageLayout.page_name == page, PageLayout.is_active.is_(True))
     )
     layout = result.scalar_one_or_none()
     if layout is None:
@@ -205,12 +207,12 @@ async def get_layout(
     widget_names = layout.widget_order or []
     descriptors: list[WidgetDescriptor] = []
     if widget_names:
-        result = await db.execute(
-            select(Widget).where(
-                Widget.name.in_(widget_names), Widget.is_active.is_(True)
-            )
+        # A separate binding: reusing `result` here left the widget query
+        # typed as the layout query it replaced.
+        widget_result = await db.execute(
+            select(Widget).where(Widget.name.in_(widget_names), Widget.is_active.is_(True))
         )
-        widget_map = {w.name: w for w in result.scalars().all()}
+        widget_map = {w.name: w for w in widget_result.scalars().all()}
 
         for name in widget_names:
             w = widget_map.get(name)
@@ -246,13 +248,11 @@ async def render_widget(
     # Parse params JSON
     try:
         params_dict: dict[str, Any] = json.loads(params) if params else {}
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         params_dict = {}
 
     # Load widget
-    result = await db.execute(
-        select(Widget).where(Widget.name == name, Widget.is_active.is_(True))
-    )
+    result = await db.execute(select(Widget).where(Widget.name == name, Widget.is_active.is_(True)))
     widget = result.scalar_one_or_none()
     if widget is None:
         return HTMLResponse(
@@ -286,7 +286,7 @@ async def render_widget(
     except ValidationError:
         raise
     except Exception as exc:
-        logger.warning("widget_render_failed", widget=name, error=str(exc))
+        logger.warning("widget_render_failed widget=%s error=%s", name, exc)
         html = render_error_fragment(name, str(exc))
 
     return HTMLResponse(
@@ -336,9 +336,7 @@ async def admin_create_widget(
     _validate_data_source_identifier(data.data_source)
     existing = await db.execute(select(Widget).where(Widget.name == data.name))
     if existing.scalar_one_or_none() is not None:
-        raise HTTPException(
-            status_code=409, detail=f"Widget '{data.name}' already exists"
-        )
+        raise HTTPException(status_code=409, detail=f"Widget '{data.name}' already exists")
 
     widget = Widget(
         name=data.name,
@@ -466,21 +464,15 @@ async def admin_widget_health(
     total_widgets = total_result.scalar() or 0
 
     active_result = await db.execute(
-        select(sa_func.count())
-        .select_from(Widget)
-        .where(Widget.is_active.is_(True))
+        select(sa_func.count()).select_from(Widget).where(Widget.is_active.is_(True))
     )
     active_widgets = active_result.scalar() or 0
 
-    layouts_result = await db.execute(
-        select(sa_func.count()).select_from(PageLayout)
-    )
+    layouts_result = await db.execute(select(sa_func.count()).select_from(PageLayout))
     total_layouts = layouts_result.scalar() or 0
 
     active_layouts_result = await db.execute(
-        select(sa_func.count())
-        .select_from(PageLayout)
-        .where(PageLayout.is_active.is_(True))
+        select(sa_func.count()).select_from(PageLayout).where(PageLayout.is_active.is_(True))
     )
     active_layouts = active_layouts_result.scalar() or 0
 
@@ -488,6 +480,7 @@ async def admin_widget_health(
     builtin_templates = engine.list_builtin_templates()
 
     from datetime import UTC, datetime
+
     return WidgetHealthResponse(
         total_widgets=total_widgets,
         active_widgets=active_widgets,
@@ -508,9 +501,7 @@ async def admin_update_layout(
     db: AsyncSession = Depends(get_db),
 ) -> LayoutResponse:
     """Create or update the widget layout for a page."""
-    result = await db.execute(
-        select(PageLayout).where(PageLayout.page_name == page)
-    )
+    result = await db.execute(select(PageLayout).where(PageLayout.page_name == page))
     layout = result.scalar_one_or_none()
 
     if layout is None:
@@ -534,9 +525,7 @@ async def admin_update_layout(
 
     descriptors: list[WidgetDescriptor] = []
     if layout.widget_order:
-        w_result = await db.execute(
-            select(Widget).where(Widget.name.in_(layout.widget_order))
-        )
+        w_result = await db.execute(select(Widget).where(Widget.name.in_(layout.widget_order)))
         w_map = {w.name: w for w in w_result.scalars().all()}
         for wn in layout.widget_order:
             w = w_map.get(wn)

@@ -10,13 +10,16 @@ Provides:
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import boto3
-from botocore.client import BaseClient
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import CompletedPartTypeDef
 
 from soymutdb_worker.config import get_setting
 
@@ -25,7 +28,7 @@ from soymutdb_worker.config import get_setting
 # ---------------------------------------------------------------------------
 
 
-def get_s3_client() -> BaseClient:
+def get_s3_client() -> S3Client:
     """Return a configured S3 (or MinIO) client."""
     return boto3.client(
         "s3",
@@ -82,8 +85,6 @@ def stream_s3_file(s3_path: str, chunk_size: int = 8192) -> Iterator[Any]:
 def iter_s3_chunks(s3_path: str, chunk_size: int = 8192) -> Iterator[bytes]:
     """Yield chunks from an S3 object as bytes."""
     with stream_s3_file(s3_path, chunk_size=chunk_size) as body:
-        # `yield from` is exactly equivalent here: the loop body was a bare
-        # `yield chunk`, with no try/finally, filtering or send/throw handling.
         yield from body.iter_chunks(chunk_size=chunk_size)
 
 
@@ -168,7 +169,7 @@ def upload_large_file(local_path: str, s3_path: str) -> None:
         return
 
     upload_id = create_multipart_upload(s3_path)
-    parts: list[dict[str, Any]] = []
+    parts: list[CompletedPartTypeDef] = []
 
     try:
         part_number = 1
@@ -208,7 +209,7 @@ def create_multipart_upload(s3_path: str) -> str:
 def complete_multipart_upload(
     s3_path: str,
     upload_id: str,
-    parts: list[dict[str, Any]],
+    parts: Sequence[CompletedPartTypeDef],
 ) -> None:
     """Complete a multipart upload."""
     s3 = get_s3_client()
@@ -294,7 +295,7 @@ def list_objects(
         page_objects = response.get("Contents", [])
         if max_keys is not None:
             page_objects = page_objects[: remaining]
-        objects.extend(page_objects)
+        objects.extend(dict(item) for item in page_objects)
         token = response.get("NextContinuationToken")
         if not response.get("IsTruncated") or not token:
             break

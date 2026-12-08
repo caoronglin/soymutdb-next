@@ -34,10 +34,24 @@ from soymutdb_worker.config import get_setting
 
 BROKER_URL = get_setting("CELERY_BROKER_URL", "redis://localhost:6379/1")
 RESULT_BACKEND = get_setting("CELERY_RESULT_BACKEND", "redis://localhost:6379/2")
+
+
+def _result_expires() -> int:
+    """Parse the result TTL once, failing loudly on invalid deployment config."""
+    raw = get_setting("CELERY_RESULT_EXPIRES", "604800")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("CELERY_RESULT_EXPIRES must be an integer number of seconds") from exc
+    if value < 1:
+        raise RuntimeError("CELERY_RESULT_EXPIRES must be positive")
+    return value
+
+
 # Celery result TTL (seconds): SOYMUTDB_CELERY_RESULT_EXPIRES / CELERY_RESULT_EXPIRES,
 # default 7 days (within the recommended 1-7 day window).  Production compose
 # sets the canonical SOYMUTDB_ name explicitly.
-RESULT_EXPIRES = int(get_setting("CELERY_RESULT_EXPIRES", "604800"))
+RESULT_EXPIRES = _result_expires()
 _task_started_at: dict[str, float] = {}
 
 celery_app = Celery(
@@ -185,7 +199,8 @@ def _queue_of_task(task_name: str) -> str:
         return "unknown"
     for pattern, opts in celery_app.conf.task_routes.items():
         if fnmatch.fnmatch(task_name, pattern):
-            return opts.get("queue", "default")
+            queue = opts.get("queue", "default")
+            return queue if isinstance(queue, str) else "default"
     return "default"
 
 

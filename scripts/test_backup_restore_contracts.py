@@ -370,6 +370,37 @@ def _run(
     )
 
 
+def _extract_fixture_archive(archive: Path, destination: Path) -> None:
+    """Extract the locally built fixture without tar path/link traversal."""
+    root = destination.resolve()
+    with tarfile.open(archive, "r:gz") as handle:
+        for member in handle.getmembers():
+            target = (destination / member.name).resolve()
+            if not target.is_relative_to(root):
+                raise AssertionError(
+                    f"archive member escapes fixture root: {member.name}"
+                )
+            if member.issym() or member.islnk() or member.isdev():
+                raise AssertionError(
+                    f"fixture archive contains a link/device: {member.name}"
+                )
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if not member.isfile():
+                raise AssertionError(
+                    f"fixture archive contains a special member: {member.name}"
+                )
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = handle.extractfile(member)
+            if source is None:
+                raise AssertionError(
+                    f"fixture archive member has no bytes: {member.name}"
+                )
+            with source, target.open("wb") as output:
+                shutil.copyfileobj(source, output)
+
+
 def _make_backup_archive(
     tmp_path: Path,
     *,
@@ -891,24 +922,33 @@ def test_verify_rejects_empty_or_error_row_snapshots(tmp_path: Path) -> None:
 
 def test_verify_rejects_unsafe_snapshot_table_identifiers(tmp_path: Path) -> None:
     cases = (
-        ("postgresql", {"pg_rows": "public.items;DROP TABLE users\t1\n"}, False),
+        (
+            "postgresql",
+            lambda path: _make_backup_archive(
+                path, pg_rows="public.items;DROP TABLE users\t1\n"
+            ),
+            False,
+        ),
         (
             "clickhouse",
-            {
-                "format_version": 2,
-                "clickhouse_rows": "facts" + chr(96) + "; DROP DATABASE soymutdb\t1\t1\n",
-            },
+            lambda path: _make_backup_archive(
+                path,
+                format_version=2,
+                clickhouse_rows="facts" + chr(96) + "; DROP DATABASE soymutdb\t1\t1\n",
+            ),
             True,
         ),
     )
-    for index, (label, overrides, legacy) in enumerate(cases):
+    for index, (label, build_archive, legacy) in enumerate(cases):
         case_dir = tmp_path / str(index)
         case_dir.mkdir()
-        archive = _make_backup_archive(case_dir, **overrides)
+        archive = build_archive(case_dir)
         command = ["bash", str(VERIFY)]
         if legacy:
             command.append("--allow-legacy-v2")
-        result = _run([*command, str(archive)], env={"CLICKHOUSE_HOST": "ch-drill.invalid"})
+        result = _run(
+            [*command, str(archive)], env={"CLICKHOUSE_HOST": "ch-drill.invalid"}
+        )
 
         assert result.returncode != 0
         output = result.stdout + result.stderr
@@ -949,19 +989,22 @@ def test_monitoring_connects_prometheus_to_validated_alertmanager() -> None:
     assert "BACKUP_METRICS_DIR" in compose
     assert re.search(r"^  alertmanager:$", compose, re.MULTILINE)
     assert "prom/alertmanager:" in compose
-    assert ":latest" not in re.search(
+    alertmanager_block = re.search(
         r"^  alertmanager:\n.*?(?=^  [a-z0-9-]+:\n|^volumes:)",
         compose,
         re.MULTILINE | re.DOTALL,
-    ).group(0)
+    )
+    assert alertmanager_block is not None
+    assert ":latest" not in alertmanager_block.group(0)
     assert "alertmanager_webhook_url" in compose
     assert "start-alertmanager.sh" in compose
     prometheus_service = re.search(
         r"^  prometheus:\n.*?(?=^  [a-z0-9-]+:\n|^volumes:)",
         compose,
         re.MULTILINE | re.DOTALL,
-    ).group(0)
-    assert "condition: service_healthy" not in prometheus_service
+    )
+    assert prometheus_service is not None
+    assert "condition: service_healthy" not in prometheus_service.group(0)
 
     assert "alerting:" in prometheus
     assert 'targets: ["alertmanager:9093"]' in prometheus
@@ -1414,8 +1457,7 @@ def test_verify_v3_detects_a_tampered_s3_object(tmp_path: Path) -> None:
         tmp_path, s3_objects={"genomic-data": {"payload.bin": b"original-payload"}}
     )
     extracted = tmp_path / "extract"
-    with tarfile.open(archive, "r:gz") as handle:
-        handle.extractall(extracted)
+    _extract_fixture_archive(archive, extracted)
     target = extracted / "fixture-backup/s3_data/genomic-data/payload.bin"
     assert target.is_file()
     target.write_bytes(b"tampered-payload")
@@ -1566,6 +1608,7 @@ def test_restore_applies_a_real_policy_with_set_json_and_keeps_unknown_fields(
             for line in _policy_invocations(tmp_path, "set none")
         ), bucket
     stored = _target_policy(tmp_path / "mc-store", "s3dst", "genomic-data")
+    assert stored is not None
     assert stored == VALID_POLICY
     assert stored["SoyMutDBProbeField"] == "keep-me"
 

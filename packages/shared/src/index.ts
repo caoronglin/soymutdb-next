@@ -10,3 +10,4 @@ export * from "./analyses-upload";
 export * from "./analyses-local";
 export * from "./incremental-sha256";
 export * from "./deployment";
+export * from "./mvu";

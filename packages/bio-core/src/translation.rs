@@ -1,13 +1,82 @@
-//! Codon translation.  Only the NCBI standard genetic code (table 1) is
-//! implemented, backed by bio-seq's `STANDARD` table.  Any other code id is
-//! rejected explicitly rather than silently falling back to STANDARD.
+//! Codon translation across NCBI translation tables {1, 2, 4, 5, 11}.
+//! Any other genetic code id is rejected explicitly with
+//! `UnknownGeneticCode` rather than silently falling back.
 
 use crate::errors::BioCoreError;
-use bio_seq::prelude::*;
-use bio_seq::translation::{PartialTranslationTable, STANDARD, TranslationTable};
 use serde::Serialize;
 
 pub const STANDARD_GENETIC_CODE: u32 = 1;
+pub const IMPLEMENTED_GENETIC_CODES: &[u32] = &[1, 2, 4, 5, 11];
+
+const CODE_1_TABLE: &[u8; 64] = b"KNKNTTTTRSRSIIMIQHQHPPPPRRRRLLLLEDEDAAAAGGGGVVVV*Y*YSSSS*CWCLFLF";
+const CODE_2_TABLE: &[u8; 64] = b"KNKNTTTT*S*SMIMIQHQHPPPPRRRRLLLLEDEDAAAAGGGGVVVV*Y*YSSSSWCWCLFLF";
+const CODE_4_TABLE: &[u8; 64] = b"KNKNTTTTRSRSIIMIQHQHPPPPRRRRLLLLEDEDAAAAGGGGVVVV*Y*YSSSSWCWCLFLF";
+const CODE_5_TABLE: &[u8; 64] = b"KNKNTTTTSSSSMIMIQHQHPPPPRRRRLLLLEDEDAAAAGGGGVVVV*Y*YSSSSWCWCLFLF";
+const CODE_11_TABLE: &[u8; 64] =
+    b"KNKNTTTTRSRSIIMIQHQHPPPPRRRRLLLLEDEDAAAAGGGGVVVV*Y*YSSSS*CWCLFLF";
+
+fn codon_table(genetic_code_id: u32) -> Option<&'static [u8; 64]> {
+    match genetic_code_id {
+        1 => Some(CODE_1_TABLE),
+        2 => Some(CODE_2_TABLE),
+        4 => Some(CODE_4_TABLE),
+        5 => Some(CODE_5_TABLE),
+        11 => Some(CODE_11_TABLE),
+        _ => None,
+    }
+}
+
+/// Bitmask of concrete DNA bases (`A=0, C=1, G=2, T=3`) represented by an IUPAC nucleotide.
+fn iupac_mask(base: u8) -> Option<u8> {
+    match base {
+        b'A' => Some(0b0001),
+        b'C' => Some(0b0010),
+        b'G' => Some(0b0100),
+        b'T' | b'U' => Some(0b1000),
+        b'R' => Some(0b0101), // A | G
+        b'Y' => Some(0b1010), // C | T
+        b'S' => Some(0b0110), // C | G
+        b'W' => Some(0b1001), // A | T
+        b'K' => Some(0b1100), // G | T
+        b'M' => Some(0b0011), // A | C
+        b'B' => Some(0b1110), // C | G | T
+        b'D' => Some(0b1101), // A | G | T
+        b'H' => Some(0b1011), // A | C | T
+        b'V' => Some(0b0111), // A | C | G
+        b'N' => Some(0b1111), // A | C | G | T
+        _ => None,
+    }
+}
+
+fn translate_codon(codon: &[u8], table: &[u8; 64]) -> Result<Option<char>, BioCoreError> {
+    let m0 = iupac_mask(codon[0]).ok_or(BioCoreError::InvalidCharacter)?;
+    let m1 = iupac_mask(codon[1]).ok_or(BioCoreError::InvalidCharacter)?;
+    let m2 = iupac_mask(codon[2]).ok_or(BioCoreError::InvalidCharacter)?;
+
+    let mut unanimous: Option<u8> = None;
+    for b0 in 0..4usize {
+        if (m0 & (1 << b0)) == 0 {
+            continue;
+        }
+        for b1 in 0..4usize {
+            if (m1 & (1 << b1)) == 0 {
+                continue;
+            }
+            for b2 in 0..4usize {
+                if (m2 & (1 << b2)) == 0 {
+                    continue;
+                }
+                let aa = table[b0 * 16 + b1 * 4 + b2];
+                match unanimous {
+                    None => unanimous = Some(aa),
+                    Some(prev) if prev == aa => {}
+                    Some(_) => return Ok(None),
+                }
+            }
+        }
+    }
+    Ok(unanimous.map(|b| b as char))
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TranslationResult {
@@ -27,9 +96,7 @@ pub fn translate_sequence(
     genetic_code_id: u32,
     frame: u8,
 ) -> Result<TranslationResult, BioCoreError> {
-    if genetic_code_id != STANDARD_GENETIC_CODE {
-        return Err(BioCoreError::UnknownGeneticCode);
-    }
+    let table = codon_table(genetic_code_id).ok_or(BioCoreError::UnknownGeneticCode)?;
     if frame > 2 {
         return Err(BioCoreError::UnsupportedParameter);
     }
@@ -57,27 +124,14 @@ pub fn translate_sequence(
     let mut internal_stops = 0usize;
     let mut ambiguous = 0usize;
     for chunk in tail.chunks(3).take(codons) {
-        let codon = String::from_utf8_lossy(chunk).to_string();
-        let seq: Seq<Iupac> = match codon.parse() {
-            Ok(s) => s,
-            Err(_) => return Err(BioCoreError::InvalidCharacter),
-        };
-        let aa = match STANDARD.try_to_amino(&seq) {
-            Ok(a) => a,
-            // Fall back to the complete table for unambiguous codons.
-            Err(_) => {
-                let dna: Seq<Dna> = match codon.parse() {
-                    Ok(s) => s,
-                    Err(_) => {
-                        ambiguous += 1;
-                        protein.push('X');
-                        continue;
-                    }
-                };
-                STANDARD.to_amino(&dna)
+        let ch = match translate_codon(chunk, table)? {
+            Some(c) => c,
+            None => {
+                ambiguous += 1;
+                protein.push('X');
+                continue;
             }
         };
-        let ch = aa.to_char();
         if ch == '*' && protein.len() + 1 < codons {
             internal_stops += 1;
         }
@@ -102,7 +156,7 @@ pub fn translate_sequence(
 /// List the genetic codes this kernel actually implements.  No claims about
 /// unimplemented tables are made.
 pub fn implemented_genetic_codes() -> Vec<u32> {
-    vec![STANDARD_GENETIC_CODE]
+    IMPLEMENTED_GENETIC_CODES.to_vec()
 }
 
 #[cfg(test)]
@@ -119,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn all_64_codons_are_defined() {
+    fn all_64_codons_are_defined_for_all_implemented_tables() {
         let bases = b"ACGT";
         let mut seq = Vec::new();
         for &a in bases {
@@ -129,22 +183,35 @@ mod tests {
                 }
             }
         }
-        let r = translate_sequence(&seq, 1, 0).unwrap();
-        assert_eq!(r.codons, 64);
-        assert_eq!(r.protein.len(), 64);
-        assert!(
-            !r.protein.contains('X'),
-            "unambiguous codons must all resolve"
-        );
-        // NCBI standard table: 3 stops.
-        assert_eq!(r.protein.matches('*').count(), 3);
-        assert_eq!(r.protein.matches('M').count(), 1);
+        for &code_id in IMPLEMENTED_GENETIC_CODES {
+            let r = translate_sequence(&seq, code_id, 0).unwrap();
+            assert_eq!(r.codons, 64);
+            assert_eq!(r.protein.len(), 64);
+            assert!(
+                !r.protein.contains('X'),
+                "unambiguous codons must all resolve for code {code_id}"
+            );
+        }
+        let std_r = translate_sequence(&seq, 1, 0).unwrap();
+        assert_eq!(std_r.protein.matches('*').count(), 3);
+        assert_eq!(std_r.protein.matches('M').count(), 1);
+    }
+
+    #[test]
+    fn mitochondrial_and_plastid_code_differences() {
+        // Codons: AGA, AGG, ATA, TGA
+        let probe = b"AGAAGGATATGA";
+        assert_eq!(translate_sequence(probe, 1, 0).unwrap().protein, "RRI*");
+        assert_eq!(translate_sequence(probe, 2, 0).unwrap().protein, "**MW");
+        assert_eq!(translate_sequence(probe, 4, 0).unwrap().protein, "RRIW");
+        assert_eq!(translate_sequence(probe, 5, 0).unwrap().protein, "SSMW");
+        assert_eq!(translate_sequence(probe, 11, 0).unwrap().protein, "RRI*");
     }
 
     #[test]
     fn unimplemented_code_is_rejected() {
         assert_eq!(
-            translate_sequence(b"ATG", 11, 0),
+            translate_sequence(b"ATG", 7, 0),
             Err(BioCoreError::UnknownGeneticCode)
         );
     }

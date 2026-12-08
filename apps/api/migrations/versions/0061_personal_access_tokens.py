@@ -42,14 +42,10 @@ def upgrade() -> None:
         sa.UniqueConstraint("token_hash", name="uq_pat_token_hash"),
     )
     op.create_index("ix_personal_access_tokens_prefix", "personal_access_tokens", ["prefix"])
-    op.create_index(
-        "ix_pat_active", "personal_access_tokens", ["revoked_at", "expires_at"]
-    )
+    op.create_index("ix_pat_active", "personal_access_tokens", ["revoked_at", "expires_at"])
 
 
 def downgrade() -> None:
     op.drop_index("ix_pat_active", table_name="personal_access_tokens")
-    op.drop_index(
-        "ix_personal_access_tokens_prefix", table_name="personal_access_tokens"
-    )
+    op.drop_index("ix_personal_access_tokens_prefix", table_name="personal_access_tokens")
     op.drop_table("personal_access_tokens")

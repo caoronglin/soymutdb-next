@@ -8112,7 +8112,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/app__schemas__seed__SeedRequestStatus"
+                  "$ref": "#/components/schemas/app__models__seed__SeedRequestStatus"
                 },
                 {
                   "type": "null"
@@ -10001,6 +10001,95 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/admin/releases/datasets": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Release Datasets",
+        "description": "List data sets an administrator can assemble into a draft release.",
+        "operationId": "list_release_datasets_api_v1_admin_releases_datasets_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminReleaseDatasetListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-idempotent": true
       }
     },
     "/api/v1/admin/releases/{release_id}/validate": {
@@ -15853,7 +15942,7 @@
           "admin-publication"
         ],
         "summary": "Rollback Publication",
-        "description": "Roll back a published publication, restoring the previous one.",
+        "description": "Request a verified rollback of the current live publication.",
         "operationId": "rollback_publication_api_v1_admin_publication__publication_id__rollback_post",
         "security": [
           {
@@ -21474,7 +21563,7 @@
           "sra"
         ],
         "summary": "Get SRA run metadata (JSON)",
-        "description": "Return JSON metadata for an SRA run accession (SRR/DRR/ERR).\n\nResults are cached in Redis for 1 hour.  On network failure a sensible\nfallback object is returned so the UI can still render.",
+        "description": "Return JSON metadata for an SRA run accession (SRR/DRR/ERR).\n\nResults are cached in Redis for 1 hour.\n\nNo-fabrication contract: when the live NCBI fetch fails this endpoint\nanswers ``503`` and never a synthesised record. The only non-live answer is\nthe bundled demo fixture, served solely for its own accession when\n``SOYMUTDB_DEMO_FIXTURES_ENABLED`` is on, and labelled ``source=\"demo\"``.",
         "operationId": "get_sra_run_api_v1_sra_run__accession__get",
         "parameters": [
           {
@@ -23948,6 +24037,87 @@
         },
         "type": "object",
         "title": "AdminQueueCounts"
+      },
+      "AdminReleaseDatasetListResponse": {
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminReleaseDatasetResponse"
+            },
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "default": 0,
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "title": "Page Size"
+          }
+        },
+        "type": "object",
+        "title": "AdminReleaseDatasetListResponse"
+      },
+      "AdminReleaseDatasetResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "release_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Release Id"
+          },
+          "source_object_count": {
+            "type": "integer",
+            "default": 0,
+            "title": "Source Object Count"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "status"
+        ],
+        "title": "AdminReleaseDatasetResponse"
       },
       "AdminRoleSummary": {
         "properties": {
@@ -27038,7 +27208,16 @@
             "title": "Build Id"
           },
           "database_id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
             "title": "Database Id"
           },
           "name": {
@@ -27149,7 +27328,6 @@
         "type": "object",
         "required": [
           "build_id",
-          "database_id",
           "name",
           "state",
           "db_type",
@@ -37912,6 +38090,7 @@
             "type": "string",
             "enum": [
               "H",
+              "M",
               "L"
             ],
             "title": "Confidence"
@@ -38595,6 +38774,11 @@
           "is_configured": {
             "type": "boolean",
             "title": "Is Configured"
+          },
+          "supports_rollback": {
+            "type": "boolean",
+            "default": false,
+            "title": "Supports Rollback"
           }
         },
         "type": "object",
@@ -43947,6 +44131,112 @@
             ],
             "default": null,
             "title": "Mutant Line Public Id"
+          },
+          "gene_list": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Filter variants to an explicit list of gene accessions (up to 500).",
+            "default": null,
+            "title": "Gene List"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict export to assemblies matching the given species name.",
+            "default": null,
+            "title": "Species"
+          },
+          "biotype": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict export to variants overlapping genes of this biotype.",
+            "default": null,
+            "title": "Biotype"
+          },
+          "go_term": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict export to genes annotated with this GO term identifier.",
+            "default": null,
+            "title": "Go Term"
+          },
+          "kegg_term": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict export to genes annotated with this KEGG term identifier.",
+            "default": null,
+            "title": "Kegg Term"
+          },
+          "expression_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict export to genes reaching at least this expression level (TPM/FPKM).",
+            "default": null,
+            "title": "Expression Threshold"
+          },
+          "homolog_species": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict export to genes with curated homologs in the named species.",
+            "default": null,
+            "title": "Homolog Species"
           }
         },
         "additionalProperties": false,
@@ -44779,6 +45069,17 @@
         "type": "object",
         "title": "WidgetUpdate"
       },
+      "app__models__seed__SeedRequestStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "shipped",
+          "completed",
+          "rejected"
+        ],
+        "title": "SeedRequestStatus"
+      },
       "app__models__seed_request__SeedRequestStatus": {
         "type": "string",
         "enum": [
@@ -45044,6 +45345,23 @@
             "default": null,
             "title": "Requested By"
           },
+          "rollback_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rollback Status"
+          },
+          "is_live": {
+            "type": "boolean",
+            "default": false,
+            "title": "Is Live"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -45130,7 +45448,7 @@
             "title": "Mutant Line Public Id"
           },
           "status": {
-            "$ref": "#/components/schemas/app__schemas__seed__SeedRequestStatus"
+            "$ref": "#/components/schemas/app__models__seed__SeedRequestStatus"
           },
           "quantity_requested": {
             "anyOf": [
@@ -45217,21 +45535,10 @@
         "title": "SeedRequestResponse",
         "description": "Public seed-request projection: the line is identified publicly.\n\n``id`` is the request's own opaque UUID (it is the requester's tracking\nhandle), never the line's internal key."
       },
-      "app__schemas__seed__SeedRequestStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "approved",
-          "shipped",
-          "completed",
-          "rejected"
-        ],
-        "title": "SeedRequestStatus"
-      },
       "app__schemas__seed__SeedRequestUpdate": {
         "properties": {
           "status": {
-            "$ref": "#/components/schemas/app__schemas__seed__SeedRequestStatus"
+            "$ref": "#/components/schemas/app__models__seed__SeedRequestStatus"
           },
           "tracking_number": {
             "anyOf": [

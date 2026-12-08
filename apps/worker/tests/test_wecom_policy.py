@@ -298,6 +298,22 @@ class TestBackoffDelay:
     def test_delay_is_capped(self) -> None:
         assert backoff_delay(20) == backoff_delay(50) == 300.0
 
+    def test_unbounded_attempt_does_not_allocate_a_huge_integer(self) -> None:
+        assert backoff_delay(10**9) == 300.0
+
+    def test_extreme_finite_bounds_do_not_overflow_the_ratio(self) -> None:
+        assert backoff_delay(10**9, base=5e-324, ceiling=1e308) == 1e308
+
+    @pytest.mark.parametrize(
+        "base,ceiling",
+        [(float("nan"), 1.0), (1.0, float("inf")), (-1.0, 1.0)],
+    )
+    def test_non_finite_or_negative_bounds_are_rejected(
+        self, base: float, ceiling: float
+    ) -> None:
+        with pytest.raises(ValueError):
+            backoff_delay(1, base=base, ceiling=ceiling)
+
 
 class TestShouldRetry:
     def test_a_retryable_status_retries_below_the_ceiling(self) -> None:

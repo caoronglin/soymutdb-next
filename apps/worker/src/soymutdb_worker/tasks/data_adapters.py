@@ -18,6 +18,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, BinaryIO, Protocol, cast
 
@@ -253,9 +254,7 @@ class Gff3Adapter(_TextAdapter):
                 )
             _progress(progress, progress=10)
             try:
-                report = write_gff3_annotation(
-                    session, assembly_id=int(assembly_id), path=path
-                )
+                report = write_gff3_annotation(session, assembly_id=int(assembly_id), path=path)
             except AnnotationWriteError as exc:
                 raise UnsupportedImportError(f"gff3 import rejected the file: {exc}") from exc
             stored = assembly_gene_count(session, int(assembly_id))
@@ -321,13 +320,309 @@ class VcfAdapter:
         )
 
 
+_NUCLEOTIDE_CHARS = frozenset("ACGTUNRYWSKMBDHV*-")
+_BLAST_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _canonical_blast_db_name(assembly: str, filename: str) -> str:
+    stem = filename
+    for suffix in (".gz", ".dmnd", ".fasta", ".fna", ".faa", ".ffn", ".fa"):
+        if stem.lower().endswith(suffix):
+            stem = stem[: -len(suffix)]
+    cleaned_assembly = _BLAST_SAFE_NAME_RE.sub("_", assembly.strip()).strip("_") or "default"
+    cleaned_stem = _BLAST_SAFE_NAME_RE.sub("_", stem.strip()).strip("_") or "blast_db"
+    return f"{cleaned_assembly}:{cleaned_stem}"[:256]
+
+
+def _inspect_blast_source(context: ImportContext) -> dict[str, Any]:
+    """Stream-validate a FASTA or prebuilt .dmnd BLAST database artifact."""
+    filename = context.filename or Path(context.file_key).name
+    lower_name = filename.lower()
+    is_dmnd = lower_name.endswith(".dmnd") or lower_name.endswith(".dmnd.gz")
+    is_gz = lower_name.endswith(".gz")
+
+    if is_dmnd:
+        total_bytes = 0
+        with _open_module_source(context) as source:
+            hashing = _HashingReader(source, name=filename)
+            try:
+                if is_gz:
+                    with gzip.GzipFile(fileobj=hashing, mode="rb") as gz:
+                        while chunk := gz.read(65536):
+                            total_bytes += len(chunk)
+                else:
+                    while chunk := hashing.read(65536):
+                        total_bytes += len(chunk)
+                checksum = hashing.checksum_sha256
+            finally:
+                hashing.close()
+        if total_bytes <= 0:
+            raise ValueError("blast_db prebuilt .dmnd artifact is empty")
+        return {
+            "filename": filename,
+            "engine": "diamond",
+            "db_type": "prot",
+            "build_status": "published",
+            "index_version": checksum,
+            "fasta_sha256": None,
+            "sequence_count": 0,
+            "total_length": 0,
+            "byte_size": total_bytes,
+            "checksum": checksum,
+            "checksum_verified": _verify_source_checksum(context, checksum),
+        }
+
+    sequence_count = 0
+    total_length = 0
+    current_length = -1
+    saw_non_nucleotide = False
+    with _open_module_source(context) as source:
+        hashing = _HashingReader(source, name=filename)
+        raw: Any = gzip.GzipFile(fileobj=hashing, mode="rb") if is_gz else hashing
+        text = io.TextIOWrapper(raw, encoding="utf-8-sig", newline="")
+        try:
+            for line_no, raw_line in enumerate(text, start=1):
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if line.startswith(">"):
+                    seq_id = line[1:].strip().split(None, 1)[0] if line[1:].strip() else ""
+                    if not seq_id:
+                        raise ValueError(
+                            f"blast_db FASTA header at line {line_no} is missing a sequence id"
+                        )
+                    if sequence_count > 0 and current_length <= 0:
+                        raise ValueError(
+                            f"blast_db FASTA sequence before line {line_no} has zero length"
+                        )
+                    sequence_count += 1
+                    current_length = 0
+                    continue
+                if sequence_count == 0:
+                    raise ValueError(
+                        f"blast_db FASTA line {line_no} appears before any '>' header"
+                    )
+                if not set(line.upper()) <= _NUCLEOTIDE_CHARS:
+                    saw_non_nucleotide = True
+                current_length += len(line)
+                total_length += len(line)
+            checksum = hashing.checksum_sha256
+        finally:
+            text.close()
+
+    if sequence_count <= 0 or current_length <= 0 or total_length <= 0:
+        raise ValueError("blast_db FASTA source must contain at least one non-empty sequence")
+
+    if lower_name.endswith((".faa", ".faa.gz")):
+        db_type = "prot"
+    elif lower_name.endswith((".fna", ".fna.gz", ".ffn", ".ffn.gz")) or not saw_non_nucleotide:
+        db_type = "nucl"
+    else:
+        db_type = "prot"
+    engine = "ncbi_blast" if db_type == "nucl" else "diamond"
+    return {
+        "filename": filename,
+        "engine": engine,
+        "db_type": db_type,
+        "build_status": "pending",
+        "index_version": None,
+        "fasta_sha256": checksum,
+        "sequence_count": sequence_count,
+        "total_length": total_length,
+        "byte_size": None,
+        "checksum": checksum,
+        "checksum_verified": _verify_source_checksum(context, checksum),
+    }
+
+
 class BlastDbAdapter(_TextAdapter):
+    """Durable PostgreSQL catalog registration writer for BLAST/DIAMOND database imports."""
+
     kind = "blast_db"
 
-    def run(self, context, *, progress=None):
-        raise UnsupportedImportError(
-            "blast_db import is disabled: durable persistence requires artifact "
-            "upload and database registration"
+    def _require_assembly(self, context: ImportContext) -> str:
+        assembly = (context.assembly or "").strip()
+        if not assembly:
+            raise ValueError("blast_db imports require an explicit assembly")
+        return assembly
+
+    def _resolve_references(self, session: Any, assembly: str) -> tuple[int, str]:
+        from sqlalchemy import select
+
+        from soymutdb_worker.tables import assemblies
+
+        from .gene_resolution import resolve_assembly_id
+
+        assembly_id = resolve_assembly_id(session, assembly)
+        version = session.execute(
+            select(assemblies.c.version).where(assemblies.c.id == assembly_id)
+        ).scalar_one_or_none()
+        return assembly_id, str(version or assembly)[:64]
+
+    def _upsert_catalog(
+        self,
+        session: Any,
+        *,
+        db_name: str,
+        assembly_id: int,
+        assembly_version: str,
+        release_id: int | None,
+        file_path: str,
+        inspected: dict[str, Any],
+        data_set_id: int,
+    ) -> None:
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        from soymutdb_worker.tables import blast_databases
+
+        provenance = {
+            "data_set_id": data_set_id,
+            "filename": inspected["filename"],
+            "checksum": inspected["checksum"],
+            "checksum_verified": inspected["checksum_verified"],
+        }
+        values: dict[str, Any] = {
+            "name": db_name,
+            "engine": inspected["engine"],
+            "db_type": inspected["db_type"],
+            "build_status": inspected["build_status"],
+            "build_error": None,
+            "file_path": file_path[:2048],
+            "index_version": inspected["index_version"],
+            "fasta_sha256": inspected["fasta_sha256"],
+            "sequence_count": inspected["sequence_count"],
+            "total_length": inspected["total_length"],
+            "is_active": True,
+            "is_default": False,
+            "assembly_id": assembly_id,
+            "release_id": release_id,
+            "assembly_version": assembly_version,
+            "provenance": provenance,
+        }
+        statement = pg_insert(blast_databases).values(**values)
+        statement = statement.on_conflict_do_update(
+            index_elements=["name"],
+            set_={
+                "engine": statement.excluded.engine,
+                "db_type": statement.excluded.db_type,
+                "build_status": statement.excluded.build_status,
+                "build_error": None,
+                "file_path": statement.excluded.file_path,
+                "index_version": statement.excluded.index_version,
+                "fasta_sha256": statement.excluded.fasta_sha256,
+                "sequence_count": statement.excluded.sequence_count,
+                "total_length": statement.excluded.total_length,
+                "is_active": True,
+                "assembly_id": statement.excluded.assembly_id,
+                "release_id": statement.excluded.release_id,
+                "assembly_version": statement.excluded.assembly_version,
+                "provenance": statement.excluded.provenance,
+            },
+        )
+        session.execute(statement)
+
+    def validate(self, context: ImportContext) -> dict[str, Any]:
+        assembly = self._require_assembly(context)
+        inspected = _inspect_blast_source(context)
+        return {
+            "kind": self.kind,
+            "assembly": assembly,
+            "database_name": _canonical_blast_db_name(assembly, inspected["filename"]),
+            "engine": inspected["engine"],
+            "db_type": inspected["db_type"],
+            "build_status": inspected["build_status"],
+            "sequence_count": inspected["sequence_count"],
+            "total_length": inspected["total_length"],
+            "checksum": inspected["checksum"],
+            "checksum_verified": inspected["checksum_verified"],
+        }
+
+    def run(self, context: ImportContext, *, progress=None) -> AdapterResult:
+        from sqlalchemy import select
+
+        from soymutdb_worker.tables import data_sets
+        from soymutdb_worker.utils.db import get_db
+
+        assembly = self._require_assembly(context)
+        _progress(progress, progress=10)
+        inspected = _inspect_blast_source(context)
+        db_name = _canonical_blast_db_name(assembly, inspected["filename"])
+        release_num: int | None = None
+        if str(context.release_id).strip().isdigit():
+            parsed = int(str(context.release_id).strip())
+            if parsed > 0:
+                release_num = parsed
+        _progress(progress, progress=50)
+
+        with get_db() as session:
+            data_set_type = session.execute(
+                select(data_sets.c.type)
+                .where(data_sets.c.id == context.data_set_id)
+                .with_for_update()
+            ).scalar_one_or_none()
+            if data_set_type is None:
+                raise ValueError("blast_db import data set does not exist")
+            if data_set_type != self.kind:
+                raise ValueError("blast_db import requires a blast_db data set")
+
+            assembly_id, assembly_version = self._resolve_references(session, assembly)
+            self._upsert_catalog(
+                session,
+                db_name=db_name,
+                assembly_id=assembly_id,
+                assembly_version=assembly_version,
+                release_id=release_num,
+                file_path=context.file_key,
+                inspected=inspected,
+                data_set_id=context.data_set_id,
+            )
+            evidence = {
+                "kind": self.kind,
+                "assembly": assembly,
+                "assembly_id": assembly_id,
+                "database_name": db_name,
+                "filename": inspected["filename"],
+                "engine": inspected["engine"],
+                "db_type": inspected["db_type"],
+                "build_status": inspected["build_status"],
+                "index_version": inspected["index_version"],
+                "fasta_sha256": inspected["fasta_sha256"],
+                "sequence_count": inspected["sequence_count"],
+                "total_length": inspected["total_length"],
+                "checksum": inspected["checksum"],
+                "checksum_verified": inspected["checksum_verified"],
+                "on_conflict": "upsert",
+            }
+            session.execute(
+                data_sets.update()
+                .where(data_sets.c.id == context.data_set_id)
+                .values(
+                    status="ready",
+                    validation_evidence=evidence,
+                    manifest={
+                        "kind": self.kind,
+                        "assembly": assembly,
+                        "assembly_id": assembly_id,
+                        "database_name": db_name,
+                        "filename": inspected["filename"],
+                        "engine": inspected["engine"],
+                        "db_type": inspected["db_type"],
+                        "build_status": inspected["build_status"],
+                        "checksum": inspected["checksum"],
+                        "checksum_verified": inspected["checksum_verified"],
+                        "sequence_count": inspected["sequence_count"],
+                        "total_length": inspected["total_length"],
+                    },
+                )
+            )
+
+        record_count = int(inspected["sequence_count"] or 1)
+        _progress(progress, processed=record_count, total=record_count, progress=100)
+        return AdapterResult(
+            records=record_count,
+            inserted=1,
+            skipped=0,
+            evidence=evidence,
         )
 
 
@@ -391,10 +686,7 @@ class _RowError(ValueError):
 
 
 def _is_comment_row(row: dict[Any, Any]) -> bool:
-    return any(
-        isinstance(value, str) and value.lstrip().startswith("#")
-        for value in row.values()
-    )
+    return any(isinstance(value, str) and value.lstrip().startswith("#") for value in row.values())
 
 
 def _cell(row: dict[Any, Any], name: str) -> str:
@@ -404,9 +696,7 @@ def _cell(row: dict[Any, Any], name: str) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _required_text(
-    row: dict[Any, Any], name: str, row_number: int, *, max_length: int
-) -> str:
+def _required_text(row: dict[Any, Any], name: str, row_number: int, *, max_length: int) -> str:
     value = _cell(row, name)
     if not value:
         raise _RowError(f"row {row_number}: {name} is required")
@@ -456,13 +746,28 @@ def _optional_int(
     return parsed
 
 
-def _required_int(
-    row: dict[Any, Any], name: str, row_number: int, *, minimum: int = 1
-) -> int:
+def _required_int(row: dict[Any, Any], name: str, row_number: int, *, minimum: int = 1) -> int:
     parsed = _optional_int(row, name, row_number, minimum=minimum)
     if parsed is None:
         raise _RowError(f"row {row_number}: {name} is required")
     return parsed
+
+
+def _required_float(row: dict[Any, Any], name: str, row_number: int) -> float:
+    parsed = _optional_float(row, name, row_number)
+    if parsed is None:
+        raise _RowError(f"row {row_number}: {name} is required")
+    return parsed
+
+
+def _optional_iso_date(row: dict[Any, Any], name: str, row_number: int) -> date | None:
+    value = _cell(row, name)
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise _RowError(f"row {row_number}: {name} must be an ISO YYYY-MM-DD date") from exc
 
 
 class _CsvUpsertAdapter(_TextAdapter):
@@ -487,9 +792,13 @@ class _CsvUpsertAdapter(_TextAdapter):
     def _references(self, session: Any, assembly: str) -> Any:
         raise NotImplementedError
 
-    def _parse_row(
-        self, raw: dict[Any, Any], references: Any, row_number: int
-    ) -> dict[str, Any]:
+    def _references_for_context(self, session: Any, scope: str, context: ImportContext) -> Any:
+        return self._references(session, scope)
+
+    def _scope_evidence(self, scope: str) -> dict[str, Any]:
+        return {"assembly": scope}
+
+    def _parse_row(self, raw: dict[Any, Any], references: Any, row_number: int) -> dict[str, Any]:
         raise NotImplementedError
 
     def _row_key(self, payload: dict[str, Any]) -> tuple[Any, ...]:
@@ -556,11 +865,9 @@ class _CsvUpsertAdapter(_TextAdapter):
             if data_set_type is None:
                 raise ValueError(f"{self.kind} import data set does not exist")
             if data_set_type != self.kind:
-                raise ValueError(
-                    f"{self.kind} import requires a {self.kind} data set"
-                )
+                raise ValueError(f"{self.kind} import requires a {self.kind} data set")
 
-            references = self._references(session, assembly)
+            references = self._references_for_context(session, assembly, context)
 
             with _open_csv_text(context) as (hashing, text):
                 reader = self._reader(text)
@@ -586,9 +893,7 @@ class _CsvUpsertAdapter(_TextAdapter):
                     if len(batch) >= self.batch_size:
                         inserted += self._upsert(session, list(batch.values()))
                         batch.clear()
-                        _progress(
-                            progress, processed=rows_seen, total=rows_seen, progress=0
-                        )
+                        _progress(progress, processed=rows_seen, total=rows_seen, progress=0)
                 if batch:
                     inserted += self._upsert(session, list(batch.values()))
                 checksum = hashing.checksum_sha256
@@ -604,7 +909,7 @@ class _CsvUpsertAdapter(_TextAdapter):
 
             evidence = {
                 "kind": self.kind,
-                "assembly": assembly,
+                **self._scope_evidence(assembly),
                 "filename": filename,
                 "checksum": checksum,
                 "checksum_verified": checksum_verified,
@@ -624,7 +929,7 @@ class _CsvUpsertAdapter(_TextAdapter):
                     validation_evidence=evidence,
                     manifest={
                         "kind": self.kind,
-                        "assembly": assembly,
+                        **self._scope_evidence(assembly),
                         "filename": filename,
                         "checksum": checksum,
                         "checksum_verified": checksum_verified,
@@ -686,13 +991,10 @@ class ExpressionCsvAdapter(_CsvUpsertAdapter):
         library_id = _required_int(raw, "library_id", row_number)
         library_assembly = references.libraries.get(library_id)
         if library_assembly is None:
-            raise _RowError(
-                f"row {row_number}: unknown expression library {library_id}"
-            )
+            raise _RowError(f"row {row_number}: unknown expression library {library_id}")
         if library_assembly != references.assembly_id:
             raise _RowError(
-                f"row {row_number}: expression library {library_id} "
-                "belongs to another assembly"
+                f"row {row_number}: expression library {library_id} belongs to another assembly"
             )
         return {
             "gene_id": gene_pk,
@@ -767,21 +1069,13 @@ class HomologCsvAdapter(_CsvUpsertAdapter):
                 f"row {row_number}: unknown gene accession {accession!r} "
                 f"in assembly {references.assembly!r}"
             )
-        homolog_type = _required_text(
-            raw, "homolog_type", row_number, max_length=16
-        ).lower()
+        homolog_type = _required_text(raw, "homolog_type", row_number, max_length=16).lower()
         if homolog_type not in {"ortholog", "paralog"}:
-            raise _RowError(
-                f"row {row_number}: homolog_type must be ortholog or paralog"
-            )
+            raise _RowError(f"row {row_number}: homolog_type must be ortholog or paralog")
         return {
             "gene_id": gene_pk,
-            "homolog_species": _required_text(
-                raw, "homolog_species", row_number, max_length=128
-            ),
-            "homolog_gene_id": _required_text(
-                raw, "homolog_gene_id", row_number, max_length=64
-            ),
+            "homolog_species": _required_text(raw, "homolog_species", row_number, max_length=128),
+            "homolog_gene_id": _required_text(raw, "homolog_gene_id", row_number, max_length=64),
             "homolog_type": homolog_type,
             "source": _optional_text(raw, "source", row_number, max_length=128),
         }
@@ -815,6 +1109,141 @@ class HomologCsvAdapter(_CsvUpsertAdapter):
 
     def _reference_evidence(self, references: _HomologReferences) -> dict[str, Any]:
         return {"assembly_id": references.assembly_id}
+
+
+@dataclass(frozen=True)
+class _SeedReferences:
+    release_id: int | None
+    by_public_id: dict[str, int]
+    by_name: dict[str, int]
+
+
+class SeedDataAdapter(_CsvUpsertAdapter):
+    """Durable writer for mutant-line seed inventory CSV imports."""
+
+    kind = "seed_data"
+    required_headers = ("seed_lot", "quantity_grams")
+    _locator_headers = ("mutant_line_public_id", "mutant_line_name", "mutant_line")
+
+    def _require_assembly(self, context: ImportContext) -> str:
+        release = str(context.release_id or "").strip()
+        if not release:
+            raise ValueError("seed_data imports require a release_id")
+        return release
+
+    def _scope_evidence(self, scope: str) -> dict[str, Any]:
+        return {"release": scope}
+
+    def _reader(self, text: io.TextIOWrapper) -> csv.DictReader:
+        reader = super()._reader(text)
+        fieldnames = reader.fieldnames or []
+        if not any(locator in fieldnames for locator in self._locator_headers):
+            raise ValueError(
+                "seed_data import is missing required columns: one of "
+                + ", ".join(self._locator_headers)
+            )
+        return reader
+
+    def _references(self, session: Any, scope: str) -> _SeedReferences:
+        from sqlalchemy import select
+
+        from soymutdb_worker.tables import mutant_lines
+
+        release_int: int | None = int(scope) if scope.isdigit() and int(scope) > 0 else None
+        stmt = select(
+            mutant_lines.c.id,
+            mutant_lines.c.public_id,
+            mutant_lines.c.name,
+            mutant_lines.c.release_id,
+        ).where(mutant_lines.c.is_deleted.is_(False))
+        rows = session.execute(stmt).all()
+        by_public_id: dict[str, int] = {}
+        by_name: dict[str, int] = {}
+        for line_id, public_id, name, line_release in rows:
+            if (
+                release_int is not None
+                and line_release is not None
+                and int(line_release) != release_int
+            ):
+                continue
+            if public_id:
+                by_public_id[str(public_id).strip()] = int(line_id)
+            if name:
+                by_name[str(name).strip()] = int(line_id)
+        return _SeedReferences(
+            release_id=release_int,
+            by_public_id=by_public_id,
+            by_name=by_name,
+        )
+
+    def _parse_row(
+        self, raw: dict[Any, Any], references: _SeedReferences, row_number: int
+    ) -> dict[str, Any]:
+        public_id = _cell(raw, "mutant_line_public_id")
+        line_name = _cell(raw, "mutant_line_name")
+        generic_locator = _cell(raw, "mutant_line")
+        mutant_line_id: int | None = None
+        locator_label = ""
+        if public_id:
+            locator_label = public_id
+            mutant_line_id = references.by_public_id.get(public_id)
+        elif line_name:
+            locator_label = line_name
+            mutant_line_id = references.by_name.get(line_name)
+        elif generic_locator:
+            locator_label = generic_locator
+            mutant_line_id = references.by_public_id.get(generic_locator)
+            if mutant_line_id is None:
+                mutant_line_id = references.by_name.get(generic_locator)
+        if not locator_label:
+            raise _RowError(f"row {row_number}: mutant line identifier is required")
+        if mutant_line_id is None:
+            raise _RowError(f"row {row_number}: unknown mutant line {locator_label!r}")
+
+        seed_lot = _required_text(raw, "seed_lot", row_number, max_length=128)
+        quantity_grams = _required_float(raw, "quantity_grams", row_number)
+        viability_pct = _optional_float(raw, "viability_pct", row_number)
+        if viability_pct is not None and viability_pct > 100.0:
+            raise _RowError(f"row {row_number}: viability_pct must be between 0 and 100")
+
+        return {
+            "mutant_line_id": mutant_line_id,
+            "seed_lot": seed_lot,
+            "quantity_grams": round(quantity_grams, 2),
+            "location": _optional_text(raw, "location", row_number, max_length=256),
+            "harvest_date": _optional_iso_date(raw, "harvest_date", row_number),
+            "viability_pct": round(viability_pct, 2) if viability_pct is not None else None,
+            "notes": _optional_text(raw, "notes", row_number, max_length=2000),
+        }
+
+    def _row_key(self, payload: dict[str, Any]) -> tuple[Any, ...]:
+        return (payload["mutant_line_id"], payload["seed_lot"])
+
+    def _upsert(self, session: Any, payloads: list[dict[str, Any]]) -> int:
+        if not payloads:
+            return 0
+        from sqlalchemy import func
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        from soymutdb_worker.tables import seed_inventory
+
+        statement = pg_insert(seed_inventory)
+        statement = statement.on_conflict_do_update(
+            constraint="uq_seed_inventory_mutant_lot",
+            set_={
+                "quantity_grams": statement.excluded.quantity_grams,
+                "location": statement.excluded.location,
+                "harvest_date": statement.excluded.harvest_date,
+                "viability_pct": statement.excluded.viability_pct,
+                "notes": statement.excluded.notes,
+                "updated_at": func.now(),
+            },
+        )
+        session.execute(statement, payloads)
+        return len(payloads)
+
+    def _reference_evidence(self, references: _SeedReferences) -> dict[str, Any]:
+        return {"release_id": references.release_id} if references.release_id is not None else {}
 
 
 def _module_release_id(value: str) -> int:
@@ -909,9 +1338,7 @@ class ModuleTsvAdapter(_TextAdapter):
                 return 0
             payload = []
             for row in values:
-                key_parts = [
-                    str(row.get(col, "")) for col in _module_unique_key(module_key)
-                ]
+                key_parts = [str(row.get(col, "")) for col in _module_unique_key(module_key)]
                 payload.append(
                     {
                         "id": uuid.uuid4(),
@@ -928,9 +1355,7 @@ class ModuleTsvAdapter(_TextAdapter):
             # A single transaction protects the public view: any validation
             # error raises below and rolls back deletes/inserts together.
             release_status = session.execute(
-                select(releases.c.status)
-                .where(releases.c.id == release_id)
-                .with_for_update()
+                select(releases.c.status).where(releases.c.id == release_id).with_for_update()
             ).scalar_one_or_none()
             if getattr(release_status, "value", release_status) != "draft":
                 raise ValueError("module_tsv imports require a draft release")
@@ -1060,7 +1485,7 @@ _ADAPTERS: dict[str, DataAdapter] = {
     "gff3": Gff3Adapter(),
     "vcf": VcfAdapter(),
     "blast_db": BlastDbAdapter(),
-    "seed_data": UnsupportedCsvAdapter("seed_data"),
+    "seed_data": SeedDataAdapter(),
     "expression_csv": ExpressionCsvAdapter(),
     "homolog_csv": HomologCsvAdapter(),
     "module_tsv": ModuleTsvAdapter(),

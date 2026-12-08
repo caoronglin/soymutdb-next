@@ -31,9 +31,11 @@
 #   * Idempotent: an already-running, healthy service is reused.
 #   * Fail-closed: if no ready database can be produced, this script exits
 #     non-zero. It never degrades into a skip. The privacy/identity/assembly
-#     matrix is a merge gate; `SOYMUTDB_TEST_DATABASE_URL` (+
-#     `SOYMUTDB_DATABASE_URL` for the worker's Alembic upgrade) are exported so
-#     the suite targets this database instead of Testcontainers.
+#   matrix is a merge gate; `SOYMUTDB_TEST_DATABASE_URL` (+ `SOYMUTDB_DATABASE_URL`
+#   for the worker's Alembic upgrade) are exported so the suite targets this
+#   database instead of Testcontainers. `SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL`
+#   points at the same disposable database so the API's isolated-schema
+#   migration tests run rather than silently skipping.
 #   * Explicit opt-in only: `SOYMUTDB_TEST_DATABASE_URL` already set by the
 #     caller (a developer's own PostgreSQL, or the GitHub runner where
 #     Testcontainers already works) is honoured untouched. This script never
@@ -52,6 +54,9 @@
 #
 # Environment
 #   SOYMUTDB_TEST_DATABASE_URL  caller-provided database; skips the bootstrap
+#   SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL   same database for the API's
+#                               isolated-schema migration tests; derived from
+#                               SOYMUTDB_TEST_DATABASE_URL when unset
 #   SOYMUTDB_NATIVE_TEST_DATABASE_URL   caller-provided database for the worker's
 #                               native PostgreSQL suites (sync driver); derived
 #                               from SOYMUTDB_TEST_DATABASE_URL when unset
@@ -110,11 +115,11 @@ derive_sync_url() {
   local raw="${1:-}"
   [[ -n "${raw}" ]] || return 1
   case "${raw}" in
-    postgresql+psycopg2://*) printf '%s' "${raw}" ;;
-    postgresql+asyncpg://*)  printf 'postgresql+psycopg2://%s' "${raw#postgresql+asyncpg://}" ;;
-    postgresql://*)          printf 'postgresql+psycopg2://%s' "${raw#postgresql://}" ;;
-    postgres://*)            printf 'postgresql+psycopg2://%s' "${raw#postgres://}" ;;
-    *)                       return 1 ;;
+  postgresql+psycopg2://*) printf '%s' "${raw}" ;;
+  postgresql+asyncpg://*) printf 'postgresql+psycopg2://%s' "${raw#postgresql+asyncpg://}" ;;
+  postgresql://*) printf 'postgresql+psycopg2://%s' "${raw#postgresql://}" ;;
+  postgres://*) printf 'postgresql+psycopg2://%s' "${raw#postgres://}" ;;
+  *) return 1 ;;
   esac
 }
 
@@ -131,7 +136,7 @@ container_is_running() {
 # apps/api/tests/conftest.py actually uses.
 DRIVER_PROBE="$(mktemp --suffix=.py)"
 cleanup_probe() { rm -f "${DRIVER_PROBE}" 2>/dev/null || true; }
-cat > "${DRIVER_PROBE}" <<'PY'
+cat >"${DRIVER_PROBE}" <<'PY'
 import asyncio
 import os
 
@@ -163,18 +168,18 @@ driver_probe_available() {
 
 driver_probe() {
   PROBE_PORT="${PG_PORT}" \
-  PROBE_USER="${PG_USER}" \
-  PROBE_PASSWORD="${PG_PASSWORD}" \
-  PROBE_DB="${PG_DB}" \
+    PROBE_USER="${PG_USER}" \
+    PROBE_PASSWORD="${PG_PASSWORD}" \
+    PROBE_DB="${PG_DB}" \
     "${READY_PYTHON}" "${DRIVER_PROBE}" >/dev/null 2>&1
 }
 
 wait_for_ready() {
   local deadline=$((SECONDS + READY_TIMEOUT_SECONDS))
   local last_reason="no attempt was made"
-  while (( SECONDS < deadline )); do
-    if container_is_running \
-      && docker exec "${PG_CONTAINER}" pg_isready -U "${PG_USER}" -d "${PG_DB}" >/dev/null 2>&1; then
+  while ((SECONDS < deadline)); do
+    if container_is_running &&
+      docker exec "${PG_CONTAINER}" pg_isready -U "${PG_USER}" -d "${PG_DB}" >/dev/null 2>&1; then
       if ! driver_probe_available; then
         # No asyncpg in this interpreter (the venv may not be built yet).
         # `pg_isready` already proves the server accepts connections, so accept
@@ -212,6 +217,15 @@ wait_for_ready() {
 # This closes that hole at the producer, not in `.cnb.yml`: the resolver is the
 # shared script both CI providers call, and `scripts/test_ci_job_contracts.py`
 # rejects pipeline-local logic.
+export_api_migration_url() {
+  # The API migration tests create throwaway schemas on this same disposable
+  # server. Leaving the variable unset makes privacy/release/migration tests
+  # skip while the gate still reports green, so derive it at the producer.
+  if [[ -z "${SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL:-}" ]]; then
+    export SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL="${SOYMUTDB_TEST_DATABASE_URL:-}"
+  fi
+}
+
 export_worker_suite_urls() {
   local derived
   if derived="$(derive_sync_url "${SOYMUTDB_TEST_DATABASE_URL:-}")"; then
@@ -246,6 +260,8 @@ start_service() {
       export SOYMUTDB_DATABASE_URL="${SOYMUTDB_TEST_DATABASE_URL}"
     fi
     export_worker_suite_urls
+    export_api_migration_url
+    export SOYMUTDB_RUN_POSTGRES_INTEGRATION=1
     return 0
   fi
 
@@ -286,6 +302,8 @@ start_service() {
   export SOYMUTDB_DATABASE_URL
   SOYMUTDB_DATABASE_URL="$(sync_url)"
   export_worker_suite_urls
+  export_api_migration_url
+  export SOYMUTDB_RUN_POSTGRES_INTEGRATION=1
   # Printed without the password: this line lands in the build log.
   log "ready: postgresql+asyncpg://127.0.0.1:${PG_PORT}/${PG_DB} (user ${PG_USER})"
 }
@@ -317,12 +335,15 @@ self_test() {
     SOYMUTDB_TEST_DATABASE_URL="${explicit}" bash -c '
       eval "${1}"
       start_service >&2
-      printf "%s" "${SOYMUTDB_TEST_DATABASE_URL}"
+      printf "%s|%s|%s" \
+        "${SOYMUTDB_TEST_DATABASE_URL}" \
+        "${SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL}" \
+        "${SOYMUTDB_RUN_POSTGRES_INTEGRATION}"
     ' _ "${definitions}"
   )"
-  if [[ "${observed}" != "${explicit}" ]]; then
-    log "self-test: an explicit SOYMUTDB_TEST_DATABASE_URL was not honoured"
-    log "self-test: expected ${explicit}"
+  if [[ "${observed}" != "${explicit}|${explicit}|1" ]]; then
+    log "self-test: the explicit database, migration URL or integration flag is wrong"
+    log "self-test: expected ${explicit}|${explicit}|1"
     log "self-test: got      ${observed}"
     failures=$((failures + 1))
   fi
@@ -347,9 +368,9 @@ self_test() {
   local second="${derived_probe#*|}"
   second="${second%%|*}"
   local third="${derived_probe##*|}"
-  if [[ "${first}" != "${expected_derived}" ]] \
-    || [[ "${second}" != "${expected_derived}" ]] \
-    || [[ "${third}" != "${expected_derived}" ]]; then
+  if [[ "${first}" != "${expected_derived}" ]] ||
+    [[ "${second}" != "${expected_derived}" ]] ||
+    [[ "${third}" != "${expected_derived}" ]]; then
     log "self-test: derived suite URLs are wrong or empty"
     log "self-test: expected ${expected_derived} (x3)"
     log "self-test: got      ${derived_probe}"
@@ -357,69 +378,83 @@ self_test() {
   fi
 
   # With no docker on PATH and no caller-provided URL, the switch must fail
-  # closed instead of continuing into a skip-green suite.
-  local rc=0
-  PATH="/usr/bin:/bin" SOYMUTDB_TEST_DATABASE_URL="" \
-    bash "${BASH_SOURCE[0]}" --start-only >/dev/null 2>&1 || rc=$?
-  if (( rc == 0 )); then
+  # closed instead of continuing into a skip-green suite. Some workstations
+  # install docker in /usr/bin, so a hard-coded PATH is not proof of absence;
+  # build a minimal PATH containing only the `dirname` needed at startup.
+  local no_docker_bin rc=0
+  no_docker_bin="$(mktemp -d)"
+  ln -s "$(command -v dirname)" "${no_docker_bin}/dirname"
+  PATH="${no_docker_bin}" SOYMUTDB_TEST_DATABASE_URL="" \
+    /bin/bash "${BASH_SOURCE[0]}" --start-only >/dev/null 2>&1 || rc=$?
+  rm -rf "${no_docker_bin}"
+  if ((rc == 0)); then
     log "self-test: a missing docker daemon was reported as success"
     failures=$((failures + 1))
   fi
 
-  (( failures == 0 )) || return 1
+  ((failures == 0)) || return 1
   printf 'postgres-service self-test passed\n'
 }
 
 main() {
   local command="${1:-}"
   case "${command}" in
-    --self-test) self_test ;;
-    --start-only)
-      # Used by `--self-test` (and by callers that only want the side effects in
-      # their own environment). Proves the fail-closed path with the real code.
-      start_service
-      ;;
-    --print-exports|--ensure)
-      # One implementation for both names so they cannot drift. `--print-exports`
-      # is the POSIX-safe consumption path for a `sh` stage script:
-      #   env $(bash scripts/with-postgres-service.sh --print-exports) pytest ...
-      # `--ensure` additionally writes the identical lines to $SOYMUTDB_PG_ENV_FILE
-      # (still NOT shell `export` statements: `source` does not exist in dash).
-      # That file is a convenience copy for a bash caller that wants to source
-      # it; scripts/verify-backend-tests.sh -- the only gate -- consumes the
-      # printed lines, so neither form is silently ignored.
-      # The container is left running; the caller owns its lifetime.
-      if [[ "${command}" == "--ensure" ]]; then
-        SOYMUTDB_PG_ENV_FILE="${SOYMUTDB_PG_ENV_FILE:-${TMPDIR:-/tmp}/soymutdb-pg-test.env}"
-        export SOYMUTDB_PG_ENV_FILE
-      fi
-      start_service
-      exports="$(
-        printf 'SOYMUTDB_TEST_DATABASE_URL=%s\n' "${SOYMUTDB_TEST_DATABASE_URL}"
-        printf 'SOYMUTDB_DATABASE_URL=%s\n' "${SOYMUTDB_DATABASE_URL}"
-        printf 'SOYMUTDB_NATIVE_TEST_DATABASE_URL=%s\n' \
-          "${SOYMUTDB_NATIVE_TEST_DATABASE_URL}"
-        printf 'SOYMUTDB_STATIC_TEST_DATABASE_URL=%s\n' \
-          "${SOYMUTDB_STATIC_TEST_DATABASE_URL}"
-        printf 'SOYMUTDB_WORKER_TEST_DATABASE_URL=%s\n' \
-          "${SOYMUTDB_WORKER_TEST_DATABASE_URL}"
-        printf 'SOYMUTDB_RUN_POSTGRES_INTEGRATION=1\n'
-      )"
-      printf '%s\n' "${exports}"
-      if [[ "${command}" == "--ensure" ]]; then
-        printf '%s\n' "${exports}" > "${SOYMUTDB_PG_ENV_FILE}"
-        log "wrote ${SOYMUTDB_PG_ENV_FILE}"
-      fi
-      ;;
-    --)
-      shift
-      [[ $# -gt 0 ]] || { log "missing command after --"; exit 2; }
-      trap stop_service EXIT
-      start_service
-      "$@"
-      ;;
-    -h|--help|"") usage ;;
-    *) log "unknown argument: ${command}"; usage >&2; exit 2 ;;
+  --self-test) self_test ;;
+  --start-only)
+    # Used by `--self-test` (and by callers that only want the side effects in
+    # their own environment). Proves the fail-closed path with the real code.
+    start_service
+    ;;
+  --print-exports | --ensure)
+    # One implementation for both names so they cannot drift. `--print-exports`
+    # is the POSIX-safe consumption path for a `sh` stage script:
+    #   env $(bash scripts/with-postgres-service.sh --print-exports) pytest ...
+    # `--ensure` additionally writes the identical lines to $SOYMUTDB_PG_ENV_FILE
+    # (still NOT shell `export` statements: `source` does not exist in dash).
+    # That file is a convenience copy for a bash caller that wants to source
+    # it; scripts/verify-backend-tests.sh -- the only gate -- consumes the
+    # printed lines, so neither form is silently ignored.
+    # The container is left running; the caller owns its lifetime.
+    if [[ "${command}" == "--ensure" ]]; then
+      SOYMUTDB_PG_ENV_FILE="${SOYMUTDB_PG_ENV_FILE:-${TMPDIR:-/tmp}/soymutdb-pg-test.env}"
+      export SOYMUTDB_PG_ENV_FILE
+    fi
+    start_service
+    exports="$(
+      printf 'SOYMUTDB_TEST_DATABASE_URL=%s\n' "${SOYMUTDB_TEST_DATABASE_URL}"
+      printf 'SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL=%s\n' \
+        "${SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL}"
+      printf 'SOYMUTDB_DATABASE_URL=%s\n' "${SOYMUTDB_DATABASE_URL}"
+      printf 'SOYMUTDB_NATIVE_TEST_DATABASE_URL=%s\n' \
+        "${SOYMUTDB_NATIVE_TEST_DATABASE_URL}"
+      printf 'SOYMUTDB_STATIC_TEST_DATABASE_URL=%s\n' \
+        "${SOYMUTDB_STATIC_TEST_DATABASE_URL}"
+      printf 'SOYMUTDB_WORKER_TEST_DATABASE_URL=%s\n' \
+        "${SOYMUTDB_WORKER_TEST_DATABASE_URL}"
+      printf 'SOYMUTDB_RUN_POSTGRES_INTEGRATION=1\n'
+    )"
+    printf '%s\n' "${exports}"
+    if [[ "${command}" == "--ensure" ]]; then
+      printf '%s\n' "${exports}" >"${SOYMUTDB_PG_ENV_FILE}"
+      log "wrote ${SOYMUTDB_PG_ENV_FILE}"
+    fi
+    ;;
+  --)
+    shift
+    [[ $# -gt 0 ]] || {
+      log "missing command after --"
+      exit 2
+    }
+    trap stop_service EXIT
+    start_service
+    "$@"
+    ;;
+  -h | --help | "") usage ;;
+  *)
+    log "unknown argument: ${command}"
+    usage >&2
+    exit 2
+    ;;
   esac
 }
 

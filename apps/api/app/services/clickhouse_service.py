@@ -462,7 +462,7 @@ class ClickHouseService:
         try:
             client = await self._get_client()
             result = await client.query("SELECT 1")
-            return result.first_row[0] == 1
+            return bool(result.first_row[0] == 1)
         except Exception:
             return False
 

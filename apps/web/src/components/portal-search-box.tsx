@@ -31,6 +31,7 @@ export function PortalSearchBox({
 }: PortalSearchBoxProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const helpId = React.useId();
   const [term, setTerm] = React.useState(defaultValue);
   const placeholder = t("home.searchPlaceholder", {
     defaultValue: "基因ID",
@@ -42,24 +43,52 @@ export function PortalSearchBox({
   };
 
   return (
-    <div
+    <form
       role="search"
       data-testid={testId}
-      className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-2.5"
+      className="mx-auto w-full max-w-2xl"
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
     >
-      <Input
-        size={size}
-        value={term}
-        onChange={(event) => setTerm(event.target.value)}
-        onPressEnter={submit}
-        placeholder={placeholder}
-        prefix={<SearchOutlined style={{ color: "var(--muted-foreground)" }} />}
-        style={{ flex: 1, minWidth: 220 }}
-        aria-label={placeholder}
-      />
-      <Button type="primary" size={size} onClick={submit} data-testid={`${testId}-submit`}>
-        {t("home.searchButton")}
-      </Button>
-    </div>
+      <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+        <Input
+          size={size}
+          value={term}
+          onChange={(event) => setTerm(event.target.value)}
+          placeholder={placeholder}
+          prefix={<SearchOutlined style={{ color: "var(--muted-foreground)" }} />}
+          suffix={
+            <kbd className="hidden rounded border border-border px-1 text-[10px] text-muted-foreground sm:inline">
+              Enter
+            </kbd>
+          }
+          allowClear
+          onClear={() => setTerm("")}
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={128}
+          style={{ width: "100%", flex: 1, minWidth: 0 }}
+          aria-label={placeholder}
+          aria-describedby={helpId}
+        />
+        <Button
+          type="primary"
+          size={size}
+          htmlType="submit"
+          icon={<SearchOutlined aria-hidden />}
+          data-testid={`${testId}-submit`}
+          className="sm:shrink-0"
+        >
+          {t("home.searchButton")}
+        </Button>
+      </div>
+      <p id={helpId} className="mt-2 text-center text-xs text-muted-foreground sm:text-left">
+        {t("home.searchExamples", {
+          defaultValue: "Supports gene IDs, chromosome loci, variant IDs and keywords.",
+        })}
+      </p>
+    </form>
   );
 }

@@ -22,7 +22,6 @@ guards so a later change cannot quietly retarget this pin onto a surface
 
 from __future__ import annotations
 
-import copy
 import importlib.util
 import json
 import unittest
@@ -87,7 +86,7 @@ class NonAdminProtectedFloorTests(unittest.TestCase):
         )
 
     def test_dropping_one_non_admin_operation_is_caught(self):
-        target = sorted(guard.NON_ADMIN_PROTECTED)[0]
+        target = min(guard.NON_ADMIN_PROTECTED)
 
         def drop_one(doc):
             doc["paths"][target[0]][target[1]].pop("security", None)
@@ -220,14 +219,14 @@ class SecurityProjectionPinTests(unittest.TestCase):
         self.assertEqual(len(rows), guard._EXPECTED_PROJECTED + guard._EXPECTED_HIDDEN_OPS)
 
     def test_the_floor_only_covers_non_admin_protected_operations(self):
-        """The two pins must not converge: the floor is 51 rows, the pin is 308."""
+        """The two pins must not converge: the floor is 51 rows, the pin is 309."""
         self.assertEqual(len(guard.NON_ADMIN_PROTECTED), 51)
-        self.assertEqual(guard._EXPECTED_PROJECTED, 204)
+        self.assertEqual(guard._EXPECTED_PROJECTED, 205)
         self.assertEqual(guard._EXPECTED_HIDDEN_OPS, 104)
         doc = json.loads(_base()[0])
         rows = guard._projection_rows(doc)
         admin_rows = [row for row in rows if row[1].startswith("/api/v1/admin/")]
-        # 153 admin + 51 reviewed non-admin = the 204 published requirements.
+        # 154 admin + 51 reviewed non-admin = the 205 published requirements.
         self.assertEqual(len(admin_rows) + 51, guard._EXPECTED_PROJECTED)
 
     def test_the_pin_does_not_duplicate_the_response_surface_guard(self):
@@ -279,13 +278,13 @@ class SecurityRequirementPinTests(unittest.TestCase):
             "_requirement_digest(requirement_rows)",
         ):
             self.assertIn(needle, src)
-        self.assertEqual(guard._EXPECTED_SECURITY_REQUIREMENT_ROWS, 308)
-        self.assertEqual(guard._EXPECTED_PROTECTED_REQUIREMENTS, 204)
+        self.assertEqual(guard._EXPECTED_SECURITY_REQUIREMENT_ROWS, 309)
+        self.assertEqual(guard._EXPECTED_PROTECTED_REQUIREMENTS, 205)
 
     def test_the_digest_is_recomputed_from_committed_bytes(self):
         document, _, _, _, _ = _base()
         rows = guard._requirement_rows(json.loads(document))
-        self.assertEqual(len(rows), 308)
+        self.assertEqual(len(rows), 309)
         self.assertEqual(
             guard._requirement_digest(rows), guard._SECURITY_REQUIREMENT_DIGEST
         )
@@ -520,7 +519,7 @@ class ExtensionKeySetSecondDoorTests(unittest.TestCase):
         assert spec and spec.loader
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        document, generated, main, smoke = module._load()
+        document, _generated, _main, _smoke = module._load()
         assert not module._extension_key_errors(document)
         key = next(k for k in sorted(module._operations(document)))
         document["paths"][key[0]][key[1]]["x-audit-anchor"] = "reviewed"

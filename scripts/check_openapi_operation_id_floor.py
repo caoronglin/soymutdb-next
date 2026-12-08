@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Pin the published operationId surface to an independent literal fixed point.
 
 ``openapi.json`` and ``src/generated/openapi.d.ts`` are both exports of
@@ -83,11 +82,11 @@ from __future__ import annotations
 
 import argparse
 import copy
-from collections import OrderedDict
 import hashlib
 import json
 import re
 import sys
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -107,8 +106,8 @@ METHODS = frozenset(
 # the same commit, with a reason.
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: three GET
 # /site/* and five /admin/data-views operations take 268 -> 276.
-_OPERATION_ID_DIGEST = "a82de83330307f0b394d8947c69128dc47a7777f68e7df846ee52ef3ef6b4d1a"
-_EXPECTED_OPERATION_COUNT = 308
+_OPERATION_ID_DIGEST = "27741e45b33aee91408d3badcc20e605e85f6e559f28d6c9ecff80bf5b5844e7"
+_EXPECTED_OPERATION_COUNT = 309
 
 # Independent fixed points on the published PATH DECLARATION ORDER. The
 # operationId digest above walks a *sorted* (METHOD path, operationId) pair
@@ -129,9 +128,9 @@ _EXPECTED_OPERATION_COUNT = 308
 # silence the other. Regenerate with _path_order_digest() after an
 # intentional, reviewed reorder and update in the same commit as both
 # artifacts, with a reason.
-_PATH_ORDER_DIGEST = "b9a02be6860293507ea14f0da0ebb519ef8e1a021aa15129d7be1087e7f2c0ea"
-_CLIENT_PATH_ORDER_DIGEST = "024b3dc5093a86108803f2d8f18e675a2dd0285c66bc3282ea7820ab0d62521c"
-_EXPECTED_PATH_COUNT = 273
+_PATH_ORDER_DIGEST = "8ff463cb73be70ce31d521d65ceb640bfc92b7e5633209df97efda2e8e03337c"
+_CLIENT_PATH_ORDER_DIGEST = "30d5b29fb00f38139fa29f456aae6a5c26c1fe4b954a20aa33569b20796c70d0"
+_EXPECTED_PATH_COUNT = 274
 # Reviewed, hand-written fixed point on the snapshot's HTTP method sequence.
 # sha256 of "\n".join(["soymutdb-published-method-sequence/v1"] +
 #   sorted(f"{path}|{index}|{METHOD}")) over every method of every path, where
@@ -142,9 +141,9 @@ _EXPECTED_PATH_COUNT = 273
 # against -- this literal is the only anchor. Read from nowhere; re-pin in the
 # same commit as the snapshot after an intentional, reviewed reorder.
 _METHOD_SEQUENCE_DIGEST = (
-    "11b6f12c9000ee06c8bf66c287c75880aed5178bd8e31e0f0696984dc89e1218"
+    "60e8f966422c2bd6f7aa44a9ecbf79295589ff48ca22306a13cd626db8c13008"
 )
-_EXPECTED_METHOD_ROWS = 308
+_EXPECTED_METHOD_ROWS = 309
 
 # Independent fixed point on the generated ``operations`` interface MEMBER
 # ORDER. Every literal above walks the snapshot or the ``paths`` interface;
@@ -165,9 +164,9 @@ _EXPECTED_METHOD_ROWS = 308
 # Re-pinned 2026-11-09 for the site-control + multi-view slice: three GET
 # /site/* and five /admin/data-views members take the interface 268 -> 276.
 _CLIENT_OPERATION_ORDER_DIGEST = (
-    "dedac3a2a93e413b7159a26aaaddeff3b95f2fccd36fb9e79c4efdb491c6c81a"
+    "c08781e403591610ce34bee65d7dc285f516603630fd4b03fe786c7aefda7594"
 )
-_EXPECTED_CLIENT_OPERATION_ROWS = 308
+_EXPECTED_CLIENT_OPERATION_ROWS = 309
 
 PATH_LINE = re.compile(r'^    "(/[^"]*)": \{$')
 OP_REF = re.compile(
@@ -189,7 +188,7 @@ def _snapshot_map(document: dict[str, Any]) -> dict[str, str]:
                 continue
             oid = operation.get("operationId")
             if not isinstance(oid, str):
-                raise ValueError(f"{method.upper()} {path} has no string operationId")
+                raise TypeError(f"{method.upper()} {path} has no string operationId")
             out[f"{method.upper()} {path}"] = oid
     return out
 
@@ -227,7 +226,10 @@ def _interface_keys(generated: str) -> set[str]:
 
 def _snapshot_paths(document: dict[str, Any]) -> list[str]:
     """The snapshot's ``paths`` keys in DOCUMENT ORDER."""
-    return [path for path in document.get("paths", {})]
+    paths: object = document.get("paths", {})
+    if not isinstance(paths, dict) or any(not isinstance(path, str) for path in paths):
+        raise TypeError("snapshot paths must be an object with string keys")
+    return [path for path in paths if isinstance(path, str)]
 
 
 def _paths_interface(generated: str) -> str:
@@ -238,13 +240,13 @@ def _paths_interface(generated: str) -> str:
     body = generated.split(marker, 1)[1]
     # Only a top-level declaration ends the block; docstring prose such as
     # "export job (vcf/...)" must not truncate it.
-    end = re.search(r"^export (?:type|interface) ", body, re.M)
+    end = re.search(r"^export (?:type|interface) ", body, re.MULTILINE)
     return body[: end.start()] if end else body
 
 
 def _generated_paths(generated: str) -> list[str]:
     """The generated ``paths`` interface keys in DOCUMENT ORDER."""
-    return re.findall(r'^    "(/[^"]*)": \{$', _paths_interface(generated), re.M)
+    return re.findall(r'^    "(/[^"]*)": \{$', _paths_interface(generated), re.MULTILINE)
 
 
 def _operations_interface(generated: str) -> str:
@@ -253,14 +255,14 @@ def _operations_interface(generated: str) -> str:
     if marker not in generated:
         raise ValueError("generated client declares no operations interface")
     body = generated.split(marker, 1)[1]
-    end = re.search(r"^export (?:type|interface) ", body, re.M)
+    end = re.search(r"^export (?:type|interface) ", body, re.MULTILINE)
     return body[: end.start()] if end else body
 
 
 def _generated_operation_sequence(generated: str) -> list[str]:
     """The generated ``operations`` interface member keys IN DECLARATION ORDER."""
     return re.findall(
-        r"^    ([A-Za-z0-9_]+): \{$", _operations_interface(generated), re.M
+        r"^    ([A-Za-z0-9_]+): \{$", _operations_interface(generated), re.MULTILINE
     )
 
 
@@ -427,7 +429,7 @@ def failures(
         first = next(
             (
                 index
-                for index, (a, b) in enumerate(zip(snap_paths, gen_paths))
+                for index, (a, b) in enumerate(zip(snap_paths, gen_paths, strict=False))
                 if a != b
             ),
             min(len(snap_paths), len(gen_paths)),
@@ -520,6 +522,19 @@ def failures(
     return found
 
 
+def _self_test_document(
+    raw: str, *, object_pairs_hook: Any = None
+) -> dict[str, Any]:
+    """Parse self-test JSON and convert malformed input into a named failure."""
+    try:
+        document = json.loads(raw, object_pairs_hook=object_pairs_hook)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid self-test JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise TypeError("self-test JSON must be an object")
+    return document
+
+
 def self_test() -> int:
     """Every one-sided drift must be caught; the clean tree must pass."""
     snapshot = SNAPSHOT.read_text(encoding="utf-8")
@@ -530,8 +545,12 @@ def self_test() -> int:
         print(f"FAIL self-test: clean tree drifts: {clean}")
         return 1
 
-    document = json.loads(snapshot)
+    document = _self_test_document(snapshot)
     cases: list[tuple[str, dict[str, Any]]] = []
+
+    def self_test_case(label: str, **kwargs: Any) -> tuple[str, dict[str, Any]]:
+        return label, kwargs
+
     old = "liveness_api_v1_health_live_get"
 
     # 1. The decisive co-revert: retype in BOTH halves. The digest is the only
@@ -540,9 +559,8 @@ def self_test() -> int:
         doc = copy.deepcopy(document)
         for item in doc["paths"].values():
             for method, operation in item.items():
-                if method in METHODS and isinstance(operation, dict):
-                    if operation.get("operationId") == old:
-                        operation["operationId"] = old + "_v2"
+                if method in METHODS and isinstance(operation, dict) and operation.get("operationId") == old:
+                    operation["operationId"] = old + "_v2"
         gen = generated.replace(
             f'operations["{old}"]', f'operations["{old}_v2"]'
         ).replace(f"    {old}: {{", f"    {old}_v2: {{")
@@ -552,7 +570,7 @@ def self_test() -> int:
     cases.append(
         (
             "a coordinated operationId retype in both halves",
-            dict(snapshot=co_snap, generated=co_gen),
+            {"snapshot": co_snap, "generated": co_gen},
         )
     )
     # 1b. The same co-revert with the fixed point honestly re-pinned in the
@@ -561,45 +579,42 @@ def self_test() -> int:
     #     both limbs in the case list makes them load-bearing: if the digest
     #     door is weakened to self-agreement, case 1 stops failing and the
     #     self-test reports it instead of silently passing a green tree.
-    re_pinned_digest = _digest(_snapshot_map(json.loads(co_snap)))
+    re_pinned_digest = _digest(_snapshot_map(_self_test_document(co_snap)))
     # A reviewed rename moves a generated ``operations`` member key, so the
     # declaration-order literal must move in the same commit too.
     cases.append(
-        (
+        self_test_case(
             "a coordinated operationId retype with its digest re-pinned",
-            dict(
-                snapshot=co_snap,
-                generated=co_gen,
-                digest=re_pinned_digest,
-                client_operation_order_digest=_client_operation_order_digest(
-                    _generated_operation_sequence(co_gen)
-                ),
-                expect_clean=True,
+            snapshot=co_snap,
+            generated=co_gen,
+            digest=re_pinned_digest,
+            client_operation_order_digest=_client_operation_order_digest(
+                _generated_operation_sequence(co_gen)
             ),
+            expect_clean=True,
         )
     )
     # 2. Snapshot-only retype (one-half drift).
     one = copy.deepcopy(document)
     for item in one["paths"].values():
         for method, operation in item.items():
-            if method in METHODS and isinstance(operation, dict):
-                if operation.get("operationId") == old:
-                    operation["operationId"] = old + "_v2"
+            if method in METHODS and isinstance(operation, dict) and operation.get("operationId") == old:
+                operation["operationId"] = old + "_v2"
     cases.append(
-        ("a snapshot-only operationId retype", dict(snapshot=json.dumps(one, indent=2)))
+        ("a snapshot-only operationId retype", {"snapshot": json.dumps(one, indent=2)})
     )
     # 3. Generated-client-only retype of the paths reference.
     cases.append(
         (
             "a generated paths reference retyped alone",
-            dict(generated=generated.replace(f'operations["{old}"]', f'operations["{old}_v2"]')),
+            {"generated": generated.replace(f'operations["{old}"]', f'operations["{old}_v2"]')},
         )
     )
     # 4. Interface key dropped while the reference stays.
     cases.append(
         (
             "an operations interface key dropped",
-            dict(generated=generated.replace(f"    {old}: {{", "    dropped_symbol: {")),
+            {"generated": generated.replace(f"    {old}: {{", "    dropped_symbol: {")},
         )
     )
     # 5. An operation dropped from the snapshot.
@@ -608,13 +623,13 @@ def self_test() -> int:
     cases.append(
         (
             "an operation dropped from the snapshot",
-            dict(snapshot=json.dumps(dropped, indent=2)),
+            {"snapshot": json.dumps(dropped, indent=2)},
         )
     )
     # 6. A bumped literal (the baseline-sync escape hatch).
-    cases.append(("a hand-bumped digest", dict(digest="0" * 64)))
+    cases.append(("a hand-bumped digest", {"digest": "0" * 64}))
     # 7. A hand-bumped count.
-    cases.append(("a hand-bumped operation count", dict(expected_count=999)))
+    cases.append(("a hand-bumped operation count", {"expected_count": 999}))
     # 8. A duplicated operationId (two operations, one symbol).
     dup = copy.deepcopy(document)
     second = next(
@@ -625,21 +640,21 @@ def self_test() -> int:
     )
     second["operationId"] = old
     cases.append(
-        ("two operations sharing one operationId", dict(snapshot=json.dumps(dup, indent=2)))
+        ("two operations sharing one operationId", {"snapshot": json.dumps(dup, indent=2)})
     )
     # 9. Wiring dropped.
     cases.append(
-        ("the smoke.sh wiring dropped", dict(smoke=smoke.replace(f"scripts/{SELF}", "", 1)))
+        ("the smoke.sh wiring dropped", {"smoke": smoke.replace(f"scripts/{SELF}", "", 1)})
     )
     # 10. An interface with no operations block at all.
     cases.append(
         (
             "the operations interface removed",
-            dict(
-                generated=generated.replace(
+            {
+                "generated": generated.replace(
                     "export interface operations {", "export interface renamed {", 1
                 )
-            ),
+            },
         )
     )
     # 11. The decisive ORDER drift: swap the first two whole path blocks in
@@ -647,7 +662,7 @@ def self_test() -> int:
     #     set, the operation count, the path count and the two-artifact
     #     agreement all stay identical; only the two sequence literals move.
     def swap_first_two_paths(text: str) -> str:
-        starts = list(re.finditer(r'^    "(/[^"]+)": \{$', text, re.M))
+        starts = list(re.finditer(r'^    "(/[^"]+)": \{$', text, re.MULTILINE))
         a, b, c = starts[0].start(), starts[1].start(), starts[2].start()
         return text[:a] + text[b:c] + text[a:b] + text[c:]
 
@@ -656,57 +671,57 @@ def self_test() -> int:
     cases.append(
         (
             "a coordinated path-block swap in both halves",
-            dict(snapshot=swapped_snapshot, generated=swapped_generated),
+            {"snapshot": swapped_snapshot, "generated": swapped_generated},
         )
     )
     # 11b. The same co-revert with BOTH order literals honestly re-pinned in
     #      the same commit stays green -- the reviewed action, not a whitelist.
-    swapped_doc = json.loads(swapped_snapshot)
+    swapped_doc = _self_test_document(swapped_snapshot)
     cases.append(
         (
             "a coordinated path-block swap with both order digests re-pinned",
-            dict(
-                snapshot=swapped_snapshot,
-                generated=swapped_generated,
-                path_order_digest=_path_order_digest(
+            {
+                "snapshot": swapped_snapshot,
+                "generated": swapped_generated,
+                "path_order_digest": _path_order_digest(
                     _snapshot_paths(swapped_doc), "soymutdb-snapshot-path-order/v1"
                 ),
-                client_path_order_digest=_path_order_digest(
+                "client_path_order_digest": _path_order_digest(
                     _generated_paths(swapped_generated), "soymutdb-client-path-order/v1"
                 ),
-                expect_clean=True,
-            ),
+                "expect_clean": True,
+            },
         )
     )
     # 11c. Re-pinning only ONE side cannot silence the other.
     cases.append(
         (
             "a path-block swap with only the snapshot order digest re-pinned",
-            dict(
-                snapshot=swapped_snapshot,
-                generated=swapped_generated,
-                path_order_digest=_path_order_digest(
+            {
+                "snapshot": swapped_snapshot,
+                "generated": swapped_generated,
+                "path_order_digest": _path_order_digest(
                     _snapshot_paths(swapped_doc), "soymutdb-snapshot-path-order/v1"
                 ),
-            ),
+            },
         )
     )
     # 12. A one-sided reorder (snapshot only) is named by the order door.
     cases.append(
-        ("a snapshot-only path-block swap", dict(snapshot=swapped_snapshot)),
+        ("a snapshot-only path-block swap", {"snapshot": swapped_snapshot}),
     )
     # 13. A one-sided reorder (generated only) is named by the order door.
     cases.append(
-        ("a generated-only path-block swap", dict(generated=swapped_generated)),
+        ("a generated-only path-block swap", {"generated": swapped_generated}),
     )
     # 14. A hand-bumped path count.
-    cases.append(("a hand-bumped path count", dict(expected_path_count=999)))
+    cases.append(("a hand-bumped path count", {"expected_path_count": 999}))
     # 15. A hand-bumped order digest (the baseline-sync escape hatch).
-    cases.append(("a hand-bumped path order digest", dict(path_order_digest="0" * 64)))
+    cases.append(("a hand-bumped path order digest", {"path_order_digest": "0" * 64}))
     # 18. Two adjacent methods trading places under one path. Every other
     #     door in this guard is a sorted (METHOD path) pair set, so without
     #     the positional literal this is the decisive silent drift.
-    swapped = json.loads(snapshot, object_pairs_hook=OrderedDict)
+    swapped = _self_test_document(snapshot, object_pairs_hook=OrderedDict)
     victim = next(
         path
         for path, item in swapped["paths"].items()
@@ -714,7 +729,7 @@ def self_test() -> int:
     )
     order = [k for k in swapped["paths"][victim] if k in METHODS]
     first, second = order[0], order[1]
-    rebuilt: "OrderedDict[str, Any]" = OrderedDict()
+    rebuilt: OrderedDict[str, Any] = OrderedDict()
     for key, value in swapped["paths"][victim].items():
         if key == first:
             rebuilt[second] = swapped["paths"][victim][second]
@@ -727,7 +742,7 @@ def self_test() -> int:
     cases.append(
         (
             "two adjacent HTTP methods swapped under one path",
-            dict(snapshot=swap_snap),
+            {"snapshot": swap_snap},
         )
     )
     # 18b. The same swap with the positional literal honestly re-pinned in the
@@ -736,21 +751,21 @@ def self_test() -> int:
     cases.append(
         (
             "a method swap with its sequence digest re-pinned",
-            dict(
-                snapshot=swap_snap,
-                method_sequence_digest=_method_sequence_digest(
-                    method_sequence_rows(json.loads(swap_snap))
+            {
+                "snapshot": swap_snap,
+                "method_sequence_digest": _method_sequence_digest(
+                    method_sequence_rows(_self_test_document(swap_snap))
                 ),
-                expect_clean=True,
-            ),
+                "expect_clean": True,
+            },
         )
     )
     # 19. A hand-bumped method row count.
     cases.append(
-        ("a hand-bumped method row count", dict(expected_method_rows=999))
+        ("a hand-bumped method row count", {"expected_method_rows": 999})
     )
     # 20. A hand-bumped positional literal.
-    cases.append(("a hand-bumped method sequence digest", dict(method_sequence_digest="0" * 64)))
+    cases.append(("a hand-bumped method sequence digest", {"method_sequence_digest": "0" * 64}))
 
     # 21. The decisive generated-side ORDER drift: rotate two whole
     #     ``operations`` member blocks. The symbol set, all counts, both path
@@ -760,10 +775,10 @@ def self_test() -> int:
         marker = "export interface operations {"
         start = text.index(marker)
         body = text[start:]
-        end_match = re.search(r"^export (?:type|interface) ", body[20:], re.M)
+        end_match = re.search(r"^export (?:type|interface) ", body[20:], re.MULTILINE)
         end = start + 20 + end_match.start() if end_match else len(text)
         block = text[start:end]
-        parts = re.split(r"(?=^    [A-Za-z0-9_]+: \{$)", block, flags=re.M)
+        parts = re.split(r"(?=^    [A-Za-z0-9_]+: \{$)", block, flags=re.MULTILINE)
         members = parts[1:]
         members[1], members[60] = members[60], members[1]
         return text[:start] + parts[0] + "".join(members) + text[end:]
@@ -773,7 +788,7 @@ def self_test() -> int:
     cases.append(
         (
             "a coordinated operations member rotation in the generated client",
-            dict(generated=rotated_generated),
+            {"generated": rotated_generated},
         )
     )
     # 21b. The same rotation with the literal honestly re-pinned stays green:
@@ -783,33 +798,33 @@ def self_test() -> int:
     cases.append(
         (
             "an operations member rotation with its order digest re-pinned",
-            dict(
-                generated=rotated_generated,
-                client_operation_order_digest=_client_operation_order_digest(
+            {
+                "generated": rotated_generated,
+                "client_operation_order_digest": _client_operation_order_digest(
                     _generated_operation_sequence(rotated_generated)
                 ),
-                expect_clean=True,
-            ),
+                "expect_clean": True,
+            },
         )
     )
     # 22. A hand-bumped member count.
     cases.append(
         (
             "a hand-bumped client operation row count",
-            dict(expected_client_operation_rows=999),
+            {"expected_client_operation_rows": 999},
         )
     )
     # 23. A hand-bumped order literal (the baseline-sync escape hatch).
     cases.append(
         (
             "a hand-bumped client operation order digest",
-            dict(client_operation_order_digest="0" * 64),
+            {"client_operation_order_digest": "0" * 64},
         )
     )
 
     results = 0
     failures_seen = 0
-    base: dict[str, Any] = dict(snapshot=snapshot, generated=generated, smoke=smoke)
+    base: dict[str, Any] = {"snapshot": snapshot, "generated": generated, "smoke": smoke}
     for label, kwargs in cases:
         expect_clean = kwargs.pop("expect_clean", False)
         found = failures(**{**base, **kwargs})

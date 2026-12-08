@@ -59,8 +59,7 @@ def _upgrade_test_database(database_url: str) -> None:
     )
     if result.returncode != 0:
         pytest.fail(
-            "Alembic upgrade for worker PostgreSQL integration failed:\n"
-            f"{result.stderr[-4000:]}"
+            f"Alembic upgrade for worker PostgreSQL integration failed:\n{result.stderr[-4000:]}"
         )
 
 
@@ -72,9 +71,7 @@ def postgres_engine() -> Iterator[object]:
     external_url = os.environ.get("SOYMUTDB_TEST_DATABASE_URL")
     if external_url:
         if not external_url.startswith("postgresql+asyncpg://"):
-            pytest.fail(
-                "SOYMUTDB_TEST_DATABASE_URL must use the postgresql+asyncpg:// scheme"
-            )
+            pytest.fail("SOYMUTDB_TEST_DATABASE_URL must use the postgresql+asyncpg:// scheme")
         sync_url = (
             make_url(external_url)
             .set(drivername="postgresql+psycopg2")
@@ -94,10 +91,7 @@ def postgres_engine() -> Iterator[object]:
             PostgresContainer,
         )
     except ImportError as exc:
-        pytest.fail(
-            "testcontainers-postgres is required when "
-            f"{POSTGRES_INTEGRATION_ENV}=1: {exc}"
-        )
+        pytest.fail(f"testcontainers-postgres is required when {POSTGRES_INTEGRATION_ENV}=1: {exc}")
 
     container = PostgresContainer("postgres:18.7-alpine")
     engine = None
@@ -186,7 +180,7 @@ def _seed_scope(session_factory) -> dict[str, int]:
         for index, label in enumerate(("v4", "v5"), start=1):
             chromosome_ids[label] = session.execute(
                 text(
-                    "INSERT INTO chromosomes (assembly_id, name, length, \"order\") "
+                    'INSERT INTO chromosomes (assembly_id, name, length, "order") '
                     "VALUES (:assembly_id, 'Chr01', 50000000, 1) RETURNING id"
                 ),
                 {"assembly_id": assembly_ids[label]},
@@ -196,7 +190,7 @@ def _seed_scope(session_factory) -> dict[str, int]:
             gene_pks[label] = session.execute(
                 text(
                     "INSERT INTO genes "
-                    "(accession, assembly_id, chromosome_id, start, \"end\", strand) "
+                    '(accession, assembly_id, chromosome_id, start, "end", strand) '
                     "VALUES ('G1', :assembly_id, :chromosome_id, 1, 100, '+') "
                     "RETURNING gene_pk"
                 ),
@@ -235,9 +229,7 @@ def _seed_scope(session_factory) -> dict[str, int]:
 def _seed_dataset(session_factory, *, data_set_id: int, kind: str) -> None:
     with session_factory.begin() as session:
         session.execute(
-            data_sets.insert().values(
-                id=data_set_id, type=kind, release_id=1, status="uploading"
-            )
+            data_sets.insert().values(id=data_set_id, type=kind, release_id=1, status="uploading")
         )
 
 
@@ -290,9 +282,7 @@ def test_expression_csv_upserts_rows_scoped_to_the_requested_assembly(
         row = session.execute(select(expression_data)).one()
         assert row.fpkm == 1.7
         assert row.raw_count == 11
-        status = session.execute(
-            select(data_sets.c.status).where(data_sets.c.id == 1)
-        ).scalar_one()
+        status = session.execute(select(data_sets.c.status).where(data_sets.c.id == 1)).scalar_one()
         assert status == "ready"
 
     # A second delivery of the same file is idempotent, not a duplicate insert.
@@ -318,9 +308,7 @@ def test_expression_csv_rejects_a_library_from_another_assembly_and_rolls_back(
     _seed_dataset(worker_session_factory, data_set_id=1, kind="expression_csv")
     source = tmp_path / "expression.csv"
     source.write_text(
-        "gene_id,library_id,fpkm\n"
-        f"G1,{scope['v5_library']},1.5\n"
-        f"G1,{scope['v4_library']},1.5\n"
+        f"gene_id,library_id,fpkm\nG1,{scope['v5_library']},1.5\nG1,{scope['v4_library']},1.5\n"
     )
 
     with pytest.raises(ValueError, match="belongs to another assembly"):
@@ -340,9 +328,7 @@ def test_expression_csv_rejects_a_library_from_another_assembly_and_rolls_back(
     assert _count(worker_session_factory, expression_data) == 0
 
 
-def test_expression_csv_rejects_an_unknown_assembly_loudly(
-    tmp_path, worker_session_factory
-):
+def test_expression_csv_rejects_an_unknown_assembly_loudly(tmp_path, worker_session_factory):
     _reset(worker_session_factory)
     _seed_scope(worker_session_factory)
     _seed_dataset(worker_session_factory, data_set_id=1, kind="expression_csv")
@@ -462,13 +448,9 @@ def test_gff3_writer_rows_can_be_read_back(tmp_path, worker_session_factory):
     annotation.write_text(GFF3_TEXT, encoding="utf-8")
 
     with worker_session_factory() as session:
-        write_reference_fai(
-            session, assembly_id=assembly_id, fai_path=fai, fasta_path=fasta
-        )
+        write_reference_fai(session, assembly_id=assembly_id, fai_path=fai, fasta_path=fasta)
         session.commit()
-        report = write_gff3_annotation(
-            session, assembly_id=assembly_id, path=annotation
-        )
+        report = write_gff3_annotation(session, assembly_id=assembly_id, path=annotation)
         session.commit()
 
         def count(table, *conditions) -> int:

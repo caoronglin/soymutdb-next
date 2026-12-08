@@ -29,6 +29,7 @@ const DashboardMonitorPage = lazy(() => import("./routes/dashboard/monitor"));
 const UsageGuidePage = lazy(() => import("./routes/usage-guide"));
 const LegacyUnavailablePage = lazy(() => import("./routes/legacy-unavailable"));
 const ReleasesPage = lazy(() => import("./routes/releases"));
+const StaticPublicationsPage = lazy(() => import("./routes/static-publications"));
 const PreviewTestDataPage = lazy(() => import("./routes/preview-test-data"));
 const InstancesPage = lazy(() => import("./routes/instances"));
 const SiteBrandPage = lazy(() => import("./routes/settings/brand"));
@@ -187,6 +188,12 @@ const releasesRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: "/releases",
   component: () => withSuspense(ReleasesPage),
+});
+
+const staticPublicationsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/publication",
+  component: () => withSuspense(StaticPublicationsPage),
 });
 
 const instancesRoute = createRoute({
@@ -441,6 +448,7 @@ const routeTree = rootRoute.addChildren([
     dashboardMonitorRoute,
     usageGuideRoute,
     releasesRoute,
+    staticPublicationsRoute,
     instancesRoute,
     previewTestDataRoute,
     resourceCatalogRoute,

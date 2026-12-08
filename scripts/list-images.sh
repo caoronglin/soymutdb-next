@@ -65,8 +65,8 @@ SOYMUTDB_IMAGES=(
 # The remote repository name for a local image name.
 soymutdb_remote_image_name() {
   case "$1" in
-    mcp) printf 'mcp-server\n' ;;
-    *) printf '%s\n' "$1" ;;
+  mcp) printf 'mcp-server\n' ;;
+  *) printf '%s\n' "$1" ;;
   esac
 }
 

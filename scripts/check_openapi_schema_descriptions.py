@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Pin published component-schema ``description`` and ``title`` prose to literals.
 
 ``openapi.json`` publishes 257 ``description`` strings on component-schema
@@ -164,9 +163,9 @@ GENERATED = ROOT / "packages" / "api-client" / "src" / "generated" / "openapi.d.
 #   component-schema node. Regenerate with _digest() after an intentional
 #   prose change and update in the same commit, with a reason.
 _SCHEMA_DESCRIPTION_DIGEST = (
-    "d584d55a2c1953f5be5cb382b4ea3467552e01a246908770d2d9186e23eae560"
+    "50d173679c583bb0db82cb6c091bef351c20b2a99879ac3959a14026a05f6e5c"
 )
-_EXPECTED_ROWS = 272
+_EXPECTED_ROWS = 279
 _EXPECTED_SCHEMAS = 182
 
 # openapi-typescript emits one JSDoc description that is not in the snapshot.
@@ -184,19 +183,19 @@ _SYNTHETIC_CLIENT_DESCRIPTION = (
 # _digest_client_description_sequence() after an intentional, reviewed prose
 # change, in the same commit as both artifacts, with a reason.
 _CLIENT_DESCRIPTION_SEQUENCE_DIGEST = (
-    "606493c14ca3a52aa4de84d965eb049468eacab23b0aaf24d796faf7a14cda0c"
+    "f3e8bc7c10b145876e48127d931201a5ecddfdcd8f192e9fa4c5579d34fe349a"
 )
-_EXPECTED_CLIENT_DESCRIPTION_LINES = 273
+_EXPECTED_CLIENT_DESCRIPTION_LINES = 280
 
 # Reviewed, hand-written fixed point on the whole published title surface.
 # sha256 of "\n".join(["soymutdb-schema-titles/v1"] +
 #   sorted(f"{path}|{title}")) over every string `title` on a component-schema
 #   node. Regenerate with _digest_title() after an intentional prose change.
 _SCHEMA_TITLE_DIGEST = (
-    "a70b7edc742405d3f71c8d2ab17aeaf76f97db40069d35d46ce4c877f734d3c4"
+    "dedfef553431865479261a828fd1d397348693e6f74f84048dd75104c3d6689f"
 )
-_EXPECTED_TITLE_ROWS = 2718
-_EXPECTED_TITLE_SCHEMAS = 422
+_EXPECTED_TITLE_ROWS = 2740
+_EXPECTED_TITLE_SCHEMAS = 424
 
 # Of the 1298 multi-line JSDoc blocks client_titles() reads, exactly one has
 # "Title" as its first prose line. The seven published "Title" rows are on
@@ -211,14 +210,14 @@ _SYNTHETIC_CLIENT_TITLE = "Title"
 # *snapshot under guard* would be self-referential -- a co-revert of both
 # halves would agree with itself and pass.
 _CLIENT_TITLE_DIGEST = (
-    "8bbd6098a1e7a88c1187f9b36949b9ed74606974110eadca9c1163e88c209dd3"
+    "f43d2949297046d338f01cb2e6550f0f033dc0b758af9985d1f96c9f06b7673a"
 )
-_EXPECTED_CLIENT_TITLE_LINES = 1425
+_EXPECTED_CLIENT_TITLE_LINES = 1442
 
 _COMPONENT_SCHEMAS = re.compile(
-    r"^    schemas: \{\n(?P<body>.*?)^    \};$", re.M | re.S
+    r"^    schemas: \{\n(?P<body>.*?)^    \};$", re.MULTILINE | re.DOTALL
 )
-_DESCRIPTION_LINE = re.compile(r"^\s*\* @description (.*)$", re.M)
+_DESCRIPTION_LINE = re.compile(r"^\s*\* @description (.*)$", re.MULTILINE)
 
 
 def rows(document: dict[str, Any]) -> list[tuple[str, str]]:
@@ -265,7 +264,7 @@ def _digest_client_description_sequence(lines: list[str]) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 _JSDOC_BLOCK = re.compile(r"/\*\*\n((?:\s*\*.*\n)*?)\s*\*/")
-_FIRST_PROSE = re.compile(r"^\s*\* (?!@)(.*)$", re.M)
+_FIRST_PROSE = re.compile(r"^\s*\* (?!@)(.*)$", re.MULTILINE)
 
 
 def title_rows(document: dict[str, Any]) -> list[tuple[str, str]]:
@@ -327,9 +326,9 @@ def _digest_client_title(lines: list[str]) -> str:
 # over the definition names IN INSERTION ORDER, read from nowhere, so both
 # rotations move it and a one-sided edit cannot hide behind a re-pinned count.
 _COMPONENT_DEFINITION_ORDER_DIGEST = (
-    "fb8676d0fd205a2e764e4993b4bb7617ea468095e68cde895fc9d8b15ce8ab92"
+    "83e9e5a6e085c56bb064f4b4cfffe086d856a9767e1a794052add873758ec2dd"
 )
-_EXPECTED_COMPONENT_DEFINITIONS = 422
+_EXPECTED_COMPONENT_DEFINITIONS = 424
 
 
 def component_definition_order(document: dict[str, Any]) -> list[str]:
@@ -353,7 +352,7 @@ def _digest_component_definition_order(names: list[str]) -> str:
 # that position; Door 7's digest is the independent ledger a coordinated
 # co-revert still has to move.
 _SCHEMA_BLOCK = re.compile(
-    r"^        (?P<name>\w+): \{\n(?P<body>.*?)^        \};$", re.M | re.S
+    r"^        (?P<name>\w+): \{\n(?P<body>.*?)^        \};$", re.MULTILINE | re.DOTALL
 )
 # A documented direct field of a component block: the JSDoc block and the
 # declaration line under it. The declaration carries the same quoted-name
@@ -365,7 +364,7 @@ _SCHEMA_BLOCK = re.compile(
 _FIELD_DOC = re.compile(
     r"^            /\*\*(?P<doc>.*?)\*/\n"
     r'^            (?:"(?P<quoted>[^"]+)"|(?P<field>[A-Za-z_][A-Za-z0-9_]*))\??:',
-    re.M | re.S,
+    re.MULTILINE | re.DOTALL,
 )
 
 # Reviewed, hand-written fixed point on the generated client's positional
@@ -373,9 +372,9 @@ _FIELD_DOC = re.compile(
 # rows. regenerate with _digest_client_title_rows() after an intentional
 # prose change, in the same commit as both artifacts.
 _CLIENT_TITLE_ROWS_DIGEST = (
-    "39ffa29765c1882e68c642926541d88732ee581bb66c110267020dbbd77ea9cc"
+    "8fe9c51326143fd9ac3d3baf27f316daabd0789cdf4bb9f1031f97d4d92de970"
 )
-_EXPECTED_CLIENT_TITLE_ROWS = 2283
+_EXPECTED_CLIENT_TITLE_ROWS = 2303
 
 # Reviewed, hand-written fixed point on component-property declaration order.
 # sha256 of "\n".join(["soymutdb-component-property-order/v1"] +
@@ -384,10 +383,10 @@ _EXPECTED_CLIENT_TITLE_ROWS = 2283
 # nowhere -- regenerate with _digest_property_order() after an intentional,
 # reviewed reorder, in the same commit as both artifacts, with a reason.
 _PROPERTY_ORDER_DIGEST = (
-    "3b482f2952ed9fa6a8ac00043f37ab38be13bdcb0aca16ed42651122fd658854"
+    "6b40471cce6f3314b1d122f718c12bbd99adce144fffffcd60b2609ddb5fd9f7"
 )
-_EXPECTED_PROPERTY_ORDER_ROWS = 2422
-_EXPECTED_PROPERTY_ORDER_SCHEMAS = 394
+_EXPECTED_PROPERTY_ORDER_ROWS = 2442
+_EXPECTED_PROPERTY_ORDER_SCHEMAS = 396
 
 # Second independent fixed point: the generated component blocks' own
 # (component, index, field) rows, in document order. A coordinated co-revert
@@ -395,15 +394,15 @@ _EXPECTED_PROPERTY_ORDER_SCHEMAS = 394
 # it, and comparing the client against the snapshot under guard would be
 # self-referential on exactly that shape.
 _CLIENT_PROPERTY_ORDER_DIGEST = (
-    "676a791ebb180cf48fe989678d7951bbcebfaadd3acedcead2548559aaa50567"
+    "d7c7052a82c952f32475a21182a1019a2dd6ce85df6ab885fdde5f762d5b50b5"
 )
-_EXPECTED_CLIENT_PROPERTY_ORDER_ROWS = 2422
+_EXPECTED_CLIENT_PROPERTY_ORDER_ROWS = 2442
 
 # A direct property declaration in a generated component block, at the one
 # indentation level the generator uses for top-level component fields. Nested
 # inline object fields are two levels deeper and are deliberately not read.
 _PROPERTY_DECL = re.compile(
-    r'^            (?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))\??:', re.M
+    r'^            (?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))\??:', re.MULTILINE
 )
 
 # Reviewed, hand-written fixed point on the generated client's JSDoc title
@@ -418,10 +417,10 @@ _PROPERTY_DECL = re.compile(
 # _digest_client_title_sequence() after an intentional, reviewed reorder, in
 # the same commit as both artifacts, with a reason.
 _CLIENT_TITLE_SEQUENCE_DIGEST = (
-    "86267e7ca2f4b520aab0b95998d055a2026cd3180e75edb3ef15b6b00c26ffc4"
+    "2a3cc71f938f2069edc21ec1f5a6a35f6b2684ab74715d2dcc15223bf17c679a"
 )
 _ORDER_SNAPSHOT_TITLE_SEQUENCE_DIGEST = (
-    "80db2872697422e6e71ceb976ff738b6b5797a0b37d763b06e94354e69b9b353"
+    "a2c3bf217d6966b4ec2d07e5f0b7cce80a32c56af4693e07e38a897c3d472aec"
 )
 
 def _first_plain_line(doc: str) -> str | None:

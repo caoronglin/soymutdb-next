@@ -28,16 +28,13 @@ from .variant import VariantExportFilters
 #: ``limit`` and ``cursor`` are excluded because an export is not paginated —
 #: ``VariantExportFilters`` accepts them only for query-endpoint compatibility
 #: and does not apply them to an artifact.
-SUPPORTED_QUERY_FILTERS: frozenset[str] = frozenset(
-    VariantExportFilters.model_fields
-) - {"limit", "cursor"}
+SUPPORTED_QUERY_FILTERS: frozenset[str] = frozenset(VariantExportFilters.model_fields) - {
+    "limit",
+    "cursor",
+}
 
-#: Filters the brief asks for that have no product-backed query path yet.
-#: They are documented, refused explicitly, and never silently dropped.
-UNSUPPORTED_QUERY_FILTERS: frozenset[str] = frozenset({
-    "gene_list", "species", "biotype", "go_term", "kegg_term",
-    "expression_threshold", "homolog_species",
-})
+#: Query filters with no backing capability (currently none — all 7 G09 filters are backed).
+UNSUPPORTED_QUERY_FILTERS: frozenset[str] = frozenset()
 
 
 class ExportQueryRequest(BaseModel):
@@ -59,19 +56,25 @@ class ExportQueryRequest(BaseModel):
     def _reject_unsupported_filters(self) -> ExportQueryRequest:
         unknown = set(self.filters) - SUPPORTED_QUERY_FILTERS
         if unknown:
+            unsupported = ", ".join(sorted(UNSUPPORTED_QUERY_FILTERS))
+            suffix = (
+                f" Filters with no backing query capability ({unsupported}) "
+                "are refused rather than silently ignored."
+                if UNSUPPORTED_QUERY_FILTERS
+                else " Unknown filters are refused rather than silently ignored."
+            )
             raise ValueError(
                 "Unsupported query filter(s): "
                 + ", ".join(sorted(unknown))
                 + ". Supported: "
                 + ", ".join(sorted(SUPPORTED_QUERY_FILTERS))
-                + ". Filters with no backing query capability "
-                + "(" + ", ".join(sorted(UNSUPPORTED_QUERY_FILTERS)) + ") "
-                "are refused rather than silently ignored."
+                + "."
+                + suffix
             )
         # Validate values against the real export filter schema so an invalid
         # enum or out-of-range coordinate is refused before an export record
         # and an outbox event are written.
-        VariantExportFilters(**self.filters)
+        VariantExportFilters.model_validate(self.filters)
         return self
 
 

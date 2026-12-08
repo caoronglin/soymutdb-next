@@ -35,11 +35,24 @@ export interface ImportInspectionResponse {
   validation: ImportInspectionValidation;
 }
 
+/** Import task statuses, as persisted in ``import_status_enum``. */
+export const IMPORT_TASK_STATUSES = [
+  "uploading",
+  "validating",
+  "ingesting",
+  "ready",
+  "published",
+  "failed",
+  "rolled_back",
+] as const;
+
+export type ImportTaskStatus = (typeof IMPORT_TASK_STATUSES)[number];
+
 export interface ImportTask {
   id: number;
   filename: string;
   type: string;
-  status: string;
+  status: ImportTaskStatus;
   progress?: number | null;
   total_records?: number | null;
   processed_records?: number | null;
@@ -53,7 +66,7 @@ export interface ImportTask {
 
 export interface ImportLiveStatus {
   id: number;
-  status: string;
+  status: ImportTaskStatus;
   celery_status: string;
   progress: number | null;
   processed_records: number | null;

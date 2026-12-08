@@ -125,6 +125,7 @@ class TaskDispatchError(ServiceUnavailableError):
 # Error-code contract catalog
 # ---------------------------------------------------------------------------
 
+
 def _iter_error_types(error_type: type[SoyMutDBError]) -> list[type[SoyMutDBError]]:
     """Return a flattened domain-error hierarchy for contract export."""
     out = [error_type]
@@ -156,7 +157,7 @@ def error_status_map() -> dict[str, int | None]:
     Derived from the exception hierarchy, never hand-kept. ``http_error`` maps
     to ``None`` because it is the multi-status fallback, not a single status.
     """
-    binding = {
+    binding: dict[str, int | None] = {
         error_type.error_code: error_type.status_code
         for error_type in _iter_error_types(SoyMutDBError)
     }
@@ -173,8 +174,7 @@ def error_status_contract() -> dict[str, Any]:
     client can now resolve both directions without guessing from prose.
     """
     mapped = {
-        str(status_code): code
-        for status_code, code in sorted(HTTP_STATUS_ERROR_CODES.items())
+        str(status_code): code for status_code, code in sorted(HTTP_STATUS_ERROR_CODES.items())
     }
     return {
         "by_code": error_status_map(),
@@ -214,9 +214,7 @@ def _request_id(request: Request) -> str:
     return getattr(request.state, "request_id", None) or str(uuid.uuid4())
 
 
-async def soy_mut_db_exception_handler(
-    request: Request, exc: SoyMutDBError
-) -> JSONResponse:
+async def soy_mut_db_exception_handler(request: Request, exc: SoyMutDBError) -> JSONResponse:
     """Handle :class:`SoyMutDBError` subclasses."""
     logger.warning(
         "domain_error",
@@ -242,9 +240,7 @@ async def soy_mut_db_exception_handler(
     )
 
 
-async def http_exception_handler(
-    request: Request, exc: HTTPException
-) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     """Handle generic :class:`HTTPException`."""
     code = HTTP_STATUS_ERROR_CODES.get(exc.status_code, HTTP_ERROR_CODE)
     headers: dict[str, str] | None = None
@@ -254,9 +250,7 @@ async def http_exception_handler(
         headers = {"Cache-Control": "private, no-store"}
     return JSONResponse(
         status_code=exc.status_code,
-        content=jsonable_encoder(
-            _error_envelope(request, exc.status_code, code, str(exc.detail))
-        ),
+        content=jsonable_encoder(_error_envelope(request, exc.status_code, code, str(exc.detail))),
         headers=headers,
     )
 
@@ -312,9 +306,7 @@ async def validation_exception_handler(
     )
 
 
-async def unhandled_exception_handler(
-    request: Request, exc: Exception
-) -> JSONResponse:
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Catch-all handler that logs the full traceback and returns 500.
 
     The response body is a fixed, generic message — the exception class,

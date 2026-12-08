@@ -104,11 +104,15 @@ def _rust_literals(sources: dict[str, str]) -> dict[str, object]:
     k_range = re.search(r'd\.set_item\("k_range",\s*\((\d+),\s*(\d+)\)\)', bindings)
     if not k_range:
         raise ValueError("rust k_range: could not read capabilities() k_range literal")
-    code = re.search(r"pub const STANDARD_GENETIC_CODE:\s*u32\s*=\s*(\d+)", translation)
-    if not code:
-        raise ValueError("rust genetic_codes: STANDARD_GENETIC_CODE constant missing")
-    if "vec![STANDARD_GENETIC_CODE]" not in translation:
-        raise ValueError("rust genetic_codes: implemented_genetic_codes() no longer returns one code")
+    codes_match = re.search(
+        r"pub const IMPLEMENTED_GENETIC_CODES:\s*&\[u32\]\s*=\s*&\[([\d,\s]+)\]",
+        translation,
+    )
+    if not codes_match:
+        raise ValueError("rust genetic_codes: IMPLEMENTED_GENETIC_CODES constant missing")
+    if "IMPLEMENTED_GENETIC_CODES.to_vec()" not in translation:
+        raise ValueError("rust genetic_codes: implemented_genetic_codes() no longer returns IMPLEMENTED_GENETIC_CODES")
+    rust_codes = [int(part) for part in codes_match.group(1).split(",") if part.strip()]
     internal = re.search(
         r'd\.set_item\("coordinate_system_internal",\s*"([^"]+)"\)', bindings
     )
@@ -117,7 +121,7 @@ def _rust_literals(sources: dict[str, str]) -> dict[str, object]:
         raise ValueError("rust coordinate_system: capabilities() labels missing")
     return {
         "k_range": (int(k_range.group(1)), int(k_range.group(2))),
-        "genetic_codes": [int(code.group(1))],
+        "genetic_codes": rust_codes,
         "coordinate_system_internal": internal.group(1),
         "coordinate_system_public": public.group(1),
     }
@@ -227,8 +231,8 @@ def self_test() -> int:
     cases += [
         ("rust k_range drifts", str(BINDINGS_RS), r'\("k_range",\s*\(1,\s*32\)\)', "MUTATE_K"),
         ("python k_range drifts", str(SCHEMA_PY), r"k_range:\s*tuple\[int,\s*int\]\s*=\s*\(1,\s*32\)", "MUTATE_K_PY"),
-        ("rust genetic code drifts", str(TRANSLATION_RS), r"pub const STANDARD_GENETIC_CODE:\s*u32\s*=\s*1", "MUTATE_CODE"),
-        ("python genetic code drifts", str(SCHEMA_PY), r"lambda:\s*\[1\]", "MUTATE_CODE_PY"),
+        ("rust genetic code drifts", str(TRANSLATION_RS), r"IMPLEMENTED_GENETIC_CODES:\s*&\[u32\]\s*=\s*&\[1, 2, 4, 5, 11\]", "MUTATE_CODE"),
+        ("python genetic code drifts", str(SCHEMA_PY), r"lambda:\s*\[1, 2, 4, 5, 11\]", "MUTATE_CODE_PY"),
         ("rust internal label drifts", str(BINDINGS_RS), r'"coordinate_system_internal",\s*"0-based-half-open"', "MUTATE_LABEL"),
         ("python internal label drifts", str(SCHEMA_PY), r'coordinate_system_internal:\s*str\s*=\s*"0-based-half-open"', "MUTATE_LABEL_PY"),
     ]
@@ -252,9 +256,12 @@ def self_test() -> int:
         elif mode == "MUTATE_K_PY":
             mutated[path] = text.replace("k_range: tuple[int, int] = (1, 32)", "k_range: tuple[int, int] = (1, 33)")
         elif mode == "MUTATE_CODE":
-            mutated[path] = text.replace("STANDARD_GENETIC_CODE: u32 = 1", "STANDARD_GENETIC_CODE: u32 = 2")
+            mutated[path] = text.replace(
+                "IMPLEMENTED_GENETIC_CODES: &[u32] = &[1, 2, 4, 5, 11]",
+                "IMPLEMENTED_GENETIC_CODES: &[u32] = &[1, 2, 4, 5]",
+            )
         elif mode == "MUTATE_CODE_PY":
-            mutated[path] = text.replace("lambda: [1]", "lambda: [2]")
+            mutated[path] = text.replace("lambda: [1, 2, 4, 5, 11]", "lambda: [1, 2]")
         elif mode == "MUTATE_LABEL":
             mutated[path] = text.replace('"coordinate_system_internal", "0-based-half-open"', '"coordinate_system_internal", "0-based-closed"')
         elif mode == "MUTATE_LABEL_PY":

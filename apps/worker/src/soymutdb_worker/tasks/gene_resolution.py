@@ -47,7 +47,12 @@ def resolve_assembly_id(session: Any, assembly: str) -> int:
         raise AssemblyResolutionError(
             f"ambiguous assembly {assembly!r}: matches multiple assemblies {ids}"
         )
-    return ids[0]
+    identity = ids[0]
+    if not isinstance(identity, int) or isinstance(identity, bool):
+        raise AssemblyResolutionError(
+            f"unknown assembly {assembly!r}: database returned a non-integer id"
+        )
+    return identity
 
 
 def resolve_gene_accessions(

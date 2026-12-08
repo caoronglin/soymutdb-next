@@ -51,8 +51,8 @@ class SeqFetchRequest(BaseModel):
         if has_genes and self.genes is not None:
             # De-duplicate while preserving request order; an all-empty list
             # (e.g. [""]) falls through to the "provide either" error above.
-            seen: set[str] = set()
-            self.genes = [g for g in self.genes if not (g in seen or seen.add(g))]
+            # dict preserves insertion order, so de-duplication is stable.
+            self.genes = list(dict.fromkeys(self.genes))
         return self
 
 

@@ -11,14 +11,17 @@ the contracts layer's ``tests=()`` array; stdlib-only, no Python 3.15 needed.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+GUARD_PATH = ROOT / "scripts" / "check_openapi_required_fields.py"
 
-import check_openapi_required_fields as guard
+spec = importlib.util.spec_from_file_location("check_openapi_required_fields", GUARD_PATH)
+assert spec and spec.loader
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
 
 SMOKE = (ROOT / "scripts" / "smoke.sh").read_text(encoding="utf-8")
 REGISTRY = (ROOT / "scripts" / "check_contracts_registry_collection.py").read_text(
@@ -637,18 +640,20 @@ def test_type_named_property_rows_are_pinned() -> None:
     """A property literally named ``type`` is a published row, not a keyword.
 
     The old walker skipped any child key named ``type`` after consuming the
-    scalar keyword, so six published rows never entered the snapshot digest:
-    five component schemas (``FieldError``, ``ImportCreateRequest``,
-    ``MultipartStartRequest``, ``NotificationResponse``, ``ValidationError``)
-    and one nested ``ValidationErrorResponse/$defs/FieldError`` copy. A
-    byte-preserving retype of one such row in BOTH halves with the client
-    literal re-pinned stayed completely green. The walker now recurses into
-    the dict child and pins all six by path.
+    scalar keyword, so seven published rows never entered the snapshot digest:
+    six component schemas (``AdminReleaseDatasetResponse``, ``FieldError``,
+    ``ImportCreateRequest``, ``MultipartStartRequest``,
+    ``NotificationResponse``, ``ValidationError``) and one nested
+    ``ValidationErrorResponse/$defs/FieldError`` copy. A byte-preserving retype
+    of one such row in BOTH halves with the client literal re-pinned stayed
+    completely green. The walker now recurses into the dict child and pins all
+    seven by path.
     """
     document = json.loads(_SNAPSHOT)
     rows = guard.schema_type_rows(document)
     named = sorted(p for p, value in rows if p.endswith("/properties/type"))
     assert named == [
+        "AdminReleaseDatasetResponse/properties/type",
         "FieldError/properties/type",
         "ImportCreateRequest/properties/type",
         "MultipartStartRequest/properties/type",
@@ -656,7 +661,7 @@ def test_type_named_property_rows_are_pinned() -> None:
         "ValidationError/properties/type",
         "ValidationErrorResponse/$defs/FieldError/properties/type",
     ], named
-    assert guard._EXPECTED_SCHEMA_TYPE_ROWS == len(rows) == 3570
+    assert guard._EXPECTED_SCHEMA_TYPE_ROWS == len(rows) == 3604
     assert guard._schema_type_digest(rows) == guard._SCHEMA_TYPE_DIGEST
 
     target = document["components"]["schemas"]["FieldError"]["properties"]["type"]

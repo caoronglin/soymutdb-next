@@ -7,7 +7,7 @@ import hmac
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 from boto3.exceptions import (
     RetriesExceededError,
@@ -15,6 +15,10 @@ from boto3.exceptions import (
     S3UploadFailedError,
 )
 from botocore.exceptions import BotoCoreError, ClientError
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import HeadObjectOutputTypeDef
 
 ANALYSIS_INPUT_INTEGRITY_ERROR = "analysis input failed integrity verification"
 ANALYSIS_STORAGE_ERROR = "analysis object storage operation failed"
@@ -85,7 +89,9 @@ def validate_analysis_input_key(key: str, user_id: str) -> str:
     return key
 
 
-def head_analysis_input(s3: Any, *, bucket: str, object_key: str) -> dict[str, Any]:
+def head_analysis_input(
+    s3: S3Client, *, bucket: str, object_key: str
+) -> HeadObjectOutputTypeDef:
     """Return HEAD metadata without exposing object-storage error details."""
     try:
         return s3.head_object(
@@ -98,7 +104,7 @@ def head_analysis_input(s3: Any, *, bucket: str, object_key: str) -> dict[str, A
 
 
 def download_validated_analysis_input(
-    s3: Any,
+    s3: S3Client,
     *,
     bucket: str,
     object_key: str,

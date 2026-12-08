@@ -17,6 +17,7 @@
     "check:page-registry": "python3 scripts/check_page_registry.py",
     "check:web-query-keys": "python3 scripts/check_web_query_keys.py",
     "check:admin-content-architecture": "python3 scripts/check_admin_content_architecture.py",
+    "check:mvu-architecture": "python3 scripts/check_mvu_architecture.py",
     "test": "turbo run test",
     "smoke": "bash scripts/smoke.sh",
     "accept": "bash scripts/acceptance.sh",

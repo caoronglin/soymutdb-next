@@ -55,6 +55,9 @@ function LoginComponent() {
   const navigate = useNavigate();
   const { adoptSignIn } = useSession();
   const search = useRouterState({ select: (s) => s.location.search });
+  // SAFETY: the router's search is typed as a generic record; the login
+  // redirect hint is read as `unknown` and then validated by safeRedirect,
+  // so the assertion cannot smuggle an unvalidated value past that check.
   const redirectRaw =
     typeof search === "object" && search !== null
       ? (search as unknown as { redirect?: unknown }).redirect
@@ -180,7 +183,7 @@ function LoginComponent() {
 
             {submissionError ? (
               <Form.Item>
-                <Alert type="error" showIcon message={submissionError} />
+                <Alert type="error" showIcon title={submissionError} />
               </Form.Item>
             ) : null}
 

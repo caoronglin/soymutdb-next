@@ -67,10 +67,14 @@ async def lifecycle_env(monkeypatch):
     monkeypatch.setattr("app.services.release_service.delete_prefix", _no_cache_invalidation)
 
     schema = "release_lifecycle_" + uuid.uuid4().hex[:12]
+    # Only the throwaway schema is on the search path. Including `public`
+    # makes metadata.create_all() see the session fixture's public tables and
+    # skip creating the isolated copies; the lifecycle writes would then land
+    # in the shared fixture and leak the fixed id=1 pointer into later tests.
     engine = create_async_engine(
         url,
         poolclass=NullPool,
-        connect_args={"server_settings": {"search_path": schema + ",public"}},
+        connect_args={"server_settings": {"search_path": schema}},
     )
     async with engine.begin() as conn:
         # CreateSchema / DropSchema quote the identifier themselves: there is

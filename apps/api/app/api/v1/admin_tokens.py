@@ -34,9 +34,7 @@ async def token_list(
     db: AsyncSession = Depends(get_db),
 ) -> AdminTokenListResponse:
     rows = await service.list_tokens(db)
-    return AdminTokenListResponse(
-        items=[token_row(row) for row in rows], total=len(rows)
-    )
+    return AdminTokenListResponse(items=[token_row(row) for row in rows], total=len(rows))
 
 
 @router.post(

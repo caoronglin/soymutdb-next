@@ -13,6 +13,8 @@ from soymutdb_worker.publication import (
     manifest_digest_of_file,
     verify_manifest,
 )
+from soymutdb_worker.publication.cloudflare_pages import CloudflarePagesAdapter
+from soymutdb_worker.publication.github_pages import GithubPagesAdapter
 from soymutdb_worker.publication.local import LocalAdapter
 
 
@@ -33,9 +35,7 @@ def _make_artifact(tmp_path: Path) -> tuple[Path, str]:
         "files": files,
     }
     canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
-    (artifact / "manifest.json").write_text(
-        json.dumps(manifest, sort_keys=True, indent=2), "utf-8"
-    )
+    (artifact / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2), "utf-8")
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     return artifact, digest
 
@@ -96,6 +96,21 @@ def test_local_stage_verify_promote(tmp_path):
     assert (root / "current").resolve() == Path(remote)
 
 
+def test_local_verify_rejects_a_record_without_an_artifact_path(tmp_path) -> None:
+    from soymutdb_worker.publication.base import DeploymentRef
+
+    adapter = LocalAdapter(str(tmp_path / "pub"))
+    deployment = DeploymentRef(
+        target="local",
+        ref=str(tmp_path / "missing"),
+        manifest_digest="0" * 64,
+        artifact_path=None,
+    )
+
+    with pytest.raises(RuntimeError, match="no artifact path"):
+        adapter.verify(deployment)
+
+
 def test_local_rollback_restores_previous(tmp_path):
     root = tmp_path / "pub"
     adapter = LocalAdapter(str(root))
@@ -104,11 +119,13 @@ def test_local_rollback_restores_previous(tmp_path):
     a1, _ = _make_artifact(tmp_path / "a" / "sub")
     a2, _ = _make_artifact(tmp_path / "b" / "sub")
 
-    r1 = adapter.promote(adapter.stage(1, a1))
-    r2 = adapter.promote(adapter.stage(2, a2))
+    d1 = adapter.stage(1, a1)
+    d2 = adapter.stage(2, a2)
+    r1 = adapter.promote(d1)
+    r2 = adapter.promote(d2)
     assert (root / "current").resolve() == Path(r2)
 
-    adapter.rollback(r1)
+    adapter.rollback(r1, d1.manifest_digest)
     assert (root / "current").resolve() == Path(r1)
 
 
@@ -119,3 +136,26 @@ def test_verify_manifest_detects_hash_mismatch(tmp_path):
     ev = verify_manifest(artifact, digest)
     assert ev.ok is False
     assert ev.digest_verified is True  # manifest itself unchanged
+
+
+def test_remote_rollback_adapters_fail_closed() -> None:
+    with pytest.raises(RuntimeError, match="not implemented"):
+        GithubPagesAdapter("token", "owner/repo").rollback("run:1")
+    with pytest.raises(RuntimeError, match="not implemented"):
+        CloudflarePagesAdapter("token", "account", "project").rollback("deploy:1")
+
+
+def test_local_rollback_rejects_escape_and_unverified_content(tmp_path: Path) -> None:
+    root = tmp_path / "pub"
+    adapter = LocalAdapter(str(root))
+    artifact, digest = _make_artifact(tmp_path / "artifact")
+    deployment = adapter.stage(1, artifact)
+    remote_id = adapter.promote(deployment)
+
+    with pytest.raises(RuntimeError, match="escapes"):
+        adapter.rollback(str(tmp_path / "outside"), digest)
+    with pytest.raises(RuntimeError, match="no verified manifest"):
+        adapter.rollback(remote_id)
+    (Path(remote_id) / "index.html").write_text("tampered", "utf-8")
+    with pytest.raises(RuntimeError, match="failed verification"):
+        adapter.rollback(remote_id, digest)

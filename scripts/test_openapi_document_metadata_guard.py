@@ -37,6 +37,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 GUARD = Path(__file__).with_name("check_openapi_document_metadata.py")
 
@@ -65,6 +66,17 @@ REQUIRED_ABLATIONS = frozenset(
 EXPECTED_ABLATIONS = 33
 
 
+def _load_json(text: str, label: str) -> dict[str, Any]:
+    """Fail clearly when a committed test fixture is not a JSON object."""
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"{label} fixture is not valid JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise TypeError(f"{label} fixture must be a JSON object")
+    return document
+
+
 def _guard(path: Path = GUARD):
     spec = importlib.util.spec_from_file_location("_openapi_document_metadata", path)
     assert spec and spec.loader
@@ -85,7 +97,7 @@ def test_every_ablation_is_caught() -> None:
     assert ablations == EXPECTED_ABLATIONS, ablations
     assert positives >= 1
     # The specific regression, by name, cannot quietly vanish from the table.
-    assert REQUIRED_ABLATIONS <= labels, labels - REQUIRED_ABLATIONS
+    assert labels >= REQUIRED_ABLATIONS, REQUIRED_ABLATIONS - labels
     # Each registered label must be driven by its mutator, not a same-named
     # no-op: pin the wiring between label and implementation.
     source = GUARD.read_text(encoding="utf-8")
@@ -489,10 +501,8 @@ def test_ablation_count_pin_is_not_vacuous() -> None:
     assert ablations >= 22
     # The new pin would NOT: both the count and the named-label assertions fire.
     assert ablations != EXPECTED_ABLATIONS
-    assert not (REQUIRED_ABLATIONS <= labels)
-    assert not (
-        ablations == EXPECTED_ABLATIONS and REQUIRED_ABLATIONS <= labels
-    )
+    assert not (labels >= REQUIRED_ABLATIONS)
+    assert not (ablations == EXPECTED_ABLATIONS and labels >= REQUIRED_ABLATIONS)
 
 
 def test_openapi_dialect_is_pinned_by_a_reviewed_literal() -> None:
@@ -503,7 +513,7 @@ def test_openapi_dialect_is_pinned_by_a_reviewed_literal() -> None:
     file, so a one-file edit that deletes the literal cannot agree with itself.
     """
     guard = _guard()
-    golden = json.loads(guard.GOLDEN.read_text(encoding="utf-8"))
+    golden = _load_json(guard.GOLDEN.read_text(encoding="utf-8"), "golden")
     assert golden["openapi"] == "3.1.0"
     # One-file edits cannot delete the literal or the wiring check and still
     # have this second file agree: pin both spellings from here.
@@ -512,10 +522,10 @@ def test_openapi_dialect_is_pinned_by_a_reviewed_literal() -> None:
     assert 'facts["openapi_version_expr"] != "app.openapi_version"' in source
     assert '"openapi", "title", "version", "description", "tags"' in source
     snapshot, generated, golden_text, main, config, smoke, routers = guard._load()
-    assert json.loads(snapshot)["openapi"] == "3.1.0"
+    assert _load_json(snapshot, "snapshot")["openapi"] == "3.1.0"
 
     # single-half drift
-    document = json.loads(snapshot)
+    document = _load_json(snapshot, "snapshot")
     document["openapi"] = "3.0.3"
     found = guard.failures(
         json.dumps(document, ensure_ascii=False), generated, golden_text,
@@ -524,7 +534,7 @@ def test_openapi_dialect_is_pinned_by_a_reviewed_literal() -> None:
     assert any("published `openapi` no longer matches" in f for f in found), found
 
     # coordinated co-revert: snapshot + golden + get_openapi(...) agree on 3.0.3
-    lock = json.loads(golden_text)
+    lock = _load_json(golden_text, "golden")
     lock["openapi"] = "3.0.3"
     main2 = main.replace(
         "openapi_version=app.openapi_version,",
@@ -551,10 +561,10 @@ def test_invented_tag_blessed_in_all_three_artifacts_is_rejected() -> None:
         'OPENAPI_TAGS = [\n    {"name": "made-up", "description": "x"},\n',
         1,
     )
-    document = json.loads(snapshot)
+    document = _load_json(snapshot, "snapshot")
     document["tags"].insert(0, entry)
     snapshot = json.dumps(document, ensure_ascii=False)
-    lock = json.loads(golden)
+    lock = _load_json(golden, "golden")
     lock["tags"].insert(0, entry)
     golden = json.dumps(lock, ensure_ascii=False)
 
@@ -653,10 +663,52 @@ def test_binding_contract_is_pinned() -> None:
     assert any("mutates metadata constants in place" in item for item in fails(mutated))
 
 
+def test_compiler_validation_uses_only_a_parsed_tree() -> None:
+    """Compiler-invalid control flow is rejected without compiling source text."""
+    guard = _guard()
+    invalid = (
+        ("break\n", "'break' outside loop"),
+        ("continue\n", "not properly in loop"),
+        ("return 1\n", "'return' outside function"),
+        ("yield 1\n", "'yield' outside function"),
+        ("await value\n", "'await' outside function"),
+        ("while True:\n    pass\nelse:\n    break\n", "'break' outside loop"),
+        ("def f():\n    return [(yield x) for x in ()]\n", "'yield' inside list comprehension"),
+    )
+    for source, needle in invalid:
+        reason = guard._uncompilable_wiring(source)
+        assert reason is not None and needle in reason, (source, reason)
+
+    valid = (
+        "while True:\n    break\n",
+        "def f():\n    return 1\n",
+        "async def f():\n    await value\n",
+        "def f():\n    yield 1\n",
+    )
+    for source in valid:
+        assert guard._uncompilable_wiring(source) is None, source
+
+    tree = ast.parse(GUARD.read_text(encoding="utf-8"))
+    compile_calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "compile"
+    ]
+    assert len(compile_calls) == 1, "the guard must keep exactly one compiler probe"
+    source_arg = compile_calls[0].args[0]
+    assert isinstance(source_arg, ast.Call)
+    assert isinstance(source_arg.func, ast.Attribute)
+    assert isinstance(source_arg.func.value, ast.Name)
+    assert source_arg.func.value.id == "ast"
+    assert source_arg.func.attr == "parse", "compile() must receive a parsed tree"
+
+
 def test_operation_tag_assignment_is_an_independent_literal() -> None:
     """A same-multiset tag permutation must move the digest, not the name set."""
     guard = _guard()
-    document = json.loads(guard.SNAPSHOT.read_text(encoding="utf-8"))
+    document = _load_json(guard.SNAPSHOT.read_text(encoding="utf-8"), "snapshot")
     rows = guard._operation_tag_rows(document)
     original = guard._operation_tag_digest(rows)
 
@@ -693,7 +745,7 @@ def test_operation_tag_assignment_is_an_independent_literal() -> None:
 def test_operation_tag_order_is_an_independent_literal() -> None:
     """Reversing one operation's tag array must be named, with no count change."""
     guard = _guard()
-    document = json.loads(guard.SNAPSHOT.read_text(encoding="utf-8"))
+    document = _load_json(guard.SNAPSHOT.read_text(encoding="utf-8"), "snapshot")
     order_rows = guard._operation_tag_order_rows(document)
     pinned = guard._operation_tag_order_digest(order_rows)
 
@@ -746,7 +798,7 @@ def test_published_info_shape_is_an_independent_literal() -> None:
     """
     guard = _guard()
     snapshot, generated, golden, main, config, smoke, routers = guard._load()
-    document = json.loads(snapshot)
+    document = _load_json(snapshot, "snapshot")
     document["info"]["license"] = {"name": "CC0-1.0", "url": "https://example.invalid"}
     drifted = json.dumps(document, ensure_ascii=False)
 
@@ -842,10 +894,12 @@ def test_info_shape_positive_control_stays_green() -> None:
     """
     guard = _guard()
     snapshot, generated, golden, main, config, smoke, routers = guard._load()
-    document = json.loads(snapshot)
+    document = _load_json(snapshot, "snapshot")
     document["info"]["contact"] = {"name": "SoyMutDB maintainers"}
     drifted = json.dumps(document, ensure_ascii=False)
-    blessed_golden = json.dumps(json.loads(golden) | {"contact": "maintainers"}, ensure_ascii=False)
+    blessed_golden = json.dumps(
+        _load_json(golden, "golden") | {"contact": "maintainers"}, ensure_ascii=False
+    )
 
     # Golden-only blessing is NOT enough: the byte lock agrees, the shape does not.
     found = guard.failures(

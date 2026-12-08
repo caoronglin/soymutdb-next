@@ -11,8 +11,10 @@ Covers:
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.publication import (
     PublicationStatus,
@@ -23,6 +25,7 @@ from app.models.publication import (
 from app.services.publication_service import (
     InvalidTransition,
     PublicationError,
+    TargetNotConfigured,
     mark_superseded,
     record_published,
     request_publication,
@@ -51,15 +54,15 @@ class _Result:
 
 class _FakeDb:
     def __init__(self):
-        self.publications: list = []
-        self.leases: dict[str, object] = {}
-        self.counters: dict[str, object] = {}
-        self.audit: list = []
-        self.outbox: list = []
+        self.publications: list[Any] = []
+        self.leases: dict[str, Any] = {}
+        self.counters: dict[str, Any] = {}
+        self.audit: list[Any] = []
+        self.outbox: list[Any] = []
         # Releases the request gate resolves against. A publication request is
         # only allowed for a release in a published state.
-        self.releases: list = [_release(1, "published")]
-        self._seq = 0
+        self.releases: list[Any] = [_release(1, "published")]
+        self._seq: int = 0
 
     def _next_id(self) -> int:
         self._seq += 1
@@ -83,22 +86,69 @@ class _FakeDb:
     async def flush(self):
         return None
 
-    async def execute(self, stmt):
+    async def execute(self, stmt) -> Any:
         text = str(stmt)
+        params = stmt.compile().params
+
+        def param(name: str):
+            if name in params:
+                return params[name]
+            return next(
+                (value for key, value in params.items() if key.startswith(f"{name}_")),
+                None,
+            )
+
         if "publication_counters" in text:
             vals = list(self.counters.values())
+            target = param("target")
+            if target is not None:
+                vals = [row for row in vals if row.target == target]
             return _Result(vals)
         if "publication_target_leases" in text:
             vals = list(self.leases.values())
+            target = param("target")
+            if target is not None:
+                vals = [row for row in vals if row.target == target]
             return _Result(vals)
         if "static_publications" in text:
-            return _Result(list(self.publications))
+            vals = list(self.publications)
+            row_id = param("id")
+            if row_id is not None:
+                vals = [row for row in vals if row.id == row_id]
+            target = param("target")
+            if target is not None:
+                vals = [row for row in vals if row.target == target]
+            return _Result(vals)
         if "releases" in text:
-            return _Result(list(self.releases))
+            vals = list(self.releases)
+            row_id = param("id")
+            if row_id is not None:
+                vals = [row for row in vals if row.id == row_id]
+            return _Result(vals)
         return _Result([])
 
     async def scalar(self, stmt):
-        return None
+        result = await self.execute(stmt)
+        return result.scalar_one_or_none()
+
+
+@pytest.fixture(autouse=True)
+def _configured_publication_target(monkeypatch):
+    from app.services import publication_service
+
+    monkeypatch.setattr(
+        publication_service,
+        "get_target_config",
+        lambda target: SimpleNamespace(
+            is_configured=True,
+            supports_rollback=(target == PublicationTarget.LOCAL),
+        ),
+    )
+
+
+def _session(db: _FakeDb) -> AsyncSession:
+    """Narrow cast for the test double's deliberately partial DB surface."""
+    return cast(AsyncSession, db)
 
 
 def _release(release_id: int, status: str):
@@ -107,21 +157,24 @@ def _release(release_id: int, status: str):
 
 
 def _pub(pub_id: int, target: str, status: str, release_id: int = 1) -> StaticPublication:
-    return SimpleNamespace(
-        id=pub_id,
-        publication_id=pub_id,
-        target=target,
-        status=status,
-        release_id=release_id,
-        page_definition_version=None,
-        manifest_digest=None,
-        artifact_url=None,
-        remote_id=None,
-        previous_publication_id=None,
-        evidence=None,
-        error_message=None,
-        requested_by=None,
-        superseded_by_publication_id=None,
+    return cast(
+        StaticPublication,
+        SimpleNamespace(
+            id=pub_id,
+            publication_id=pub_id,
+            target=target,
+            status=status,
+            release_id=release_id,
+            page_definition_version=None,
+            manifest_digest=None,
+            artifact_url=None,
+            remote_id=None,
+            previous_publication_id=None,
+            evidence=None,
+            error_message=None,
+            requested_by=None,
+            superseded_by_publication_id=None,
+        ),
     )
 
 
@@ -150,9 +203,7 @@ def test_transition_rejects_terminal_and_backwards() -> None:
 
 def test_transition_rejects_invalid_jump() -> None:
     # transition_allowed() is a pure predicate: a bad jump returns False.
-    assert not transition_allowed(
-        PublicationStatus.REQUESTED, PublicationStatus.PUBLISHED
-    )
+    assert not transition_allowed(PublicationStatus.REQUESTED, PublicationStatus.PUBLISHED)
 
 
 @pytest.mark.asyncio
@@ -161,7 +212,7 @@ async def test_transition_raises_on_invalid() -> None:
     p = _pub(1, "local", PublicationStatus.REQUESTED.value)
     db.publications = [p]
     with pytest.raises(InvalidTransition):
-        await transition(db, 1, PublicationStatus.PUBLISHED)
+        await transition(_session(db), 1, PublicationStatus.PUBLISHED)
 
 
 # ---------------------------------------------------------------------------
@@ -182,8 +233,9 @@ async def test_request_publication_allocs_and_dispatches(monkeypatch):
     monkeypatch.setattr(publication_service, "enqueue_task_event", fake_enqueue)
 
     db = _FakeDb()
+    db.releases = [_release(5, "published")]
     pub = await request_publication(
-        db, target=PublicationTarget.LOCAL, release_id=5, actor_id="admin"
+        _session(db), target=PublicationTarget.LOCAL, release_id=5, actor_id="admin"
     )
     assert pub.target == "local"
     assert pub.status == "requested"
@@ -202,8 +254,13 @@ async def test_request_publication_monotonic_per_target(monkeypatch):
 
     monkeypatch.setattr(publication_service, "enqueue_task_event", fake_enqueue)
     db = _FakeDb()
-    p1 = await request_publication(db, target=PublicationTarget.LOCAL, release_id=1, actor_id="a")
-    p2 = await request_publication(db, target=PublicationTarget.LOCAL, release_id=2, actor_id="a")
+    db.releases = [_release(1, "published"), _release(2, "published")]
+    p1 = await request_publication(
+        _session(db), target=PublicationTarget.LOCAL, release_id=1, actor_id="a"
+    )
+    p2 = await request_publication(
+        _session(db), target=PublicationTarget.LOCAL, release_id=2, actor_id="a"
+    )
     assert p1.publication_id == 1
     assert p2.publication_id == 2
 
@@ -219,10 +276,15 @@ async def test_record_published_links_previous() -> None:
     first = _pub(1, "local", PublicationStatus.PUBLISHED.value)
     second = _pub(2, "local", PublicationStatus.DEPLOYING.value)
     db.publications = [first, second]
+    db.leases["local"] = SimpleNamespace(
+        target="local", latest_publication_id=2, current_publication_id=1
+    )
 
-    out = await record_published(db, 2, remote_id="deploy:2", evidence={"ok": True})
+    out = await record_published(_session(db), 2, remote_id="deploy:2", evidence={"ok": True})
     assert out.status == PublicationStatus.PUBLISHED.value
     assert out.remote_id == "deploy:2"
+    assert out.previous_publication_id == 1
+    assert db.leases["local"].current_publication_id == 2
 
 
 @pytest.mark.asyncio
@@ -230,7 +292,7 @@ async def test_transition_marks_superseded() -> None:
     db = _FakeDb()
     p = _pub(1, "cloudflare_pages", PublicationStatus.DEPLOYING.value)
     db.publications = [p]
-    out = await mark_superseded(db, 1, by_publication_id=2)
+    out = await mark_superseded(_session(db), 1, by_publication_id=2)
     assert out.status == PublicationStatus.SUPERSEDED.value
     assert out.superseded_by_publication_id == 2
 
@@ -243,12 +305,62 @@ async def test_transition_marks_superseded() -> None:
 @pytest.mark.asyncio
 async def test_rollback_requires_published_and_reason() -> None:
     db = _FakeDb()
-    p = _pub(1, "local", PublicationStatus.PUBLISHED.value)
-    db.publications = [p]
+    first = _pub(1, "local", PublicationStatus.PUBLISHED.value)
+    first.remote_id = "deploy:1"
+    first.manifest_digest = "a" * 64
+    current = _pub(2, "local", PublicationStatus.PUBLISHED.value)
+    current.remote_id = "deploy:2"
+    current.previous_publication_id = 1
+    db.publications = [first, current]
+    db.leases["local"] = SimpleNamespace(
+        target="local", latest_publication_id=2, current_publication_id=2
+    )
     with pytest.raises(PublicationError, match="reason"):
-        await rollback(db, 1, actor_id="a", reason="  ")
-    out = await rollback(db, 1, actor_id="a", reason="bad release")
-    assert out.status == PublicationStatus.ROLLED_BACK.value
+        await rollback(_session(db), 2, actor_id="a", reason="  ")
+    out = await rollback(_session(db), 2, actor_id="a", reason="bad release")
+    assert out.status == PublicationStatus.PUBLISHED.value
+    assert out.evidence is not None
+    rollback_evidence = out.evidence["rollback"]
+    assert isinstance(rollback_evidence, dict)
+    assert rollback_evidence["status"] == "requested"
+    assert db.leases["local"].current_publication_id == 2
+    assert db.audit[-1].action == "static_publication_rollback_requested"
+    assert db.outbox[-1].payload["task_name"].endswith("rollback_static_publication")
+    assert db.outbox[-1].payload["kwargs"]["previous_publication_id"] == 1
+    assert db.outbox[-1].payload["kwargs"]["previous_remote_id"] == "deploy:1"
+    with pytest.raises(PublicationError, match="already in progress"):
+        await rollback(_session(db), 2, actor_id="a", reason="duplicate")
+
+
+@pytest.mark.asyncio
+async def test_rollback_rejects_non_live_publication() -> None:
+    db = _FakeDb()
+    historical = _pub(1, "local", PublicationStatus.PUBLISHED.value)
+    historical.remote_id = "deploy:1"
+    current = _pub(2, "local", PublicationStatus.PUBLISHED.value)
+    current.remote_id = "deploy:2"
+    current.previous_publication_id = 1
+    db.publications = [historical, current]
+    db.leases["local"] = SimpleNamespace(
+        target="local", latest_publication_id=2, current_publication_id=2
+    )
+    with pytest.raises(PublicationError, match="current live deployment"):
+        await rollback(_session(db), 1, actor_id="a", reason="stale")
+
+
+@pytest.mark.asyncio
+async def test_request_rejects_unconfigured_target(monkeypatch) -> None:
+    from app.services import publication_service
+
+    monkeypatch.setattr(
+        publication_service,
+        "get_target_config",
+        lambda target: SimpleNamespace(is_configured=False, supports_rollback=True),
+    )
+    with pytest.raises(TargetNotConfigured, match="not configured"):
+        await request_publication(
+            _session(_FakeDb()), target=PublicationTarget.LOCAL, release_id=1, actor_id="a"
+        )
 
 
 @pytest.mark.asyncio
@@ -257,7 +369,7 @@ async def test_rollback_rejects_non_published() -> None:
     p = _pub(1, "local", PublicationStatus.FAILED.value)
     db.publications = [p]
     with pytest.raises(PublicationError, match="published"):
-        await rollback(db, 1, actor_id="a", reason="x")
+        await rollback(_session(db), 1, actor_id="a", reason="x")
 
 
 # ---------------------------------------------------------------------------
@@ -281,5 +393,31 @@ async def test_should_promote_false_when_superseded() -> None:
             return _LeaseResult()
         return _Result([p])
 
-    db.execute = _execute
-    assert await should_promote(db, 1) is False
+    setattr(db, "execute", _execute)
+    assert await should_promote(_session(db), 1) is False
+
+
+def test_redacted_targets_declares_supports_rollback() -> None:
+    from app.services.publication_targets import redacted_targets
+
+    by_target = {entry["target"]: entry for entry in redacted_targets()}
+    assert by_target["local"]["supports_rollback"] is True
+    assert by_target["github_pages"]["supports_rollback"] is False
+    assert by_target["cloudflare_pages"]["supports_rollback"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["github_pages", "cloudflare_pages"])
+async def test_rollback_rejects_unsupported_remote_targets(target: str) -> None:
+    db = _FakeDb()
+    previous = _pub(1, target, PublicationStatus.PUBLISHED.value)
+    previous.remote_id = "deploy:1"
+    current = _pub(2, target, PublicationStatus.PUBLISHED.value)
+    current.remote_id = "deploy:2"
+    current.previous_publication_id = 1
+    db.publications = [previous, current]
+    db.leases[target] = SimpleNamespace(
+        target=target, latest_publication_id=2, current_publication_id=2
+    )
+    with pytest.raises(PublicationError, match="does not support rollback"):
+        await rollback(_session(db), 2, actor_id="a", reason="remote rollback check")

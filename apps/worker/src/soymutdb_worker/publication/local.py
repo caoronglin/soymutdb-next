@@ -32,7 +32,12 @@ class LocalAdapter:
         root = self._check_configured()
         version_dir = root / "releases" / f"{publication_id}"
         if version_dir.exists():
-            shutil.rmtree(version_dir)
+            try:
+                shutil.rmtree(version_dir)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"cannot clear stale publication staging directory {version_dir}: {exc}"
+                ) from exc
         version_dir.mkdir(parents=True, exist_ok=False)
         # Copy files first, then fsync directory + files.
         _copy_tree(artifact, version_dir)
@@ -45,6 +50,12 @@ class LocalAdapter:
         )
 
     def verify(self, deployment: DeploymentRef) -> ValidationEvidence:
+        # ``artifact_path`` is optional on the record: a deployment that only
+        # carries a remote reference has nothing to verify on disk. The local
+        # adapter always writes it, so a missing value is a broken record
+        # rather than a silent pass.
+        if deployment.artifact_path is None:
+            raise RuntimeError("local deployment record carries no artifact path")
         artifact = Path(deployment.artifact_path)
         return verify_manifest(artifact, deployment.manifest_digest)
 
@@ -61,11 +72,19 @@ class LocalAdapter:
         os.replace(current_tmp, current)
         return str(version_dir)
 
-    def rollback(self, remote_id: str) -> str:
+    def rollback(self, remote_id: str, manifest_digest: str | None = None) -> str:
         root = self._check_configured()
-        target = Path(remote_id)
+        target = Path(remote_id).resolve()
+        releases_root = (root / "releases").resolve()
+        if not target.is_relative_to(releases_root) or target == releases_root:
+            raise RuntimeError("rollback target escapes the local publication root")
         if not target.is_dir():
             raise RuntimeError(f"rollback target not found: {remote_id}")
+        if not manifest_digest:
+            raise RuntimeError("rollback target has no verified manifest digest")
+        evidence = verify_manifest(target, manifest_digest)
+        if not evidence.ok:
+            raise RuntimeError(f"rollback target failed verification: {evidence.error}")
         current = root / "current"
         current_tmp = root / ".current.tmp"
         if current_tmp.exists() or current_tmp.is_symlink():
@@ -94,7 +113,11 @@ def _copy_tree(src: Path, dst: Path) -> None:
 def _fsync_tree(root: Path) -> None:
     for item in root.rglob("*"):
         if item.is_file():
-            with open(item, "rb") as fh:
+            try:
+                handle = open(item, "rb")
+            except OSError as exc:
+                raise RuntimeError(f"cannot fsync staged file {item}: {exc}") from exc
+            with handle as fh:
                 os.fsync(fh.fileno())
     # fsync the directories themselves so the entries are durable.
     for dirpath in sorted([p for p in root.rglob("*") if p.is_dir()], reverse=True):

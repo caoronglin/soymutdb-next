@@ -81,17 +81,23 @@ ANALYSES_BUCKET = get_setting("S3_ANALYSES_BUCKET", "analyses")
 # Configuration / limits
 # ---------------------------------------------------------------------------
 
-FASTP_MAX_RUNTIME = int(get_setting("FASTP_MAX_RUNTIME", "600"))  # seconds
-FASTP_MAX_OUTPUT_SIZE = int(
-    get_setting("FASTP_MAX_OUTPUT_SIZE", str(1024 * 1024 * 1024))  # 1 GB
-)
-FASTP_MAX_MEMORY_MB = int(get_setting("FASTP_MAX_MEMORY_MB", "4096"))
-MAX_ANALYSIS_INPUT_SIZE = int(
-    get_setting("ANALYSIS_MAX_INPUT_SIZE", str(500 * 1024 * 1024))
-)
+
+def _configured_int(name: str, default: int) -> int:
+    """Read an integer setting, naming the invalid variable on failure."""
+    raw = get_setting(name, str(default))
+    try:
+        return int(raw)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{name} must be an integer, got {raw!r}") from exc
+
+
+FASTP_MAX_RUNTIME = _configured_int("FASTP_MAX_RUNTIME", 600)  # seconds
+FASTP_MAX_OUTPUT_SIZE = _configured_int("FASTP_MAX_OUTPUT_SIZE", 1024 * 1024 * 1024)  # 1 GB
+FASTP_MAX_MEMORY_MB = _configured_int("FASTP_MAX_MEMORY_MB", 4096)
+MAX_ANALYSIS_INPUT_SIZE = _configured_int("ANALYSIS_MAX_INPUT_SIZE", 500 * 1024 * 1024)
 #: A fastp.json report should stay far below this; cap parsing to avoid
 #: pathological files (RLIMIT_FSIZE already caps the raw output).
-FASTP_MAX_JSON_SIZE = int(get_setting("FASTP_MAX_JSON_SIZE", str(64 * 1024 * 1024)))
+FASTP_MAX_JSON_SIZE = _configured_int("FASTP_MAX_JSON_SIZE", 64 * 1024 * 1024)
 
 #: Max characters of error text persisted to ``analysis_jobs.error_message``.
 MAX_ERROR_LENGTH = 4000
@@ -213,9 +219,7 @@ def validate_remote_input(s3: Any, object_key: str) -> AnalysisInputDeclaration:
     if not content_type or content_type != declared_type:
         raise ValueError("analysis input MIME does not match its signed declaration")
     try:
-        checksum = base64.b64decode(
-            str(response.get("ChecksumSHA256")), validate=True
-        )
+        checksum = base64.b64decode(str(response.get("ChecksumSHA256")), validate=True)
     except (binascii.Error, ValueError) as exc:
         raise ValueError("analysis input is missing a valid SHA-256 checksum") from exc
     if len(checksum) != 32:
@@ -267,14 +271,12 @@ def _set_subprocess_limits() -> None:
     mem_bytes = FASTP_MAX_MEMORY_MB * 1024 * 1024
     try:
         resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
-    except (ValueError, OSError):
-        pass  # May not be supported on all platforms
+    except ValueError, OSError:
+        logger.warning("Unable to set fastp child memory limit")
     try:
-        resource.setrlimit(
-            resource.RLIMIT_FSIZE, (FASTP_MAX_OUTPUT_SIZE, FASTP_MAX_OUTPUT_SIZE)
-        )
-    except (ValueError, OSError):
-        pass
+        resource.setrlimit(resource.RLIMIT_FSIZE, (FASTP_MAX_OUTPUT_SIZE, FASTP_MAX_OUTPUT_SIZE))
+    except ValueError, OSError:
+        logger.warning("Unable to set fastp child output-size limit")
 
 
 def build_fastp_command(
@@ -342,13 +344,9 @@ def run_fastp_command(
         shell=False,
     )
     if result.returncode != 0:
-        stderr_scrubbed = sanitize_error_message(
-            result.stderr or f"exit code {result.returncode}"
-        )
+        stderr_scrubbed = sanitize_error_message(result.stderr or f"exit code {result.returncode}")
         logger.error("fastp failed (rc=%d): %s", result.returncode, stderr_scrubbed)
-        raise RuntimeError(
-            f"fastp execution failed (rc={result.returncode}): {stderr_scrubbed}"
-        )
+        raise RuntimeError(f"fastp execution failed (rc={result.returncode}): {stderr_scrubbed}")
 
 
 # ---------------------------------------------------------------------------
@@ -367,13 +365,24 @@ def parse_fastp_json(path: Path) -> dict[str, Any]:
     ``q30_rate`` and ``duplication`` (duplication is only computed by fastp
     before filtering); ``output`` carries the uploaded object keys.
     """
-    if path.stat().st_size > FASTP_MAX_JSON_SIZE:
-        raise RuntimeError(
-            f"fastp.json exceeds the {FASTP_MAX_JSON_SIZE}-byte parsing cap"
-        )
-    with open(path) as f:
-        data = json.load(f)
-    summary = data.get("summary") or data
+    try:
+        if path.stat().st_size > FASTP_MAX_JSON_SIZE:
+            raise RuntimeError(f"fastp.json exceeds the {FASTP_MAX_JSON_SIZE}-byte parsing cap")
+        with path.open(encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("fastp.json is not valid JSON") from exc
+    except UnicodeError as exc:
+        raise RuntimeError("fastp.json is not valid UTF-8") from exc
+    except OSError as exc:
+        raise RuntimeError("fastp.json could not be read") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError("fastp.json must contain a JSON object")
+    summary = data.get("summary")
+    if summary is None:
+        summary = data
+    if not isinstance(summary, dict):
+        raise RuntimeError("fastp.json summary must be a JSON object")
 
     def _stats(block: dict) -> dict[str, Any]:
         return {
@@ -447,9 +456,7 @@ def run_fastp(
         p = job_payload.payload
         analysis_type = str(p.get("analysis_type", "fastp"))
         if analysis_type != "fastp":
-            raise ValueError(
-                f"analysis_type {analysis_type!r} is not handled by run_fastp"
-            )
+            raise ValueError(f"analysis_type {analysis_type!r} is not handled by run_fastp")
         user_id = p.get("user_id")
         if not isinstance(user_id, str) or not user_id:
             raise ValueError("analysis payload requires a user_id")
@@ -544,9 +551,7 @@ def run_fastp(
 
             # ── Persist summary + mark succeeded (guarded, one tx) ────────
             with get_db() as session:
-                AnalysisJobStore(session).mark_succeeded(
-                    job_id, result_summary=summary
-                )
+                AnalysisJobStore(session).mark_succeeded(job_id, result_summary=summary)
 
             # In-app + optional desktop notification (D2); anonymous jobs
             # (no user_id) are skipped internally.
@@ -563,11 +568,7 @@ def run_fastp(
 
     except Exception as e:
         raw_storage_error = isinstance(e, ANALYSIS_STORAGE_EXCEPTIONS)
-        error_text = (
-            ANALYSIS_STORAGE_ERROR
-            if raw_storage_error
-            else sanitize_error_message(str(e))
-        )
+        error_text = ANALYSIS_STORAGE_ERROR if raw_storage_error else sanitize_error_message(str(e))
         logger.error("fastp job %s failed: %s", job_id, error_text)
         try:
             with get_db() as session:

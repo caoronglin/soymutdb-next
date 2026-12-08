@@ -184,6 +184,10 @@ python3 scripts/check_api_client_base_path.py
 step "Admin transport and session boundary"
 python3 scripts/check_admin_content_architecture.py
 
+step "MVU and frontend/backend isolation architecture"
+python3 scripts/check_mvu_architecture.py --self-test
+python3 scripts/check_mvu_architecture.py
+
 if [[ "${SOYMUTDB_CI_SKIP_CONTRACT:-0}" != "1" ]]; then
   step "API client contract"
   pnpm --filter @soymutdb/api-client check:contract

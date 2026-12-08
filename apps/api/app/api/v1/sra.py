@@ -20,6 +20,7 @@ Bundled fixtures are served only when the deployment sets
 ``SOYMUTDB_DEMO_FIXTURES_ENABLED=true`` *and* the request is for the fixture's
 own accession; responses are labelled ``source="demo"``.
 """
+
 from __future__ import annotations
 
 import csv
@@ -77,9 +78,7 @@ def _enrich_run(run: dict[str, str], accession: str) -> dict[str, str]:
 async def _fetch_run_from_ncbi(accession: str) -> dict[str, Any] | None:
     """Fetch run metadata from NCBI; return None on any failure."""
     try:
-        async with httpx.AsyncClient(
-            timeout=_TIMEOUT, follow_redirects=True
-        ) as client:
+        async with httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=True) as client:
             resp = await client.get(_RUNINFO_URL, params={"acc": accession})
             resp.raise_for_status()
         row = _parse_runinfo_csv(resp.text)
@@ -87,7 +86,7 @@ async def _fetch_run_from_ncbi(accession: str) -> dict[str, Any] | None:
             return None
         return _enrich_run(row, accession)
     except Exception as exc:
-        logger.warning("sra_fetch_failed", accession=accession, error=str(exc))
+        logger.warning("sra_fetch_failed accession=%s error=%s", accession, exc)
         return None
 
 
@@ -95,8 +94,12 @@ async def _fetch_run_from_ncbi(accession: str) -> dict[str, Any] | None:
 async def get_sra_run(accession: str) -> dict[str, Any]:
     """Return JSON metadata for an SRA run accession (SRR/DRR/ERR).
 
-    Results are cached in Redis for 1 hour.  On network failure a sensible
-    fallback object is returned so the UI can still render.
+    Results are cached in Redis for 1 hour.
+
+    No-fabrication contract: when the live NCBI fetch fails this endpoint
+    answers ``503`` and never a synthesised record. The only non-live answer is
+    the bundled demo fixture, served solely for its own accession when
+    ``SOYMUTDB_DEMO_FIXTURES_ENABLED`` is on, and labelled ``source="demo"``.
     """
     accession = accession.strip().upper()
     if not accession or len(accession) < 6:
@@ -109,11 +112,16 @@ async def get_sra_run(accession: str) -> dict[str, Any]:
         cached = await redis.get(_cache_key(accession))
         if cached:
             try:
-                return json.loads(cached)
-            except (json.JSONDecodeError, TypeError):
+                decoded = json.loads(cached)
+            except json.JSONDecodeError, TypeError:
                 pass  # corrupt cache entry — fall through
+            else:
+                # The endpoint answers with an object; a cached entry that
+                # parses to anything else is corrupt, not a record.
+                if isinstance(decoded, dict):
+                    return decoded
     except Exception:
-        logger.debug("sra_redis_unavailable", accession=accession)
+        logger.debug("sra_redis_unavailable accession=%s", accession)
 
     # 2. Fetch live from NCBI
     live = await _fetch_run_from_ncbi(accession)

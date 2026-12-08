@@ -57,9 +57,7 @@ def test_stage_populates_publication_id_and_artifact_url(tmp_path: Path) -> None
     ref = _adapter().stage(42, artifact)
 
     assert ref.metadata["publication_id"] == "42"
-    assert ref.metadata["artifact_url"].startswith(
-        "https://artifacts.example/soymutdb/42/"
-    )
+    assert ref.metadata["artifact_url"].startswith("https://artifacts.example/soymutdb/42/")
     assert ref.metadata["artifact_url"].endswith(".tar.gz")
     # The digest in the URL is the same one the workflow is asked to verify.
     assert ref.manifest_digest in ref.metadata["artifact_url"]
@@ -109,12 +107,10 @@ def test_promote_dispatches_the_staged_identity(tmp_path: Path) -> None:
     def _get(url: str, *, headers: dict) -> dict:
         return runs.pop(0)
 
-    with mock.patch(
-        "soymutdb_worker.publication.github_pages.post_json", _post
-    ), mock.patch(
-        "soymutdb_worker.publication.github_pages.request_json", _get
-    ), mock.patch(
-        "soymutdb_worker.publication.github_pages.time.sleep", lambda _s: None
+    with (
+        mock.patch("soymutdb_worker.publication.github_pages.post_json", _post),
+        mock.patch("soymutdb_worker.publication.github_pages.request_json", _get),
+        mock.patch("soymutdb_worker.publication.github_pages.time.sleep", lambda _s: None),
     ):
         remote_id = adapter.promote(ref)
 
@@ -132,15 +128,15 @@ def test_promote_fails_loudly_when_the_workflow_fails(tmp_path: Path) -> None:
     adapter = _adapter()
     ref = adapter.stage(42, artifact)
 
-    with mock.patch(
-        "soymutdb_worker.publication.github_pages.post_json", lambda *a, **k: {}
-    ), mock.patch(
-        "soymutdb_worker.publication.github_pages.request_json",
-        lambda *a, **k: {
-            "workflow_runs": [{"id": 1, "status": "completed", "conclusion": "failure"}]
-        },
-    ), mock.patch(
-        "soymutdb_worker.publication.github_pages.time.sleep", lambda _s: None
+    with (
+        mock.patch("soymutdb_worker.publication.github_pages.post_json", lambda *a, **k: {}),
+        mock.patch(
+            "soymutdb_worker.publication.github_pages.request_json",
+            lambda *a, **k: {
+                "workflow_runs": [{"id": 1, "status": "completed", "conclusion": "failure"}]
+            },
+        ),
+        mock.patch("soymutdb_worker.publication.github_pages.time.sleep", lambda _s: None),
     ):
         with pytest.raises(RuntimeError, match="concluded failure"):
             adapter.promote(ref)
@@ -171,9 +167,15 @@ class _RecordingStore:
             return True
         return not self._promote_after_stage
 
-    def record_published(self, publication_id: int, **kwargs: Any) -> bool:
+    def promote(
+        self,
+        publication_id: int,
+        promote_remote,
+        evidence: dict | None = None,
+    ) -> bool:
+        remote_id = promote_remote()
         self.transitions.append((publication_id, "published"))
-        self.published_kwargs = kwargs
+        self.published_kwargs = {"remote_id": remote_id, "evidence": evidence}
         return True
 
 
@@ -203,10 +205,12 @@ class _StubAdapter:
 def _run(kwargs: dict[str, Any], store: _RecordingStore, adapter: _StubAdapter):
     import soymutdb_worker.tasks.static_publish_impl as impl
 
-    with mock.patch.object(impl, "PublicationStateStore", lambda: store), mock.patch.object(
-        impl, "get_adapter", lambda target: adapter
-    ), mock.patch.object(
-        impl, "build_static_tree", lambda **kw: (Path("/tmp/artifact"), "d" * 64)
+    with (
+        mock.patch.object(impl, "PublicationStateStore", lambda: store),
+        mock.patch.object(impl, "get_adapter", lambda target: adapter),
+        mock.patch.object(
+            impl, "build_static_tree", lambda **kw: (Path("/tmp/artifact"), "d" * 64)
+        ),
     ):
         return impl.run_publication(kwargs)
 
@@ -255,12 +259,11 @@ def test_a_publication_without_build_output_is_recorded_as_failed() -> None:
     store = _RecordingStore(promote_after_stage=False)
     adapter = _StubAdapter()
 
-    with mock.patch.object(impl, "PublicationStateStore", lambda: store), mock.patch.object(
-        impl, "get_adapter", lambda target: adapter
+    with (
+        mock.patch.object(impl, "PublicationStateStore", lambda: store),
+        mock.patch.object(impl, "get_adapter", lambda target: adapter),
     ):
-        result = impl.run_publication(
-            {"publication_id": 2, "target": "local", "release_id": 1}
-        )
+        result = impl.run_publication({"publication_id": 2, "target": "local", "release_id": 1})
 
     assert result["status"] == "failed"
     assert "build output" in result["error"]
@@ -297,9 +300,7 @@ def test_cloudflare_upload_sends_real_file_bytes(tmp_path: Path) -> None:
 
     artifact = _artifact(tmp_path / "cf")
     marker = "UNIQUE-ARTIFACT-BYTES-12345"
-    (artifact / "index.html").write_text(
-        f"<!doctype html><html>{marker}</html>", "utf-8"
-    )
+    (artifact / "index.html").write_text(f"<!doctype html><html>{marker}</html>", "utf-8")
     files = cf._collect_files(artifact)
 
     captured: dict[str, Any] = {}

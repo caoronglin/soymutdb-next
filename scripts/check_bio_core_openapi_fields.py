@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Per-endpoint field ledger: OpenAPI snapshot == Pydantic model == kernel keys.
+"""Per-endpoint field ledger: OpenAPI snapshot == Pydantic model == engine keys.
 
 ``GET /tools/sequence/capabilities`` advertises ``programs``, the compute
 operations a client may call.  The bytes say something narrower than the spec
@@ -44,9 +43,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +56,7 @@ SCHEMA_PY = ROOT / "apps/api/app/schemas/sequence_tools.py"
 SEQUENCE_SERVICE_PY = ROOT / "apps/api/app/services/sequence_tools_service.py"
 OVERLAP_SERVICE_PY = ROOT / "apps/api/app/services/interval_overlap_service.py"
 BINDINGS_RS = ROOT / "packages/bio-core/src/bindings.rs"
+BIO_PYTHON_ENGINE_PY = ROOT / "apps/api/app/services/bio_python_engine.py"
 
 PREFIX = "/api/v1"
 
@@ -113,34 +115,151 @@ PYTHON_OWNED: dict[str, dict[str, str]] = {
 }
 
 # One row per advertised compute/format endpoint.
-#   label, path, Pydantic response model, kernel binding, body shaping,
-#   service file that shapes the body.
-# Shaping tells the guard how the service turns kernel output into the model:
-#   scalar  -> one kernel string/number becomes one response field
-#   list    -> kernel returns Vec<dict>; the model names the item fields
-#   call    -> ``Model(**raw, ...)``; kernel dict keys are the field source
+#   label, path, Pydantic response model, engine binding, body shaping,
+#   service file that shapes the body, engine source that emits the keys.
+# Shaping tells the guard how the service turns engine output into the model:
+#   scalar  -> one engine string/number becomes one response field
+#   list    -> engine returns Vec<dict>; the model names the item fields
+#   call    -> ``Model(**raw, ...)``; engine dict keys are the field source
 #   explicit-> the service reads keys one by one off ``raw``
 #   count   -> the validator returns a bare integer
 #   overlap -> per-region dicts assembled from two Rust files
-ENDPOINTS: tuple[tuple[str, str, str, str, str, Path], ...] = (
-    ("sequence/reverse-complement", "/tools/sequence/reverse-complement",
-     "ReverseComplementResponse", "reverse_complement", "scalar", SEQUENCE_SERVICE_PY),
-    ("sequence/match", "/tools/sequence/match",
-     "SequenceMatchResponse", "find_matches", "list", SEQUENCE_SERVICE_PY),
-    ("sequence/align", "/tools/sequence/align",
-     "SequenceAlignResponse", "align_pairwise", "call", SEQUENCE_SERVICE_PY),
-    ("sequence/stats", "/tools/sequence/stats",
-     "SequenceStatsResponse", "sequence_statistics", "call", SEQUENCE_SERVICE_PY),
-    ("sequence/orfs", "/tools/sequence/orfs",
-     "OrfResponse", "find_orfs", "list", SEQUENCE_SERVICE_PY),
-    ("sequence/translate", "/tools/sequence/translate",
-     "TranslateResponse", "translate_sequence", "call", SEQUENCE_SERVICE_PY),
-    ("sequence/kmers", "/tools/sequence/kmers",
-     "KmerResponse", "kmer_counts", "explicit", SEQUENCE_SERVICE_PY),
-    ("sequence/inspect", "/tools/sequence/inspect",
-     "FormatInspectResponse", "validate_fasta", "count", SEQUENCE_SERVICE_PY),
-    ("intervals/overlap", "/tools/intervals/overlap",
-     "OverlapResponse", "overlap_intervals", "overlap", OVERLAP_SERVICE_PY),
+ENDPOINTS: tuple[tuple[str, str, str, str, str, Path, Path], ...] = (
+    (
+        "sequence/reverse-complement",
+        "/tools/sequence/reverse-complement",
+        "ReverseComplementResponse",
+        "reverse_complement",
+        "scalar",
+        SEQUENCE_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "sequence/match",
+        "/tools/sequence/match",
+        "SequenceMatchResponse",
+        "find_matches",
+        "list",
+        SEQUENCE_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "sequence/align",
+        "/tools/sequence/align",
+        "SequenceAlignResponse",
+        "align_pairwise",
+        "call",
+        SEQUENCE_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "sequence/stats",
+        "/tools/sequence/stats",
+        "SequenceStatsResponse",
+        "sequence_statistics",
+        "call",
+        SEQUENCE_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "sequence/orfs",
+        "/tools/sequence/orfs",
+        "OrfResponse",
+        "find_orfs",
+        "list",
+        SEQUENCE_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "sequence/translate",
+        "/tools/sequence/translate",
+        "TranslateResponse",
+        "translate_sequence",
+        "call",
+        SEQUENCE_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "sequence/kmers",
+        "/tools/sequence/kmers",
+        "KmerResponse",
+        "kmer_counts",
+        "explicit",
+        SEQUENCE_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "sequence/inspect",
+        "/tools/sequence/inspect",
+        "FormatInspectResponse",
+        "validate_fasta",
+        "count",
+        SEQUENCE_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "intervals/overlap",
+        "/tools/intervals/overlap",
+        "OverlapResponse",
+        "overlap_intervals",
+        "overlap",
+        OVERLAP_SERVICE_PY,
+        BINDINGS_RS,
+    ),
+    (
+        "sequence/convert",
+        "/tools/sequence/convert",
+        "ConvertFormatResponse",
+        "convert_format",
+        "call",
+        SEQUENCE_SERVICE_PY,
+        BIO_PYTHON_ENGINE_PY,
+    ),
+    (
+        "sequence/restriction-sites",
+        "/tools/sequence/restriction-sites",
+        "RestrictionResponse",
+        "restriction_sites",
+        "explicit",
+        SEQUENCE_SERVICE_PY,
+        BIO_PYTHON_ENGINE_PY,
+    ),
+    (
+        "sequence/protein-properties",
+        "/tools/sequence/protein-properties",
+        "ProteinPropertiesResponse",
+        "protein_properties",
+        "call",
+        SEQUENCE_SERVICE_PY,
+        BIO_PYTHON_ENGINE_PY,
+    ),
+    (
+        "sequence/melting-temp",
+        "/tools/sequence/melting-temp",
+        "MeltingTempResponse",
+        "melting_temp",
+        "call",
+        SEQUENCE_SERVICE_PY,
+        BIO_PYTHON_ENGINE_PY,
+    ),
+    (
+        "sequence/multiple-alignment",
+        "/tools/sequence/multiple-alignment",
+        "MultipleAlignmentResponse",
+        "multiple_alignment",
+        "call",
+        SEQUENCE_SERVICE_PY,
+        BIO_PYTHON_ENGINE_PY,
+    ),
+    (
+        "sequence/tree",
+        "/tools/sequence/tree",
+        "TreeResponse",
+        "neighbor_joining_tree",
+        "call",
+        SEQUENCE_SERVICE_PY,
+        BIO_PYTHON_ENGINE_PY,
+    ),
 )
 
 #: Nested item model per response model, for the list-shaped endpoints.
@@ -149,6 +268,13 @@ ITEM_MODELS: dict[str, str] = {
     "OrfResponse": "OrfCandidate",
     "KmerResponse": "KmerItem",
     "OverlapResponse": "OverlapQueryResult",
+    "RestrictionResponse": "RestrictionEnzymeResult",
+}
+
+#: Nested dict literals emitted by the Python engine: item model ->
+#: (function name, list variable passed to ``append``).
+PYTHON_ITEM_DICTS: dict[str, tuple[str, str]] = {
+    "RestrictionEnzymeResult": ("restriction_sites", "results"),
 }
 
 #: Endpoints whose response is a single kernel value, not a dict.
@@ -190,7 +316,7 @@ def served_paths(doc: dict) -> set[str]:
     for path, entry in doc["paths"].items():
         if not path.startswith(PREFIX + "/"):
             continue
-        relative = path[len(PREFIX) + 1:]
+        relative = path[len(PREFIX) + 1 :]
         if not relative.startswith(ROSTER_PREFIXES):
             continue
         if set(entry) == {"get"}:
@@ -204,7 +330,9 @@ def served_paths(doc: dict) -> set[str]:
 
 def pydantic_fields(schema_py: str, model: str) -> set[str]:
     match = re.search(
-        rf"^class {model}\(BaseModel\):\n(.*?)(?=^class |\Z)", schema_py, re.M | re.S
+        rf"^class {model}\(BaseModel\):\n(.*?)(?=^class |\Z)",
+        schema_py,
+        re.MULTILINE | re.DOTALL,
     )
     if match is None:
         raise ValueError(f"{model}: Pydantic model not found")
@@ -222,7 +350,7 @@ def pydantic_programs(schema_py: str) -> list[str]:
     match = re.search(
         r"programs:\s*list\[str\]\s*=\s*Field\(\s*default_factory=lambda:\s*\[(.*?)\]\s*\)",
         schema_py,
-        re.S,
+        re.DOTALL,
     )
     if match is None:
         raise ValueError("programs: Pydantic default list not found")
@@ -235,7 +363,9 @@ def pydantic_programs(schema_py: str) -> list[str]:
 
 
 def kernel_binding_body(bindings_rs: str, function: str) -> str:
-    match = re.search(rf"^fn {function}\(.*?^\}}\n", bindings_rs, re.M | re.S)
+    match = re.search(
+        rf"^fn {function}\(.*?^\}}\n", bindings_rs, re.MULTILINE | re.DOTALL
+    )
     if match is None:
         raise ValueError(f"{function}: kernel binding not found")
     return match.group(0)
@@ -256,7 +386,7 @@ def kernel_keys(bindings_rs: str, function: str) -> set[str]:
 
 
 def hit_dict_keys(bindings_rs: str) -> set[str]:
-    match = re.search(r"fn hit_dict\b.*?^\}\n", bindings_rs, re.M | re.S)
+    match = re.search(r"fn hit_dict\b.*?^\}\n", bindings_rs, re.MULTILINE | re.DOTALL)
     if match is None:
         raise ValueError("hit_dict: shared kernel hit dict not found")
     keys = set(re.findall(r'set_item\(\s*"([a-z][a-z0-9_]*)"', match.group(0)))
@@ -268,6 +398,67 @@ def hit_dict_keys(bindings_rs: str) -> set[str]:
 def orf_dict_keys(bindings_rs: str) -> set[str]:
     """Keys of one ORF dict; ``find_orfs`` builds them inline, not via a helper."""
     return kernel_keys(bindings_rs, "find_orfs")
+
+
+def _python_function(source: str, function: str) -> ast.FunctionDef:
+    tree = ast.parse(source)
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == function:
+            return node
+    raise ValueError(f"{function}: Python engine function not found")
+
+
+def _function_body_nodes(function: ast.FunctionDef) -> Iterator[ast.AST]:
+    """Yield a function body without descending into nested scopes."""
+    pending: list[ast.AST] = list(function.body)
+    while pending:
+        node = pending.pop()
+        yield node
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+        ):
+            continue
+        pending.extend(ast.iter_child_nodes(node))
+
+
+def _dict_keys(node: ast.Dict) -> set[str]:
+    keys: set[str] = set()
+    for key in node.keys:
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+            raise TypeError("Python engine dict has a non-literal key")
+        keys.add(key.value)
+    return keys
+
+
+def python_engine_keys(source: str, function: str) -> set[str]:
+    """Literal keys returned by one Python-engine function."""
+    keys: set[str] = set()
+    for node in _function_body_nodes(_python_function(source, function)):
+        if isinstance(node, ast.Return) and isinstance(node.value, ast.Dict):
+            keys.update(_dict_keys(node.value))
+    if not keys:
+        raise ValueError(f"{function}: Python engine returns no literal dict keys")
+    return keys
+
+
+def python_engine_item_keys(source: str, function: str, target: str) -> set[str]:
+    """Literal keys in dicts appended to one Python-engine result list."""
+    keys: set[str] = set()
+    for node in _function_body_nodes(_python_function(source, function)):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        append = node.func
+        if (
+            isinstance(append, ast.Attribute)
+            and append.attr == "append"
+            and isinstance(append.value, ast.Name)
+            and append.value.id == target
+            and isinstance(node.args[0], ast.Dict)
+        ):
+            keys.update(_dict_keys(node.args[0]))
+    if not keys:
+        raise ValueError(f"{function}: no literal dict appended to {target}")
+    return keys
 
 
 def overlap_kernel_keys(bindings_rs: str) -> set[str]:
@@ -331,7 +522,8 @@ def check(sources: dict[str, str]) -> list[str]:
         orf_keys = orf_dict_keys(bindings)
         overlap_keys = overlap_kernel_keys(bindings)
         overlap_hits = overlap_hit_keys(bindings)
-    except (KeyError, ValueError, json.JSONDecodeError) as exc:
+        python_source = sources[str(BIO_PYTHON_ENGINE_PY)]
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         return [f"cannot read a source: {exc}"]
 
     # 1. programs must name exactly the compute paths the document serves.
@@ -340,6 +532,15 @@ def check(sources: dict[str, str]) -> list[str]:
     except ValueError as exc:
         return [str(exc)]
     served = served_paths(doc)
+    covered = {path.lstrip("/") for _, path, *_ in ENDPOINTS}
+    for name in sorted(served - covered):
+        errors.append(
+            _fail(
+                f"ledger {name!r}",
+                "served and schematised under /tools but absent from ENDPOINTS, "
+                "so its response fields are not compared with the engine",
+            )
+        )
     # programs name the segment after the router prefix ("kmers",
     # "reverse-complement"), which is what a client appends to /tools/sequence/.
     # Everything else drops the ``tools/`` router prefix only, so
@@ -364,17 +565,27 @@ def check(sources: dict[str, str]) -> list[str]:
             )
         for name in sorted(set(advertised) - served):
             errors.append(
-                _fail(f"program {name!r}", "advertised in programs but no such path is served")
+                _fail(
+                    f"program {name!r}",
+                    "advertised in programs but no such path is served",
+                )
             )
 
     # 2. Per endpoint: OpenAPI == Pydantic, and every unowned field has a kernel key.
-    for label, path, model, binding, shaping, service_path in ENDPOINTS:
+    for label, path, model, binding, shaping, service_path, engine_path in ENDPOINTS:
         try:
             oa_model = openapi_response_schema(doc, path)
             oa = openapi_fields(doc, oa_model)
             py = pydantic_fields(schema_py, model)
-            kernel_set = overlap_keys if shaping == "overlap" else kernel_keys(bindings, binding)
-        except (KeyError, ValueError) as exc:
+            if engine_path == BINDINGS_RS:
+                kernel_set = (
+                    overlap_keys
+                    if shaping == "overlap"
+                    else kernel_keys(bindings, binding)
+                )
+            else:
+                kernel_set = python_engine_keys(sources[str(engine_path)], binding)
+        except (KeyError, TypeError, ValueError) as exc:
             errors.append(_fail(label, f"cannot read one side: {exc}"))
             continue
         if not oa or not py:
@@ -382,7 +593,7 @@ def check(sources: dict[str, str]) -> list[str]:
             continue
         if not kernel_set and shaping in {"call", "explicit"}:
             errors.append(
-                _fail(label, "the kernel emits no dict keys for a dict-shaped response")
+                _fail(label, "the engine emits no dict keys for a dict-shaped response")
             )
             continue
 
@@ -411,8 +622,8 @@ def check(sources: dict[str, str]) -> list[str]:
                 errors.append(
                     _fail(
                         label,
-                        f"response field {name!r} has no kernel key behind it "
-                        f"(kernel emits {sorted(kernel_set)}) and is not declared "
+                        f"response field {name!r} has no engine key behind it "
+                        f"(engine emits {sorted(kernel_set)}) and is not declared "
                         "as Python-owned; the service would have to invent it",
                     )
                 )
@@ -445,7 +656,7 @@ def check(sources: dict[str, str]) -> list[str]:
             try:
                 item_fields = pydantic_fields(schema_py, item_model)
                 oa_item = openapi_fields(doc, item_model)
-            except (KeyError, ValueError) as exc:
+            except (KeyError, TypeError, ValueError) as exc:
                 errors.append(_fail(f"{label} item", str(exc)))
                 continue
             for name in sorted(oa_item ^ item_fields):
@@ -463,14 +674,19 @@ def check(sources: dict[str, str]) -> list[str]:
                 # A k-mer item is a (kmer, count) tuple in the FFI, not a dict,
                 # so the two names are the only keys it can carry.
                 "KmerItem": {"kmer", "count"},
-            }[item_model]
+            }.get(item_model)
+            if item_model in PYTHON_ITEM_DICTS:
+                function, target = PYTHON_ITEM_DICTS[item_model]
+                item_kernel = python_engine_item_keys(python_source, function, target)
+            if item_kernel is None:
+                raise ValueError(f"{item_model}: no item key source declared")
             for name in sorted(item_fields - item_kernel):
                 if _owned(item_model, name) is None:
                     errors.append(
                         _fail(
                             f"{label} item {item_model}",
-                            f"item field {name!r} has no kernel key behind it "
-                            f"(kernel emits {sorted(item_kernel)})",
+                            f"item field {name!r} has no engine key behind it "
+                            f"(engine emits {sorted(item_kernel)})",
                         )
                     )
 
@@ -499,6 +715,7 @@ def load_sources() -> dict[str, str]:
             SEQUENCE_SERVICE_PY,
             OVERLAP_SERVICE_PY,
             BINDINGS_RS,
+            BIO_PYTHON_ENGINE_PY,
         )
     }
 
@@ -525,7 +742,11 @@ def self_test() -> int:
     # The clean tree must reproduce KNOWN_DRIFT exactly: a drift that was fixed
     # but left behind here, or a new one hiding among them, both turn red.
     clean = check(base)
-    missing = [f"{label}: {detail}" for label, detail in KNOWN_DRIFT if f"{label}: {detail}" not in clean]
+    missing = [
+        f"{label}: {detail}"
+        for label, detail in KNOWN_DRIFT
+        if f"{label}: {detail}" not in clean
+    ]
     if missing:
         for entry in missing:
             print(f"FAIL self-test: baseline entry no longer reproduces: {entry}")
@@ -585,7 +806,19 @@ def self_test() -> int:
             "",
         ),
         (
-            "an item field the kernel does not emit",
+            "rename a Python engine dict key",
+            str(BIO_PYTHON_ENGINE_PY),
+            '        "output": out.getvalue(),\n',
+            '        "output_text": out.getvalue(),\n',
+        ),
+        (
+            "Python engine renames a nested item key",
+            str(BIO_PYTHON_ENGINE_PY),
+            '                "site": sites_text,\n',
+            '                "recognition_site": sites_text,\n',
+        ),
+        (
+            "an item field the engine does not emit",
             str(SCHEMA_PY),
             "class KmerItem(BaseModel):\n    kmer: str\n    count: int\n",
             "class KmerItem(BaseModel):\n    kmer: str\n    count: int\n    phantom: int\n",
@@ -618,18 +851,30 @@ def self_test() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--self-test", action="store_true", help="prove drifts are caught")
+    parser.add_argument(
+        "--self-test", action="store_true", help="prove drifts are caught"
+    )
     args = parser.parse_args()
     if args.self_test:
         return self_test()
     errors = check(load_sources())
-    missing = [f"{label}: {detail}" for label, detail in KNOWN_DRIFT if f"{label}: {detail}" not in errors]
+    missing = [
+        f"{label}: {detail}"
+        for label, detail in KNOWN_DRIFT
+        if f"{label}: {detail}" not in errors
+    ]
     for entry in missing:
-        print(f"OPENAPI FIELD DRIFT (recorded, but not reproduced): {entry}", file=sys.stderr)
+        print(
+            f"OPENAPI FIELD DRIFT (recorded, but not reproduced): {entry}",
+            file=sys.stderr,
+        )
     for error in new_drift(errors):
         print(f"OPENAPI FIELD DRIFT: {error}", file=sys.stderr)
     if missing or new_drift(errors):
-        print("response fields disagree with the kernel they are built from", file=sys.stderr)
+        print(
+            "response fields disagree with the engine they are built from",
+            file=sys.stderr,
+        )
         return 1
     print("bio-core OpenAPI field ledger: PASS")
     return 0

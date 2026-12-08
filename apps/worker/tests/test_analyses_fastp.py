@@ -138,9 +138,16 @@ class FakeS3:
         self.downloads.append((bucket, key, local_path))
         if self.download_error is not None:
             raise self.download_error
-        Path(local_path).write_bytes(
-            self.download_payloads.get(key, FAKE_FASTQ_BYTES)
-        )
+        Path(local_path).write_bytes(self.download_payloads.get(key, FAKE_FASTQ_BYTES))
+
+
+def test_configured_integer_settings_name_invalid_values(monkeypatch) -> None:
+    monkeypatch.setattr(fastp_module, "get_setting", lambda name, default: "not-an-int")
+    with pytest.raises(RuntimeError, match="FASTP_MAX_RUNTIME must be an integer"):
+        fastp_module._configured_int("FASTP_MAX_RUNTIME", 600)
+
+    monkeypatch.setattr(fastp_module, "get_setting", lambda name, default: default)
+    assert fastp_module._configured_int("FASTP_MAX_RUNTIME", 600) == 600
 
 
 def test_oversized_input_is_rejected_before_download(monkeypatch):
@@ -222,11 +229,12 @@ def _payload(
     user_id: str | None = None,
 ) -> dict:
     job_id = job_id or str(uuid.uuid4())
+    payload_job_id = uuid.UUID(job_id)
     user_id = user_id or str(uuid.uuid4())
     now = datetime.now(UTC)
     keys = input_objects if input_objects is not None else [_input_key(user_id)]
     p = JobPayload(
-        job_id=job_id,
+        job_id=payload_job_id,
         task_name=task_name,
         payload={
             "job_id": job_id,
@@ -269,6 +277,7 @@ def _monkeypatch_environment(
     stderr: str = "",
     raise_timeout: bool = False,
     json_fixture: dict | None = None,
+    json_report: str | None = None,
     fastp_missing: bool = False,
 ) -> dict:
     """Wire fakes for S3, DB and the fastp subprocess."""
@@ -286,9 +295,7 @@ def _monkeypatch_environment(
     if fastp_missing:
         monkeypatch.setattr(fastp_module.shutil, "which", lambda name: None)
     else:
-        monkeypatch.setattr(
-            fastp_module.shutil, "which", lambda name: "/usr/bin/fastp"
-        )
+        monkeypatch.setattr(fastp_module.shutil, "which", lambda name: "/usr/bin/fastp")
 
     def fake_run(cmd, **kwargs):
         captured["cmd"] = list(cmd)
@@ -297,7 +304,9 @@ def _monkeypatch_environment(
             raise subprocess.TimeoutExpired(cmd[0], 600)
         paths = _paths_from_cmd(cmd)
         paths["-j"].write_text(
-            json.dumps(json_fixture if json_fixture is not None else FASTP_JSON_FIXTURE)
+            json_report
+            if json_report is not None
+            else json.dumps(json_fixture if json_fixture is not None else FASTP_JSON_FIXTURE)
         )
         paths["-h"].write_text("<html><body>fastp report</body></html>")
         for flag in ("-o", "-O"):
@@ -380,9 +389,7 @@ def test_successful_single_end_run_uploads_and_summarizes(monkeypatch) -> None:
     assert session.result_summary["before_filtering"]["reads"] == 1_000_000
     assert session.result_summary["before_filtering"]["bases"] == 150_000_000
     assert session.result_summary["before_filtering"]["q30_rate"] == pytest.approx(0.91)
-    assert session.result_summary["before_filtering"]["duplication"] == pytest.approx(
-        0.12
-    )
+    assert session.result_summary["before_filtering"]["duplication"] == pytest.approx(0.12)
     assert session.result_summary["after_filtering"]["reads"] == 900_000
     assert session.result_summary["after_filtering"]["q30_rate"] == pytest.approx(0.94)
     assert session.result_summary["filtering_result"]["passed_filter_reads"] == 900_000
@@ -460,9 +467,7 @@ def test_paired_end_second_input_integrity_mismatch_fails_before_pipeline(
     payload = _payload(user_id=user_id, input_objects=input_objects)
     session = FakeSession(status="queued")
     captured = _monkeypatch_environment(monkeypatch, session)
-    captured["s3"].download_payloads[input_objects[1]] = b"X" * len(
-        FAKE_FASTQ_BYTES
-    )
+    captured["s3"].download_payloads[input_objects[1]] = b"X" * len(FAKE_FASTQ_BYTES)
 
     with pytest.raises(ValueError, match=f"^{INTEGRITY_ERROR}$"):
         _call_task(fastp_module.run_fastp, FakeTask(), payload=payload)
@@ -551,9 +556,7 @@ def test_input_key_owned_by_another_user_is_rejected(monkeypatch) -> None:
 
 
 def test_legacy_unscoped_input_key_is_rejected(monkeypatch) -> None:
-    payload = _payload(
-        input_objects=[f"analyses/{uuid.uuid4()}/input/legacy.fastq.gz"]
-    )
+    payload = _payload(input_objects=[f"analyses/{uuid.uuid4()}/input/legacy.fastq.gz"])
     session = FakeSession(status="queued")
     _monkeypatch_environment(monkeypatch, session)
 
@@ -679,9 +682,7 @@ def test_download_botocore_error_is_redacted_before_persistence(monkeypatch) -> 
     session = FakeSession(status="queued")
     captured = _monkeypatch_environment(monkeypatch, session)
     secret = "INTERNAL_SENTINEL-download"
-    captured["s3"].download_error = EndpointConnectionError(
-        endpoint_url=f"https://{secret}"
-    )
+    captured["s3"].download_error = EndpointConnectionError(endpoint_url=f"https://{secret}")
 
     with pytest.raises(RuntimeError, match=f"^{STORAGE_ERROR}$"):
         _call_task(fastp_module.run_fastp, FakeTask(), payload=payload)
@@ -773,6 +774,45 @@ def test_oversized_json_report_marks_job_failed(monkeypatch) -> None:
     assert session.status == "failed"
     # Outputs were uploaded only after successful parsing — nothing stored.
     assert captured["uploads"] == []
+
+
+def test_malformed_json_report_marks_job_failed_without_uploads(monkeypatch) -> None:
+    payload = _payload()
+    session = FakeSession(status="queued")
+    captured = _monkeypatch_environment(monkeypatch, session, json_report="{not json")
+
+    with pytest.raises(RuntimeError, match="fastp.json is not valid JSON"):
+        _call_task(fastp_module.run_fastp, FakeTask(), payload=payload)
+
+    assert session.status == "failed"
+    assert session.error_message == "fastp.json is not valid JSON"
+    assert captured["uploads"] == []
+
+
+@pytest.mark.parametrize(
+    ("contents", "message"),
+    [
+        ("[]", "must contain a JSON object"),
+        ('{"summary": []}', "summary must be a JSON object"),
+    ],
+)
+def test_parse_fastp_json_rejects_non_object_reports(
+    tmp_path: Path, contents: str, message: str
+) -> None:
+    report = tmp_path / "fastp.json"
+    report.write_text(contents, encoding="utf-8")
+    with pytest.raises(RuntimeError, match=message):
+        fastp_module.parse_fastp_json(report)
+
+
+def test_parse_fastp_json_rejects_unreadable_or_non_utf8_reports(tmp_path: Path) -> None:
+    report = tmp_path / "fastp.json"
+    with pytest.raises(RuntimeError, match="could not be read"):
+        fastp_module.parse_fastp_json(report)
+
+    report.write_bytes(b"\xff")
+    with pytest.raises(RuntimeError, match="not valid UTF-8"):
+        fastp_module.parse_fastp_json(report)
 
 
 # ---------------------------------------------------------------------------

@@ -86,7 +86,7 @@ export function ConfirmDialog({
       onCancel={handleCancel}
       closable={!loading}
       keyboard={!loading}
-      maskClosable={!loading}
+      mask={{ closable: !loading }}
       footer={[
         <Button key="cancel" onClick={handleCancel} disabled={loading}>{cancelLabelText}</Button>,
         <Button key="confirm" type="primary" danger={isDestructive} onClick={handleConfirm} disabled={loading || !phraseMatches}>{loading ? t("admin.confirm.working", { defaultValue: "Working…" }) : confirmLabelText}</Button>,

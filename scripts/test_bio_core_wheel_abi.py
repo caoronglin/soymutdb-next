@@ -7,14 +7,55 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import sys
+import tempfile
+import unittest
 import zipfile
 from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
-import pytest
+ROOT = Path(__file__).resolve().parents[1]
 
-from scripts import check_bio_core_wheel_abi as guard
+
+def _load_guard():
+    # ``smoke.sh`` executes this file directly, when ``scripts/`` rather than
+    # the repository root is sys.path[0]. Pytest and Pyright see the package
+    # import below; direct execution needs the same repository root.
+    sys.path.insert(0, str(ROOT))
+    from scripts import check_bio_core_wheel_abi as guard
+
+    return guard
+
+
+guard = _load_guard()
 
 DIST = "soymutdb_bio_core"
+
+
+class _AttributePatcher:
+    """The narrow ``setattr`` fixture surface these contract cases need."""
+
+    def __init__(self, testcase: unittest.TestCase) -> None:
+        self._testcase = testcase
+
+    def setattr(self, target: Any, name: str, value: Any) -> None:
+        patcher = patch.object(target, name, value)
+        patcher.start()
+        self._testcase.addCleanup(patcher.stop)
+
+
+class _WheelAbiTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tempdir = tempfile.TemporaryDirectory(prefix="bio-core-abi-")
+        self.addCleanup(tempdir.cleanup)
+        self._tmp_path = Path(tempdir.name)
+        self.monkeypatch = _AttributePatcher(self)
+
+    @property
+    def tmp_path(self) -> Path:
+        return self._tmp_path
 
 
 def wheel_name(python: str = "cp315", abi: str = "cp315", platform: str = "manylinux_2_34_x86_64") -> str:
@@ -31,48 +72,48 @@ def make_wheel(path: Path, name: str, tag: str) -> Path:
     return target
 
 
-def test_positive_amd64_wheel_passes(tmp_path: Path) -> None:
+def _case_test_positive_amd64_wheel_passes(tmp_path: Path) -> None:
     path = make_wheel(tmp_path, wheel_name(), "cp315-cp315-manylinux_2_34_x86_64")
     assert guard.inspect_wheel(path, "amd64") == []
 
 
-def test_positive_arm64_wheel_passes(tmp_path: Path) -> None:
+def _case_test_positive_arm64_wheel_passes(tmp_path: Path) -> None:
     name = wheel_name(platform="manylinux_2_41_aarch64")
     path = make_wheel(tmp_path, name, "cp315-cp315-manylinux_2_41_aarch64")
     assert guard.inspect_wheel(path, "arm64") == []
 
 
-def test_cp314_wheel_is_rejected(tmp_path: Path) -> None:
+def _case_test_cp314_wheel_is_rejected(tmp_path: Path) -> None:
     name = wheel_name(python="cp314", abi="cp314")
     path = make_wheel(tmp_path, name, "cp314-cp314-manylinux_2_34_x86_64")
     assert any("cp315" in f for f in guard.inspect_wheel(path, "amd64"))
 
 
-def test_abi3_wheel_is_rejected(tmp_path: Path) -> None:
+def _case_test_abi3_wheel_is_rejected(tmp_path: Path) -> None:
     name = wheel_name(abi="abi3")
     path = make_wheel(tmp_path, name, "cp315-abi3-manylinux_2_34_x86_64")
     assert any("cp315" in f for f in guard.inspect_wheel(path, "amd64"))
 
 
-def test_foreign_architecture_is_rejected(tmp_path: Path) -> None:
+def _case_test_foreign_architecture_is_rejected(tmp_path: Path) -> None:
     name = wheel_name(platform="manylinux_2_34_x86_64")
     path = make_wheel(tmp_path, name, "cp315-cp315-manylinux_2_34_x86_64")
     assert any("aarch64" in f for f in guard.inspect_wheel(path, "arm64"))
 
 
-def test_pure_python_wheel_is_rejected(tmp_path: Path) -> None:
+def _case_test_pure_python_wheel_is_rejected(tmp_path: Path) -> None:
     name = wheel_name(python="py3", abi="none", platform="any")
     path = make_wheel(tmp_path, name, "py3-none-any")
     assert any("glibc/linux native tag" in f for f in guard.inspect_wheel(path, "amd64"))
 
 
-def test_musllinux_wheel_is_rejected(tmp_path: Path) -> None:
+def _case_test_musllinux_wheel_is_rejected(tmp_path: Path) -> None:
     name = wheel_name(platform="musllinux_1_2_x86_64")
     path = make_wheel(tmp_path, name, "cp315-cp315-musllinux_1_2_x86_64")
     assert any("glibc/linux native tag" in f for f in guard.inspect_wheel(path, "amd64"))
 
 
-def test_renamed_wheel_with_lying_metadata_is_rejected(tmp_path: Path) -> None:
+def _case_test_renamed_wheel_with_lying_metadata_is_rejected(tmp_path: Path) -> None:
     # Filename says x86_64, internal Tag says aarch64: a filename-only guard
     # would pass this, the archive cross-check must not.
     name = wheel_name(platform="manylinux_2_34_x86_64")
@@ -80,18 +121,18 @@ def test_renamed_wheel_with_lying_metadata_is_rejected(tmp_path: Path) -> None:
     assert any("WHEEL metadata" in f for f in guard.inspect_wheel(path, "amd64"))
 
 
-def test_ledger_without_arm64_row_is_rejected() -> None:
+def _case_test_ledger_without_arm64_row_is_rejected() -> None:
     text = (guard.ROOT / "docs/dev/bio-core-wheel-abi-tags.md").read_text(encoding="utf-8")
     broken = text.replace("| `arm64` |", "| (arm64 row removed) |")
     assert any("no row for arm64" in f for f in guard.ledger_failures(broken))
 
 
-def test_ledger_without_pending_marker_is_rejected() -> None:
+def _case_test_ledger_without_pending_marker_is_rejected() -> None:
     text = (guard.ROOT / "docs/dev/bio-core-wheel-abi-tags.md").read_text(encoding="utf-8")
     assert any("pending" in f for f in guard.ledger_failures(text.replace("pending", "done")))
 
 
-def test_ledger_row_machine_column_is_checked_per_arch() -> None:
+def _case_test_ledger_row_machine_column_is_checked_per_arch() -> None:
     """A token surviving elsewhere in the text must not vouch for its row.
 
     The old check asked whether `_{machine}` appeared anywhere in the ledger,
@@ -107,7 +148,7 @@ def test_ledger_row_machine_column_is_checked_per_arch() -> None:
     assert any("does not name its machine" in f for f in failures), failures
 
 
-def test_ledger_row_expected_tag_is_checked_per_arch() -> None:
+def _case_test_ledger_row_expected_tag_is_checked_per_arch() -> None:
     text = (guard.ROOT / "docs/dev/bio-core-wheel-abi-tags.md").read_text(encoding="utf-8")
     broken = text.replace(
         "manylinux_<major>_<minor>_aarch64", "manylinux_<major>_<minor>_x86_64", 1
@@ -116,11 +157,30 @@ def test_ledger_row_expected_tag_is_checked_per_arch() -> None:
     assert any("expected tag" in f for f in failures), failures
 
 
-def test_ledger_amd64_row_machine_column_is_checked_too() -> None:
+def _case_test_ledger_amd64_row_machine_column_is_checked_too() -> None:
     text = (guard.ROOT / "docs/dev/bio-core-wheel-abi-tags.md").read_text(encoding="utf-8")
     broken = text.replace("| `amd64` | `x86_64` |", "| `amd64` | `aarch64` |", 1)
     failures = guard.ledger_failures(broken)
     assert any("amd64 machine column" in f for f in failures), failures
+
+
+def _copy_file(source: Path, target: Path) -> None:
+    """Copy a fixture file, naming the broken fixture path on failure."""
+    try:
+        shutil.copy(source, target)
+    except OSError as exc:
+        raise AssertionError(f"could not copy fixture {source} -> {target}: {exc}") from exc
+
+
+def _load_json(text: str, label: str) -> dict[str, Any]:
+    """Parse a fixture, failing clearly when committed fixture bytes rot."""
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"{label} fixture is not valid JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise TypeError(f"{label} fixture must be a JSON object")
+    return document
 
 
 def _shared_script_names() -> list[str]:
@@ -163,9 +223,9 @@ def _synthetic_tree(tmp_path: Path) -> Path:
         # negative cases below would "pass" on an exception rather than a red.
         "test_ci_job_contracts.py",
     ):
-        shutil.copy(source / "scripts" / name, fake / "scripts" / name)
+        _copy_file(source / "scripts" / name, fake / "scripts" / name)
     for name in ("pyproject.toml", "deny.toml", "Cargo.lock"):
-        shutil.copy(
+        _copy_file(
             source / "packages/bio-core" / name, fake / "packages/bio-core" / name
         )
     # --static loops over every shared script, so the tree has to look like one:
@@ -176,8 +236,8 @@ def _synthetic_tree(tmp_path: Path) -> Path:
         if target.exists():
             continue
         (target.parent).mkdir(parents=True, exist_ok=True)
-        shutil.copy(source / name, target)
-    shutil.copy(source / "dependency-governance.json", fake / "dependency-governance.json")
+        _copy_file(source / name, target)
+    _copy_file(source / "dependency-governance.json", fake / "dependency-governance.json")
     # --static also follows every documentation citation in every shared
     # script, so the docs those scripts cite have to be present. Copying them
     # keeps this fixture honest about a real tree instead of patching around a
@@ -186,15 +246,17 @@ def _synthetic_tree(tmp_path: Path) -> Path:
     return fake
 
 
-def test_source_contract_rejects_lost_cp315_glob(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _case_test_source_contract_rejects_lost_cp315_glob(
+    tmp_path: Path, monkeypatch: _AttributePatcher
+) -> None:
     fake = _synthetic_tree(tmp_path)
     (fake / "scripts/verify-bio-core.sh").write_text("maturin build\n", encoding="utf-8")
     monkeypatch.setattr(guard, "ROOT", fake)
     assert any("no longer names" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_a_bare_cargo_command(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_bare_cargo_command(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # Finding cargo is not running it: rustup needs a channel, and the only
     # ones available are CRATE_DIR's rust-toolchain.toml or an explicit pin.
@@ -215,8 +277,8 @@ def test_source_contract_rejects_a_bare_cargo_command(
     assert any("without the crate directory" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_an_unreadable_audit_scanner(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_an_unreadable_audit_scanner(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # A scanner below the CVSS 4.0 floor dies parsing the advisory database
     # before it looks at a single crate (cnb-elt-1k6kb3soh). Pinned-low is a
@@ -234,8 +296,8 @@ def test_source_contract_rejects_an_unreadable_audit_scanner(
     assert any("unsupported CVSS version" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_the_cvss_2_1_audit_resolution(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_the_cvss_2_1_audit_resolution(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # Anything below the floor is a red gate. 0.21.2 is the measured CVSS 4.0
     # failure (cnb-k4a-1k6kbhl3c, which installed 0.21.2 -- not 0.22.1);
@@ -254,8 +316,8 @@ def test_source_contract_rejects_the_cvss_2_1_audit_resolution(
     assert any("unsupported CVSS version" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_an_environment_default_audit_pin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_an_environment_default_audit_pin(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # A default of `${SOME_VERSION}` cannot be compared against the floor, and
     # letting the comparison fail open is how a low pin sneaks back in.
@@ -272,8 +334,8 @@ def test_source_contract_rejects_an_environment_default_audit_pin(
     assert any("lost its cargo-audit pin" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_an_unreadable_deny_scanner(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_an_unreadable_deny_scanner(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The other half of the same wall: cargo-deny reads the advisory database
     # through rustsec, so 0.18.4 (cvss 2.1.0) aborts on the first CVSS 4.0
@@ -291,8 +353,8 @@ def test_source_contract_rejects_an_unreadable_deny_scanner(
     assert any("cargo-deny 0.18.4 is pinned below" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_a_deny_pin_below_the_first_0_18_9(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_deny_pin_below_the_first_0_18_9(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # 0.18.5 checks out as a number and is still red: it resolves rustsec
     # 0.30.4, the resolution that carries cvss 2.1.0. The floor is a
@@ -310,8 +372,8 @@ def test_source_contract_rejects_a_deny_pin_below_the_first_0_18_9(
     assert any("cargo-deny 0.18.5 is pinned below" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_an_environment_default_deny_pin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_an_environment_default_deny_pin(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # Same reasoning as the cargo-audit variant: a substituted default cannot
     # be compared, and a comparison that is allowed to fail open is a pin that
@@ -329,8 +391,8 @@ def test_source_contract_rejects_an_environment_default_deny_pin(
     assert any("lost its cargo-deny pin" in f for f in guard.source_failures())
 
 
-def test_source_contract_accepts_a_conditional_wrapper(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_accepts_a_conditional_wrapper(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The deny command runs in-crate and captures its exit status; the loud
     # `if (( DENY_RC != 0 ))` branch prints the evidence to stderr. The
@@ -345,8 +407,8 @@ def test_source_contract_accepts_a_conditional_wrapper(
     assert not any("without the crate directory" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_the_failure_path_going_dark(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_the_failure_path_going_dark(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # cnb-7qb-1k6kbvp1e: cargo deny exits 1 and the runner log shows nothing
     # because the output only ever landed in a file. The failure branch has to
@@ -362,8 +424,8 @@ def test_source_contract_rejects_the_failure_path_going_dark(
     assert any("hides the cargo deny failure path" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_overriding_the_deny_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_overriding_the_deny_policy(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # deny.toml is the policy, and it deliberately keeps maintenance warnings
     # visible instead of fatal. `--deny warnings` on the command line overrides
@@ -382,22 +444,21 @@ def test_source_contract_rejects_overriding_the_deny_policy(
     assert any("overrides the committed deny.toml" in f for f in guard.source_failures())
 
 
-@pytest.mark.parametrize(
-    "check",
-    [
-        {"name": "cargo-deny", "category": "cargo-deny",
-         "command": ["cargo", "deny", "check"]},
-        {"name": "rust-audit", "category": "rust-audit",
-         "command": ["cargo", "audit", "--json"]},
-        {"name": "cargo-udeps", "category": "cargo-udeps",
-         "command": ["cargo", "udeps"]},
-        {"name": "cargo_geiger", "category": "cargo_geiger"},
-        {"name": "deny check", "category": "vulnerabilities",
-         "command": ["sh", "-c", "cargo deny check"]},
-    ],
+_DUPLICATE_ANALYZER_CASES = (
+    {"name": "cargo-deny", "category": "cargo-deny",
+     "command": ["cargo", "deny", "check"]},
+    {"name": "rust-audit", "category": "rust-audit",
+     "command": ["cargo", "audit", "--json"]},
+    {"name": "cargo-udeps", "category": "cargo-udeps",
+     "command": ["cargo", "udeps"]},
+    {"name": "cargo_geiger", "category": "cargo_geiger"},
+    {"name": "deny check", "category": "vulnerabilities",
+     "command": ["sh", "-c", "cargo deny check"]},
 )
-def test_source_contract_rejects_duplicate_governance_analyzer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: dict
+
+
+def _case_test_source_contract_rejects_duplicate_governance_analyzer(
+    tmp_path: Path, monkeypatch: _AttributePatcher, check: dict
 ) -> None:
     """Registering a SECOND real cargo analyzer must turn the guard red.
 
@@ -408,7 +469,7 @@ def test_source_contract_rejects_duplicate_governance_analyzer(
     """
     fake = _synthetic_tree(tmp_path)
     policy_file = fake / "dependency-governance.json"
-    config = json.loads(policy_file.read_text(encoding="utf-8"))
+    config = _load_json(policy_file.read_text(encoding="utf-8"), policy_file.name)
     config["checks"].append(check)
     policy_file.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     monkeypatch.setattr(guard, "ROOT", fake)
@@ -417,17 +478,16 @@ def test_source_contract_rejects_duplicate_governance_analyzer(
     assert check["name"] in " ".join(failures), failures
 
 
-@pytest.mark.parametrize(
-    "check",
-    [
-        {"name": "covert", "category": "vulnerabilities", "command": ["true"],
-         "mutating_command": "cd crates && cargo deny check"},
-        {"name": "covert-recipe", "category": "vulnerabilities", "command": ["true"],
-         "normalize_recipe": "cargo audit --json"},
-    ],
+_SIDECAR_ANALYZER_CASES = (
+    {"name": "covert", "category": "vulnerabilities", "command": ["true"],
+     "mutating_command": "cd crates && cargo deny check"},
+    {"name": "covert-recipe", "category": "vulnerabilities", "command": ["true"],
+     "normalize_recipe": "cargo audit --json"},
 )
-def test_source_contract_rejects_a_cargo_command_in_a_sidecar_field(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: dict
+
+
+def _case_test_source_contract_rejects_a_cargo_command_in_a_sidecar_field(
+    tmp_path: Path, monkeypatch: _AttributePatcher, check: dict
 ) -> None:
     """A cargo invocation only in mutating_command/normalize_recipe still counts.
 
@@ -437,7 +497,7 @@ def test_source_contract_rejects_a_cargo_command_in_a_sidecar_field(
     """
     fake = _synthetic_tree(tmp_path)
     policy_file = fake / "dependency-governance.json"
-    config = json.loads(policy_file.read_text(encoding="utf-8"))
+    config = _load_json(policy_file.read_text(encoding="utf-8"), policy_file.name)
     config["checks"].append(check)
     policy_file.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     monkeypatch.setattr(guard, "ROOT", fake)
@@ -446,21 +506,21 @@ def test_source_contract_rejects_a_cargo_command_in_a_sidecar_field(
     assert check["name"] in " ".join(failures), failures
 
 
-def test_source_contract_fails_closed_on_a_non_object_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_fails_closed_on_a_non_object_check(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     """A non-object checks[] entry cannot be certified as data, so fail closed."""
     fake = _synthetic_tree(tmp_path)
     policy_file = fake / "dependency-governance.json"
-    config = json.loads(policy_file.read_text(encoding="utf-8"))
+    config = _load_json(policy_file.read_text(encoding="utf-8"), policy_file.name)
     config["checks"].append("cargo audit")
     policy_file.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     monkeypatch.setattr(guard, "ROOT", fake)
     assert any("exactly one Rust finding set" in f for f in guard.source_failures())
 
 
-def test_source_contract_accepts_the_committed_governance_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_accepts_the_committed_governance_policy(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     """The negatives above are only meaningful if the committed policy is clean."""
     fake = _synthetic_tree(tmp_path)
@@ -469,12 +529,11 @@ def test_source_contract_accepts_the_committed_governance_policy(
     assert not any("exactly one Rust finding set" in f for f in guard.source_failures())
 
 
-@pytest.mark.parametrize(
-    "broken",
-    ["", "not json", '{"schema_version": 1}', '{"checks": "oops"}'],
-)
-def test_source_contract_fails_closed_on_malformed_governance_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+_MALFORMED_POLICY_CASES = ("", "not json", '{"schema_version": 1}', '{"checks": "oops"}')
+
+
+def _case_test_source_contract_fails_closed_on_malformed_governance_policy(
+    tmp_path: Path, monkeypatch: _AttributePatcher, broken: str
 ) -> None:
     """A policy the guard cannot parse must never read as "no analyzers"."""
     fake = _synthetic_tree(tmp_path)
@@ -483,8 +542,8 @@ def test_source_contract_fails_closed_on_malformed_governance_policy(
     assert any("exactly one Rust finding set" in f for f in guard.source_failures())
 
 
-def test_contracts_layer_rejects_duplicate_governance_analyzer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_contracts_layer_rejects_duplicate_governance_analyzer(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     """The independent unittest door must catch the same registration.
 
@@ -499,7 +558,7 @@ def test_contracts_layer_rejects_duplicate_governance_analyzer(
     fake = _synthetic_tree(tmp_path)
     policy_file = fake / "dependency-governance.json"
     original = policy_file.read_text(encoding="utf-8")
-    config = json.loads(original)
+    config = _load_json(original, policy_file.name)
     config["checks"].append(
         {"name": "cargo-deny", "category": "cargo-deny",
          "command": ["cargo", "deny", "check"]}
@@ -522,8 +581,8 @@ def test_contracts_layer_rejects_duplicate_governance_analyzer(
     assert not (result.failures or result.errors), "restored policy must be green"
 
 
-def test_source_contract_rejects_unwired_smoke_layer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_unwired_smoke_layer(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     fake = _synthetic_tree(tmp_path)
     (fake / "scripts/smoke.sh").write_text(
@@ -536,12 +595,12 @@ def test_source_contract_rejects_unwired_smoke_layer(
     assert any("no longer runs" in f for f in guard.source_failures())
 
 
-def test_guard_self_test_is_clean() -> None:
+def _case_test_guard_self_test_is_clean() -> None:
     assert guard.self_test() == []
 
 
-def test_source_contract_requires_shared_cargo_resolution(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_requires_shared_cargo_resolution(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The wheel builder and the supply-chain scanner are separate bash
     # processes. If either loses the rustup storage export, the second script
@@ -559,8 +618,8 @@ def test_source_contract_requires_shared_cargo_resolution(
     assert any("shared cargo resolution" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_a_wrapped_cargo_invocation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_wrapped_cargo_invocation(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # `cargo` picks its channel by POSITION: rustup reads rust-toolchain.toml
     # from the current directory. Wrapping the command (`command cargo audit`,
@@ -570,19 +629,27 @@ def test_source_contract_rejects_a_wrapped_cargo_invocation(
     wrappers = (
         (
             "command cargo audit --json",
-            '(cd "${CRATE_DIR}" && cargo audit ${AUDIT_FLAGS} --json)'
-            ' > "${EVIDENCE_DIR}/cargo-audit.json"',
+            (
+                '(cd "${CRATE_DIR}" && cargo audit ${AUDIT_FLAGS} --json)'
+                ' > "${EVIDENCE_DIR}/cargo-audit.json"'
+            ),
         ),
         (
             "env cargo deny check",
-            '(cd "${CRATE_DIR}" && cargo deny check ${DENY_FLAGS})'
-            ' > "${EVIDENCE_DIR}/cargo-deny.txt" 2>&1',
+            (
+                '(cd "${CRATE_DIR}" && cargo deny check ${DENY_FLAGS})'
+                ' > "${EVIDENCE_DIR}/cargo-deny.txt" 2>&1'
+            ),
         ),
         (
-            '(cd "${CRATE_DIR}" && cd . && cargo install'
-            ' --locked --version "=${AUDIT_VERSION}" cargo-audit)',
-            '(cd "${CRATE_DIR}" && cargo install'
-            ' --locked --version "=${AUDIT_VERSION}" cargo-audit)',
+            (
+                '(cd "${CRATE_DIR}" && cd . && cargo install'
+                ' --locked --version "=${AUDIT_VERSION}" cargo-audit)'
+            ),
+            (
+                '(cd "${CRATE_DIR}" && cargo install'
+                ' --locked --version "=${AUDIT_VERSION}" cargo-audit)'
+            ),
         ),
     )
     for wrapped, original in wrappers:
@@ -595,7 +662,7 @@ def test_source_contract_rejects_a_wrapped_cargo_invocation(
         assert any("runs cargo without the crate" in f for f in guard.source_failures()), wrapped
 
 
-def test_supply_chain_script_finds_cargo_bootstrapped_by_the_sibling_job(
+def _case_test_supply_chain_script_finds_cargo_bootstrapped_by_the_sibling_job(
     tmp_path: Path,
 ) -> None:
     """Behavioural regression for cnb-j3f-1k6k9lt98.
@@ -661,8 +728,8 @@ def test_supply_chain_script_finds_cargo_bootstrapped_by_the_sibling_job(
     assert "install pinned cargo audit" in combined, combined
 
 
-def test_source_contract_rejects_a_blanket_advisory_scope(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_blanket_advisory_scope(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # `unmaintained = "transitive"` reads like "only transitive crates"; it is
     # measured against the DIRECT DEPENDENT, so those three pinned-bio
@@ -681,8 +748,8 @@ def test_source_contract_rejects_a_blanket_advisory_scope(
     assert any('unmaintained = "all"' in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_a_blanket_duplicate_version_allowance(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_blanket_duplicate_version_allowance(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # `multiple-versions = "allow"` would let a new duplicate major version in
     # behind a decision made about the current lockfile. The named `skip` list
@@ -700,7 +767,7 @@ def test_source_contract_rejects_a_blanket_duplicate_version_allowance(
 
 
 def _module_survives_verdict_mutation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str
+    tmp_path: Path, monkeypatch: _AttributePatcher, old: str, new: str
 ) -> list[str]:
     """Mutate the verdict MODULE (not the guard) and return what the guard says.
 
@@ -722,8 +789,8 @@ def _module_survives_verdict_mutation(
     return failures
 
 
-def test_source_contract_rejects_a_verdict_that_ignores_the_audit_exit_status(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_verdict_that_ignores_the_audit_exit_status(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # cnb-atb-1k6kecm5a: `cargo audit` was judged by `vulnerabilities.found`
     # and its exit status was dropped. A scanner that dies after writing a
@@ -732,8 +799,8 @@ def test_source_contract_rejects_a_verdict_that_ignores_the_audit_exit_status(
     assert any("audit_rc != 0" in f for f in failures)
 
 
-def test_source_contract_rejects_a_verdict_that_ignores_the_deny_exit_status(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_verdict_that_ignores_the_deny_exit_status(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The failure that was actually observed: cargo deny exited 1 with three
     # unmaintained advisories, and the old verdict was a stdout substring.
@@ -741,8 +808,8 @@ def test_source_contract_rejects_a_verdict_that_ignores_the_deny_exit_status(
     assert any("deny_rc != 0" in f for f in failures)
 
 
-def test_source_contract_rejects_reading_the_boolean_found_as_a_count(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_reading_the_boolean_found_as_a_count(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # `vulnerabilities.found` is a BOOLEAN. A report that sets it false next to
     # a populated `list` passed the old parser; the count/list length is the
@@ -753,8 +820,8 @@ def test_source_contract_rejects_reading_the_boolean_found_as_a_count(
     assert any("vulnerabilities.get(\"count\")" in f for f in failures)
 
 
-def test_source_contract_requires_the_committed_deny_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_requires_the_committed_deny_policy(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     """Deleting deny.toml must be caught: without it cargo deny's default
     config has an empty license allowlist and rejects all 147 crates."""
@@ -768,8 +835,8 @@ def test_source_contract_requires_the_committed_deny_policy(
     assert any("deny.toml is missing" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_an_over_floor_audit_pin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_an_over_floor_audit_pin(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # A floor-only guard accepts 0.22.99. The pin's stated purpose is that the
     # finding set cannot drift between two runs of one commit, so ANY version
@@ -787,8 +854,8 @@ def test_source_contract_rejects_an_over_floor_audit_pin(
     assert any("must not drift between runs" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_an_over_floor_deny_pin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_an_over_floor_deny_pin(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # Same ceiling for the second scanner: 0.18.99 is above the CVSS floor but
     # is a different advisory-database parser, so it can change the finding set.
@@ -806,7 +873,7 @@ def test_source_contract_rejects_an_over_floor_deny_pin(
 
 
 def _deny_policy_mutation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str
+    tmp_path: Path, monkeypatch: _AttributePatcher, old: str, new: str
 ) -> list[str]:
     """Mutate deny.toml on a clean synthetic tree and return the guard verdict."""
     fake = _synthetic_tree(tmp_path)
@@ -818,8 +885,8 @@ def _deny_policy_mutation(
     return guard.source_failures()
 
 
-def test_contracts_layer_parses_deny_lint_levels(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_contracts_layer_parses_deny_lint_levels(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The unittest layer must parse deny.toml, not substring-match it. A byte
     # substring survives in a comment while the real key flips to a fail-open
@@ -862,16 +929,16 @@ def test_contracts_layer_parses_deny_lint_levels(
     assert not (result.failures or result.errors), "restored policy must be green"
 
 
-def test_source_contract_accepts_the_committed_deny_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_accepts_the_committed_deny_policy(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The four negatives below are only meaningful if this exact tree is green.
     monkeypatch.setattr(guard, "ROOT", _synthetic_tree(tmp_path))
     assert guard.source_failures() == []
 
 
-def test_source_contract_rejects_wildcard_version_requirements(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_wildcard_version_requirements(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # `wildcards = "allow"` lets a dependency pin `*` and still ship. The old
     # substring guard never read this lint level at all.
@@ -881,8 +948,8 @@ def test_source_contract_rejects_wildcard_version_requirements(
     assert any("wildcard version" in f for f in failures)
 
 
-def test_source_contract_rejects_unknown_git_sources(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_unknown_git_sources(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # A git source is a second, unreviewed provenance path. Flipping the lint
     # level to "allow" used to pass the byte-string guard.
@@ -892,8 +959,8 @@ def test_source_contract_rejects_unknown_git_sources(
     assert any("unknown git sources" in f for f in failures)
 
 
-def test_source_contract_rejects_an_unversioned_license_exception(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_an_unversioned_license_exception(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # `ryu@1.0.23` declares "Apache-2.0 OR BSL-1.0". Dropping the version
     # makes the BSL-1.0 decision cover every future ryu release.
@@ -903,8 +970,8 @@ def test_source_contract_rejects_an_unversioned_license_exception(
     assert any("version-pinned" in f for f in failures)
 
 
-def test_source_contract_rejects_a_dropped_duplicate_skip(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_dropped_duplicate_skip(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The `skip` list must name exactly the duplicate versions in Cargo.lock.
     # Deleting one entry used to leave the "skip = [" substring intact.
@@ -914,8 +981,8 @@ def test_source_contract_rejects_a_dropped_duplicate_skip(
     assert any("skip list must name exactly" in f for f in failures)
 
 
-def test_source_contract_rejects_a_missing_lockfile(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_missing_lockfile(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # Without Cargo.lock the skip list has no ground truth. The guard must say
     # so, not silently turn the comparison into a no-op.
@@ -925,8 +992,8 @@ def test_source_contract_rejects_a_missing_lockfile(
     assert any("Cargo.lock is missing" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_a_caret_audit_install(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_caret_audit_install(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # Dropping the "=" turns the exact requirement back into ^0.22.2. The
     # declaration pin stays 0.22.2 and every existing assertion still passes,
@@ -943,8 +1010,8 @@ def test_source_contract_rejects_a_caret_audit_install(
     assert any("caret requirement" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_a_caret_deny_install(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_caret_deny_install(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     fake = _synthetic_tree(tmp_path)
     scanner = fake / "scripts/verify-bio-core-supply-chain.sh"
@@ -958,8 +1025,8 @@ def test_source_contract_rejects_a_caret_deny_install(
     assert any("caret requirement" in f for f in guard.source_failures())
 
 
-def test_contracts_layer_parses_the_four_remaining_deny_keys(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_contracts_layer_parses_the_four_remaining_deny_keys(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The seven levels the sibling regression covers were not the whole class.
     # Four more keys in deny.toml were still read as byte substrings, and each
@@ -1000,7 +1067,7 @@ def test_contracts_layer_parses_the_four_remaining_deny_keys(
     assert not (result.failures or result.errors), "restored policy must be green"
 
 
-def test_static_gate_parses_the_toolchain_channel(tmp_path: Path) -> None:
+def _case_test_static_gate_parses_the_toolchain_channel(tmp_path: Path) -> None:
     # `if "channel" not in text` accepts a channel that only survives in a
     # comment, an empty string, and a bare TOML number. All four shapes leave
     # the pin wrecked while --static reports OK, and the failure then surfaces
@@ -1050,8 +1117,8 @@ def test_static_gate_parses_the_toolchain_channel(tmp_path: Path) -> None:
     assert not checker.check_static(), "--static must accept an exact release pin"
 
 
-def test_source_contract_rejects_a_verdict_that_drops_the_observation_binding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_verdict_that_drops_the_observation_binding(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # `=` pins the INSTALL requirement; a report that hardcodes "pinned" cannot
     # prove which binary produced the clean verdict. Removing the binding must
@@ -1062,8 +1129,8 @@ def test_source_contract_rejects_a_verdict_that_drops_the_observation_binding(
     assert any("read_observations" in f for f in failures)
 
 
-def test_source_contract_rejects_a_re_hardcoded_placeholder_version(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_re_hardcoded_placeholder_version(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     # The literal "pinned" as a string CONSTANT (not prose) means the signed
     # report went back to a declaration instead of an observation.
@@ -1074,8 +1141,8 @@ def test_source_contract_rejects_a_re_hardcoded_placeholder_version(
     assert any("placeholder version" in f for f in failures)
 
 
-def test_source_contract_rejects_a_missing_version_probe(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_missing_version_probe(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     fake = _synthetic_tree(tmp_path)
     scanner = fake / "scripts/verify-bio-core-supply-chain.sh"
@@ -1094,8 +1161,8 @@ def test_source_contract_rejects_a_missing_version_probe(
     assert any("cargo audit --version" in f for f in guard.source_failures())
 
 
-def test_source_contract_rejects_a_dropped_version_argument(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _case_test_source_contract_rejects_a_dropped_version_argument(
+    tmp_path: Path, monkeypatch: _AttributePatcher
 ) -> None:
     fake = _synthetic_tree(tmp_path)
     scanner = fake / "scripts/verify-bio-core-supply-chain.sh"
@@ -1104,3 +1171,200 @@ def test_source_contract_rejects_a_dropped_version_argument(
     scanner.write_text(original.replace(" --expect-audit", "", 1), encoding="utf-8")
     monkeypatch.setattr(guard, "ROOT", fake)
     assert any("--expect-audit" in f for f in guard.source_failures())
+
+
+class BioCoreWheelAbiTests(_WheelAbiTestCase):
+    """Stdlib entry point used by both direct execution and pytest collection."""
+
+    def test_positive_amd64_wheel_passes(self) -> None:
+        _case_test_positive_amd64_wheel_passes(self.tmp_path)
+
+    def test_positive_arm64_wheel_passes(self) -> None:
+        _case_test_positive_arm64_wheel_passes(self.tmp_path)
+
+    def test_cp314_wheel_is_rejected(self) -> None:
+        _case_test_cp314_wheel_is_rejected(self.tmp_path)
+
+    def test_abi3_wheel_is_rejected(self) -> None:
+        _case_test_abi3_wheel_is_rejected(self.tmp_path)
+
+    def test_foreign_architecture_is_rejected(self) -> None:
+        _case_test_foreign_architecture_is_rejected(self.tmp_path)
+
+    def test_pure_python_wheel_is_rejected(self) -> None:
+        _case_test_pure_python_wheel_is_rejected(self.tmp_path)
+
+    def test_musllinux_wheel_is_rejected(self) -> None:
+        _case_test_musllinux_wheel_is_rejected(self.tmp_path)
+
+    def test_renamed_wheel_with_lying_metadata_is_rejected(self) -> None:
+        _case_test_renamed_wheel_with_lying_metadata_is_rejected(self.tmp_path)
+
+    def test_ledger_without_arm64_row_is_rejected(self) -> None:
+        _case_test_ledger_without_arm64_row_is_rejected()
+
+    def test_ledger_without_pending_marker_is_rejected(self) -> None:
+        _case_test_ledger_without_pending_marker_is_rejected()
+
+    def test_ledger_row_machine_column_is_checked_per_arch(self) -> None:
+        _case_test_ledger_row_machine_column_is_checked_per_arch()
+
+    def test_ledger_row_expected_tag_is_checked_per_arch(self) -> None:
+        _case_test_ledger_row_expected_tag_is_checked_per_arch()
+
+    def test_ledger_amd64_row_machine_column_is_checked_too(self) -> None:
+        _case_test_ledger_amd64_row_machine_column_is_checked_too()
+
+    def test_source_contract_rejects_lost_cp315_glob(self) -> None:
+        _case_test_source_contract_rejects_lost_cp315_glob(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_bare_cargo_command(self) -> None:
+        _case_test_source_contract_rejects_a_bare_cargo_command(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_an_unreadable_audit_scanner(self) -> None:
+        _case_test_source_contract_rejects_an_unreadable_audit_scanner(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_the_cvss_2_1_audit_resolution(self) -> None:
+        _case_test_source_contract_rejects_the_cvss_2_1_audit_resolution(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_an_environment_default_audit_pin(self) -> None:
+        _case_test_source_contract_rejects_an_environment_default_audit_pin(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_an_unreadable_deny_scanner(self) -> None:
+        _case_test_source_contract_rejects_an_unreadable_deny_scanner(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_deny_pin_below_the_first_0_18_9(self) -> None:
+        _case_test_source_contract_rejects_a_deny_pin_below_the_first_0_18_9(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_an_environment_default_deny_pin(self) -> None:
+        _case_test_source_contract_rejects_an_environment_default_deny_pin(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_accepts_a_conditional_wrapper(self) -> None:
+        _case_test_source_contract_accepts_a_conditional_wrapper(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_the_failure_path_going_dark(self) -> None:
+        _case_test_source_contract_rejects_the_failure_path_going_dark(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_overriding_the_deny_policy(self) -> None:
+        _case_test_source_contract_rejects_overriding_the_deny_policy(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_duplicate_governance_analyzer(self) -> None:
+        for index, check in enumerate(_DUPLICATE_ANALYZER_CASES):
+            with self.subTest(check=check["name"]):
+                case_path = self.tmp_path / f"duplicate-{index}"
+                _case_test_source_contract_rejects_duplicate_governance_analyzer(
+                    case_path, _AttributePatcher(self), check
+                )
+
+    def test_source_contract_rejects_a_cargo_command_in_a_sidecar_field(self) -> None:
+        for index, check in enumerate(_SIDECAR_ANALYZER_CASES):
+            with self.subTest(check=check["name"]):
+                case_path = self.tmp_path / f"sidecar-{index}"
+                _case_test_source_contract_rejects_a_cargo_command_in_a_sidecar_field(
+                    case_path, _AttributePatcher(self), check
+                )
+
+    def test_source_contract_fails_closed_on_a_non_object_check(self) -> None:
+        _case_test_source_contract_fails_closed_on_a_non_object_check(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_accepts_the_committed_governance_policy(self) -> None:
+        _case_test_source_contract_accepts_the_committed_governance_policy(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_fails_closed_on_malformed_governance_policy(self) -> None:
+        for index, broken in enumerate(_MALFORMED_POLICY_CASES):
+            with self.subTest(broken=broken):
+                case_path = self.tmp_path / f"malformed-{index}"
+                _case_test_source_contract_fails_closed_on_malformed_governance_policy(
+                    case_path, _AttributePatcher(self), broken
+                )
+
+    def test_contracts_layer_rejects_duplicate_governance_analyzer(self) -> None:
+        _case_test_contracts_layer_rejects_duplicate_governance_analyzer(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_unwired_smoke_layer(self) -> None:
+        _case_test_source_contract_rejects_unwired_smoke_layer(self.tmp_path, self.monkeypatch)
+
+    def test_guard_self_test_is_clean(self) -> None:
+        _case_test_guard_self_test_is_clean()
+
+    def test_source_contract_requires_shared_cargo_resolution(self) -> None:
+        _case_test_source_contract_requires_shared_cargo_resolution(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_wrapped_cargo_invocation(self) -> None:
+        _case_test_source_contract_rejects_a_wrapped_cargo_invocation(self.tmp_path, self.monkeypatch)
+
+    def test_supply_chain_script_finds_cargo_bootstrapped_by_the_sibling_job(self) -> None:
+        _case_test_supply_chain_script_finds_cargo_bootstrapped_by_the_sibling_job(self.tmp_path)
+
+    def test_source_contract_rejects_a_blanket_advisory_scope(self) -> None:
+        _case_test_source_contract_rejects_a_blanket_advisory_scope(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_blanket_duplicate_version_allowance(self) -> None:
+        _case_test_source_contract_rejects_a_blanket_duplicate_version_allowance(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_verdict_that_ignores_the_audit_exit_status(self) -> None:
+        _case_test_source_contract_rejects_a_verdict_that_ignores_the_audit_exit_status(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_verdict_that_ignores_the_deny_exit_status(self) -> None:
+        _case_test_source_contract_rejects_a_verdict_that_ignores_the_deny_exit_status(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_reading_the_boolean_found_as_a_count(self) -> None:
+        _case_test_source_contract_rejects_reading_the_boolean_found_as_a_count(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_requires_the_committed_deny_policy(self) -> None:
+        _case_test_source_contract_requires_the_committed_deny_policy(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_an_over_floor_audit_pin(self) -> None:
+        _case_test_source_contract_rejects_an_over_floor_audit_pin(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_an_over_floor_deny_pin(self) -> None:
+        _case_test_source_contract_rejects_an_over_floor_deny_pin(self.tmp_path, self.monkeypatch)
+
+    def test_contracts_layer_parses_deny_lint_levels(self) -> None:
+        _case_test_contracts_layer_parses_deny_lint_levels(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_accepts_the_committed_deny_policy(self) -> None:
+        _case_test_source_contract_accepts_the_committed_deny_policy(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_wildcard_version_requirements(self) -> None:
+        _case_test_source_contract_rejects_wildcard_version_requirements(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_unknown_git_sources(self) -> None:
+        _case_test_source_contract_rejects_unknown_git_sources(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_an_unversioned_license_exception(self) -> None:
+        _case_test_source_contract_rejects_an_unversioned_license_exception(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_dropped_duplicate_skip(self) -> None:
+        _case_test_source_contract_rejects_a_dropped_duplicate_skip(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_missing_lockfile(self) -> None:
+        _case_test_source_contract_rejects_a_missing_lockfile(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_caret_audit_install(self) -> None:
+        _case_test_source_contract_rejects_a_caret_audit_install(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_caret_deny_install(self) -> None:
+        _case_test_source_contract_rejects_a_caret_deny_install(self.tmp_path, self.monkeypatch)
+
+    def test_contracts_layer_parses_the_four_remaining_deny_keys(self) -> None:
+        _case_test_contracts_layer_parses_the_four_remaining_deny_keys(self.tmp_path, self.monkeypatch)
+
+    def test_static_gate_parses_the_toolchain_channel(self) -> None:
+        _case_test_static_gate_parses_the_toolchain_channel(self.tmp_path)
+
+    def test_source_contract_rejects_a_verdict_that_drops_the_observation_binding(self) -> None:
+        _case_test_source_contract_rejects_a_verdict_that_drops_the_observation_binding(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_re_hardcoded_placeholder_version(self) -> None:
+        _case_test_source_contract_rejects_a_re_hardcoded_placeholder_version(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_missing_version_probe(self) -> None:
+        _case_test_source_contract_rejects_a_missing_version_probe(self.tmp_path, self.monkeypatch)
+
+    def test_source_contract_rejects_a_dropped_version_argument(self) -> None:
+        _case_test_source_contract_rejects_a_dropped_version_argument(self.tmp_path, self.monkeypatch)
+
+
+if __name__ == "__main__":
+    unittest.main()

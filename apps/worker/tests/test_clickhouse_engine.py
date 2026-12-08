@@ -113,18 +113,24 @@ def test_finalize_repairs_double_count_and_is_idempotent(engine: ChdbEngine) -> 
 
     _finalize(engine, "R1", "Chr01", verified)
     assert engine.scalar("SELECT count() FROM variant_facts") == 2
-    assert engine.scalar(
-        "SELECT cnt FROM gene_impact_summary FINAL "
-        "WHERE gene_surrogate_id = 7 AND release_key = 'R1'"
-    ) == 2
+    assert (
+        engine.scalar(
+            "SELECT cnt FROM gene_impact_summary FINAL "
+            "WHERE gene_surrogate_id = 7 AND release_key = 'R1'"
+        )
+        == 2
+    )
 
     # Finalize again over the same partition: must be idempotent, not additive.
     _finalize(engine, "R1", "Chr01", verified)
     assert engine.scalar("SELECT count() FROM variant_facts") == 2
-    assert engine.scalar(
-        "SELECT cnt FROM gene_impact_summary FINAL "
-        "WHERE gene_surrogate_id = 7 AND release_key = 'R1'"
-    ) == 2
+    assert (
+        engine.scalar(
+            "SELECT cnt FROM gene_impact_summary FINAL "
+            "WHERE gene_surrogate_id = 7 AND release_key = 'R1'"
+        )
+        == 2
+    )
 
 
 def test_finalize_only_touches_its_own_release_partition(engine: ChdbEngine) -> None:
@@ -133,9 +139,9 @@ def test_finalize_only_touches_its_own_release_partition(engine: ChdbEngine) -> 
     _finalize(engine, "R1", "Chr01", [(1, "R1", "Chr01", 100, 7)])
     # The unrelated release survives untouched.
     assert engine.scalar("SELECT count() FROM variant_facts WHERE release_key = 'OTHER'") == 1
-    assert engine.scalar(
-        "SELECT cnt FROM gene_impact_summary FINAL WHERE gene_surrogate_id = 9"
-    ) == 1
+    assert (
+        engine.scalar("SELECT cnt FROM gene_impact_summary FINAL WHERE gene_surrogate_id = 9") == 1
+    )
 
 
 class _FakeClient:
@@ -153,9 +159,9 @@ class _FakeClient:
     def insert(self, table, data, column_names):  # noqa: D401
         self.inserts.append((table, list(data), list(column_names)))
 
-    def query(self, sql, parameters=None):  # noqa: D401
+    def query(self, query, parameters=None):  # noqa: D401
         self._params = parameters
-        self._sql = sql
+        self._sql = query
 
         class _R:
             result_rows = [(42,)]
@@ -163,14 +169,55 @@ class _FakeClient:
         return _R()
 
 
+def test_sql_literal_escapes_acceptance_engine_values() -> None:
+    from soymutdb_worker.tasks.clickhouse_engine import sql_literal
+
+    assert sql_literal("R1' OR 1=1 --") == "'R1'' OR 1=1 --'"
+    assert sql_literal(None) == "NULL"
+    assert sql_literal(True) == "1"
+    assert sql_literal(42) == "42"
+
+
+def test_chdb_engine_binds_query_parameters() -> None:
+    from soymutdb_worker.tasks.clickhouse_engine import ChdbEngine
+
+    class _Result:
+        def bytes(self) -> bytes:
+            return b"42\n"
+
+    class _Session:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str, dict | None]] = []
+
+        def query(self, sql: str, fmt: str, params=None):
+            self.calls.append((sql, fmt, params))
+            return _Result()
+
+    session = _Session()
+    engine = ChdbEngine(session)
+    release = "R1' OR 1=1 --"
+    assert (
+        engine.scalar(
+            "SELECT count() FROM variant_facts WHERE release_key = {release:String}",
+            {"release": release},
+        )
+        == 42
+    )
+    assert session.calls == [
+        (
+            "SELECT count() FROM variant_facts WHERE release_key = {release:String}",
+            "CSV",
+            {"release": release},
+        )
+    ]
+
+
 def test_http_engine_adapter_maps_the_port() -> None:
     from soymutdb_worker.tasks.clickhouse_engine import HttpClickHouseEngine
 
     client = _FakeClient()
     engine = HttpClickHouseEngine(client)
-    engine.execute(
-        "ALTER TABLE t DROP PARTITION ({rk:String})", params={"rk": "R1"}
-    )
+    engine.execute("ALTER TABLE t DROP PARTITION ({rk:String})", params={"rk": "R1"})
     engine.insert_rows("t", [(1, "a"), (2, "b")], ["id", "k"])
     assert engine.scalar("SELECT count() FROM t", {"x": "y"}) == 42
     assert client.commands == ["ALTER TABLE t DROP PARTITION (%(rk)s)"]
@@ -200,9 +247,12 @@ def test_http_command_binding_uses_driver_escaping_on_dml() -> None:
     assert client._command_params == {"release_key": release}
 
     # Normal SELECT query binding remains server-side (the supported mode).
-    assert engine.scalar(
-        "SELECT count() FROM source WHERE release_key = {release_key:String}",
-        {"release_key": release},
-    ) == 42
+    assert (
+        engine.scalar(
+            "SELECT count() FROM source WHERE release_key = {release_key:String}",
+            {"release_key": release},
+        )
+        == 42
+    )
     assert client._sql.endswith("{release_key:String}")
     assert client._params == {"release_key": release}

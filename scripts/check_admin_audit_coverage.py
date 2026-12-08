@@ -93,6 +93,8 @@ AUDITED: dict[tuple[str, str, str], str] = {
     ('admin_page_builder.py', 'POST', '/templates'): 'log_action',
     ('admin_page_builder.py', 'PUT', '/templates/{key}'): 'log_action',
     ('admin_page_builder.py', 'DELETE', '/templates/{key}'): 'log_action',
+    ('admin_publication.py', 'POST', '/request'): 'request_publication',
+    ('admin_publication.py', 'POST', '/{publication_id}/rollback'): 'rollback',
     ('admin_publications.py', 'POST', ''): 'log_action',
     ('admin_publications.py', 'PUT', '/{publication_id}'): 'log_action',
     ('admin_publications.py', 'DELETE', '/{publication_id}'): 'log_action',

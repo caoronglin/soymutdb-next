@@ -92,13 +92,9 @@ class TrackService:
         ]
         if visibility_filter is not None:
             filters.append(visibility_filter)
-        result = await db.execute(
-            select(Track).where(*filters)
-        )
+        result = await db.execute(select(Track).where(*filters))
         track = result.scalar_one_or_none()
-        if track is None or not self._can_view_track(
-            track, user_id, roles, project_ids
-        ):
+        if track is None or not self._can_view_track(track, user_id, roles, project_ids):
             raise NotFoundError(f"Track {track_id} not found")
         return self._track_to_dict(track)
 
@@ -126,9 +122,7 @@ class TrackService:
         return self._build_signed_url(track)
 
     async def list_categories(self, db: AsyncSession) -> list[dict[str, Any]]:
-        result = await db.execute(
-            select(TrackCategory).order_by(TrackCategory.display_order)
-        )
+        result = await db.execute(select(TrackCategory).order_by(TrackCategory.display_order))
         return [
             {"id": c.id, "name": c.name, "display_order": c.display_order}
             for c in result.scalars().all()
@@ -181,8 +175,7 @@ class TrackService:
         assembly = assembly_result.scalar_one_or_none()
         if assembly is None:
             raise NotFoundError(
-                f"Assembly {assembly_id} is not available in release "
-                f"{release_context.release_id}"
+                f"Assembly {assembly_id} is not available in release {release_context.release_id}"
             )
 
         roles = user_roles or []
@@ -218,9 +211,7 @@ class TrackService:
             "release_id": release_context.release_id,
             "assembly": assembly_config,
             "assembly_id": assembly.id,
-            "tracks": [
-                self._track_to_jbrowse(track, assembly.name) for track in tracks
-            ],
+            "tracks": [self._track_to_jbrowse(track, assembly.name) for track in tracks],
         }
 
     # ------------------------------------------------------------------ #
@@ -399,7 +390,18 @@ class TrackService:
             TrackType.ALIGNMENT: "AlignmentsTrack",
             TrackType.PHENOTYPE: "FeatureTrack",
         }
-        jb_type = track_type_map.get(track.track_type, "FeatureTrack")
+        # SQLAlchemy's Enum column exposes the stored value; convert it to
+        # the owning StrEnum before using the typed lookup table. An unknown
+        # value falls back to the same generic track as before.
+        try:
+            declared_track_type = TrackType(track.track_type)
+        except ValueError:
+            declared_track_type = None
+        jb_type = (
+            track_type_map.get(declared_track_type, "FeatureTrack")
+            if declared_track_type is not None
+            else "FeatureTrack"
+        )
 
         # Map file formats to JBrowse adapter types.
         adapter_map = {
@@ -412,7 +414,15 @@ class TrackService:
             FileFormat.GFF3: "Gff3TabixAdapter",
             FileFormat.BED: "BedTabixAdapter",
         }
-        adapter_type = adapter_map.get(track.file_format, "GenericFileAdapter")
+        try:
+            declared_file_format = FileFormat(track.file_format)
+        except ValueError:
+            declared_file_format = None
+        adapter_type = (
+            adapter_map.get(declared_file_format, "GenericFileAdapter")
+            if declared_file_format is not None
+            else "GenericFileAdapter"
+        )
 
         adapter: dict[str, Any] = {"type": adapter_type}
 
@@ -474,9 +484,7 @@ class TrackService:
     def _build_signed_url(cls, track: Track) -> SignedUrlResponse:
         """Sign the stored main object and optional index sidecar."""
         file_key = cls._validate_object_key(track.file_url)
-        index_key = (
-            cls._validate_object_key(track.index_url) if track.index_url else None
-        )
+        index_key = cls._validate_object_key(track.index_url) if track.index_url else None
         return SignedUrlResponse(
             url=generate_download_url(
                 file_key,

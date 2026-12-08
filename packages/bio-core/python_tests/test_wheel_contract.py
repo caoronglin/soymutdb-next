@@ -25,7 +25,7 @@ def test_capabilities_are_explicit() -> None:
     cap = core.capabilities()
     assert cap["engine"] == "soymutdb-bio-core"
     assert cap["engine_version"]
-    assert cap["genetic_codes"] == [1], "unimplemented tables must not be advertised"
+    assert cap["genetic_codes"] == [1, 2, 4, 5, 11], "unimplemented tables must not be advertised"
     assert cap["coordinate_system_internal"] == "0-based-half-open"
     assert cap["coordinate_system_public"] == "1-based-inclusive"
 
@@ -46,7 +46,7 @@ def test_errors_are_structured() -> None:
         core.reverse_complement("AXG")
     assert exc.value.args[0] == "INVALID_CHARACTER"
     with pytest.raises(core.BioCoreException) as exc:
-        core.translate_sequence("ATG", genetic_code_id=2)
+        core.translate_sequence("ATG", genetic_code_id=7)
     assert exc.value.args[0] == "UNKNOWN_GENETIC_CODE"
 
 

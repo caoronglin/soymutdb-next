@@ -4,9 +4,10 @@ import { summarizeImportPage } from "./import-task-stats";
 describe("import page statistics", () => {
   it("keeps the filtered total separate from visible status counts", () => {
     expect(summarizeImportPage([
-      { status: "running" }, { status: "queued" }, { status: "failed" },
-      { status: "completed" }, { status: "cancelled" }, { status: "unknown" },
-    ], 200)).toEqual({ total: 200, running: 2, failed: 1, completed: 1 });
+      { status: "uploading" }, { status: "validating" }, { status: "ingesting" },
+      { status: "failed" }, { status: "ready" }, { status: "published" },
+      { status: "rolled_back" }, { status: "unknown" },
+    ], 200)).toEqual({ total: 200, running: 3, failed: 1, completed: 2 });
   });
 
   it("does not invent counts for tasks on another page", () => {

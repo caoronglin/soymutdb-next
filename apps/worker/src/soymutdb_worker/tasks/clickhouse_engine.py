@@ -32,21 +32,19 @@ class ClickHouseEngine(Protocol):
         from uploads (release keys, chromosomes) MUST go through it: string
         interpolation into DDL is an injection vector (review R1 / plan §12).
         """
-        ...
+        raise NotImplementedError
 
-    def insert_rows(
-        self, table: str, rows: list[tuple], column_names: list[str]
-    ) -> None:
+    def insert_rows(self, table: str, rows: list[tuple], column_names: list[str]) -> None:
         """Append ``rows`` to ``table`` (column order = ``column_names``)."""
-        ...
+        raise NotImplementedError
 
     def scalar(self, sql: str, params: dict[str, Any] | None = None) -> Any:
         """Return the first cell of the first row of ``sql`` (or None)."""
-        ...
+        raise NotImplementedError
 
     def query_rows(self, sql: str, params: dict[str, Any] | None = None) -> list[tuple]:
         """Return every row of ``sql`` as tuples, in result order."""
-        ...
+        raise NotImplementedError
 
 
 # ---------------------------------------------------------------------------
@@ -75,22 +73,20 @@ class HttpClickHouseEngine:
             )
         return self._client.command(sql, parameters=params or {})
 
-    def insert_rows(
-        self, table: str, rows: list[tuple], column_names: list[str]
-    ) -> None:
+    def insert_rows(self, table: str, rows: list[tuple], column_names: list[str]) -> None:
         if not rows:
             return
         self._client.insert(table, data=rows, column_names=column_names)
 
     def scalar(self, sql: str, params: dict[str, Any] | None = None) -> Any:
-        result = self._client.query(sql, parameters=params or {})
+        result = self._client.query(query=sql, parameters=params or {})
         rows = result.result_rows
         if not rows or not rows[0]:
             return None
         return rows[0][0]
 
     def query_rows(self, sql: str, params: dict[str, Any] | None = None) -> list[tuple]:
-        result = self._client.query(sql, parameters=params or {})
+        result = self._client.query(query=sql, parameters=params or {})
         return [tuple(row) for row in result.result_rows]
 
 
@@ -129,12 +125,10 @@ class ChdbEngine:
         return cls(Session(path=path))
 
     def execute(self, sql: str, params: dict[str, Any] | None = None) -> Any:
-        self._session.query(sql, "CSV", params=params or {})
+        self._session.query(sql=sql, fmt="CSV", params=params or {})
         return None
 
-    def insert_rows(
-        self, table: str, rows: list[tuple], column_names: list[str]
-    ) -> None:
+    def insert_rows(self, table: str, rows: list[tuple], column_names: list[str]) -> None:
         if not rows:
             return
         columns = ", ".join(column_names)
@@ -142,15 +136,12 @@ class ChdbEngine:
         for start in range(0, len(rows), 1000):
             chunk = rows[start : start + 1000]
             values = ", ".join(
-                "(" + ", ".join(sql_literal(cell) for cell in row) + ")"
-                for row in chunk
+                "(" + ", ".join(sql_literal(cell) for cell in row) + ")" for row in chunk
             )
-            self._session.query(
-                f"INSERT INTO {table} ({columns}) VALUES {values}", "CSV"
-            )
+            self._session.query(f"INSERT INTO {table} ({columns}) VALUES {values}", "CSV")
 
     def scalar(self, sql: str, params: dict[str, Any] | None = None) -> Any:
-        result = self._session.query(sql, "CSV", params=params or {})
+        result = self._session.query(sql=sql, fmt="CSV", params=params or {})
         text = result.bytes().decode("utf-8").strip()
         if not text:
             return None
@@ -159,7 +150,7 @@ class ChdbEngine:
         return _parse_csv_scalar(cell)
 
     def query_rows(self, sql: str, params: dict[str, Any] | None = None) -> list[tuple]:
-        result = self._session.query(sql, "CSV", params=params or {})
+        result = self._session.query(sql=sql, fmt="CSV", params=params or {})
         text = result.bytes().decode("utf-8").strip()
         if not text:
             return []
@@ -174,11 +165,10 @@ def _parse_csv_scalar(cell: str) -> Any:
     try:
         return int(cell)
     except ValueError:
-        pass
-    try:
-        return float(cell)
-    except ValueError:
-        return cell
+        try:
+            return float(cell)
+        except ValueError:
+            return cell
 
 
 def _parse_csv_row(line: str) -> tuple:

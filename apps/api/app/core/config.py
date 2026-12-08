@@ -67,9 +67,7 @@ class Settings(BaseSettings):
     ``SOYMUTDB_`` (e.g. ``SOYMUTDB_DATABASE_URL``).
     """
 
-    model_config = SettingsConfigDict(
-        env_file=".env", env_prefix="SOYMUTDB_", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="SOYMUTDB_", extra="ignore")
 
     def __init__(self, **kwargs: Any) -> None:
         """Load normal fields and support explicit prefixed overrides.
@@ -317,6 +315,7 @@ class Settings(BaseSettings):
     github_pages_repo: str | None = None
     github_repository: str | None = None
     github_api_origin: str = "https://api.github.com"
+    github_pages_artifact_url_template: str | None = None
     cloudflare_pages_api_token: str | None = None
     cloudflare_pages_account_id: str | None = None
     cloudflare_pages_project: str | None = None
@@ -405,30 +404,21 @@ class Settings(BaseSettings):
         # (`extended`) run unable to preview its own test data, so the flag is
         # allowed in either local mode.
         if self.local_test_preview_enabled and self.app_env != "dev":
-            validation_errors.append(
-                "local_test_preview_enabled requires app_env=dev"
-            )
+            validation_errors.append("local_test_preview_enabled requires app_env=dev")
 
         # Credentials are always enabled by the API middleware, so a wildcard
         # origin is unsafe in every environment, not just production.
         if "*" in self.cors_origins:
-            validation_errors.append(
-                "CORS origins cannot contain '*' when credentials are enabled"
-            )
+            validation_errors.append("CORS origins cannot contain '*' when credentials are enabled")
 
         if self.jwt_algorithm not in _ALLOWED_JWT_ALGORITHMS:
-            validation_errors.append(
-                "jwt_algorithm must be one of HS256, HS384, or HS512"
-            )
+            validation_errors.append("jwt_algorithm must be one of HS256, HS384, or HS512")
 
         # The application layer must never be the tighter of the two limits.
         # The nginx edge limiter allows 100 r/s per client (6000/min); an
         # application budget below that rate turns the API into the real
         # bottleneck and makes the edge quota meaningless.
-        if (
-            self.public_read_rate_limit_per_minute
-            < EDGE_PUBLIC_READ_RATE_LIMIT_FLOOR_PER_MINUTE
-        ):
+        if self.public_read_rate_limit_per_minute < EDGE_PUBLIC_READ_RATE_LIMIT_FLOOR_PER_MINUTE:
             validation_errors.append(
                 "public_read_rate_limit_per_minute must be at least "
                 f"{EDGE_PUBLIC_READ_RATE_LIMIT_FLOOR_PER_MINUTE} (the nginx edge "
@@ -441,22 +431,16 @@ class Settings(BaseSettings):
             # startup failures, not warnings: there is no header-based
             # bypass for the limiter.
             if self.benchmark_mode:
-                validation_errors.append(
-                    "benchmark_mode must not be enabled in production"
-                )
+                validation_errors.append("benchmark_mode must not be enabled in production")
             if not self.rate_limit_enabled:
-                validation_errors.append(
-                    "rate_limit_enabled must not be disabled in production"
-                )
+                validation_errors.append("rate_limit_enabled must not be disabled in production")
 
             # Self-registration grants VIEWER automatically, so leaving it on
             # in production silently opens the viewer namespace to strangers.
             # This is a fail-fast rather than a default flip: an operator who
             # really wants open registration says so explicitly.
             if self.feature_registration_enabled:
-                validation_errors.append(
-                    "feature_registration_enabled must be false in production"
-                )
+                validation_errors.append("feature_registration_enabled must be false in production")
 
             required_fields = [
                 "database_url",

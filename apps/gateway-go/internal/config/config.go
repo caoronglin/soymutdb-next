@@ -62,6 +62,10 @@ type Config struct {
 	RateLimitRate    float64
 	RateLimitBurst   int
 	RateLimitClients int
+
+	// CursorSecret signs/verifies global search cursors identically to Python's
+	// SOYMUTDB_JWT_SECRET. Empty means Stage 3 search proxies to upstream Python.
+	CursorSecret string
 }
 
 // Load reads configuration from the process environment.
@@ -77,6 +81,7 @@ func Load() (Config, error) {
 		RateLimitRate:    floatEnv("SOYMUTDB_GATEWAY_RATE_LIMIT_RATE", defaultRateLimitRate),
 		RateLimitBurst:   intEnv("SOYMUTDB_GATEWAY_RATE_LIMIT_BURST", defaultRateLimitBurst),
 		RateLimitClients: intEnv("SOYMUTDB_GATEWAY_RATE_LIMIT_CLIENTS", defaultRateLimitClients),
+		CursorSecret:     strings.TrimSpace(os.Getenv("SOYMUTDB_JWT_SECRET")),
 	}
 
 	dsn, err := NormalizeDatabaseURL(os.Getenv("SOYMUTDB_DATABASE_URL"))

@@ -126,3 +126,49 @@ it("reports a refused submission instead of pretending it succeeded", async () =
   );
   expect(screen.queryByTestId("export-query-success")).toBeNull();
 });
+
+it("serializes all seven G09 extended filters and omits the unsupported banner", async () => {
+  render(<ExportQueryCard assemblies={ASSEMBLIES} />);
+
+  expect(screen.getByTestId("export-query-summary").textContent).not.toContain(
+    "queryBuilderUnsupported",
+  );
+  expect(screen.getByTestId("export-query-summary").textContent).toContain("20");
+
+  fireEvent.change(screen.getByTestId("export-query-gene-list"), {
+    target: { value: "Glyma.01G000100, Glyma.01G000200 Glyma.02G000300" },
+  });
+  fireEvent.change(screen.getByTestId("export-query-species"), {
+    target: { value: "Glycine max" },
+  });
+  fireEvent.change(screen.getByTestId("export-query-biotype"), {
+    target: { value: "protein_coding" },
+  });
+  fireEvent.change(screen.getByTestId("export-query-go-term"), {
+    target: { value: "GO:0005634" },
+  });
+  fireEvent.change(screen.getByTestId("export-query-kegg-term"), {
+    target: { value: "K00001" },
+  });
+  fireEvent.change(screen.getByTestId("export-query-expression-threshold"), {
+    target: { value: "2.5" },
+  });
+  fireEvent.change(screen.getByTestId("export-query-homolog-species"), {
+    target: { value: "Arabidopsis thaliana" },
+  });
+
+  fireEvent.click(screen.getByTestId("export-query-submit"));
+
+  await waitFor(() => expect(runtime.submitExportQuery).toHaveBeenCalledTimes(1));
+  const payload = runtime.submitExportQuery.mock.calls[0][0];
+  expect(payload.filters).toEqual({
+    assembly: "Wm82.a4.v1",
+    gene_list: ["Glyma.01G000100", "Glyma.01G000200", "Glyma.02G000300"],
+    species: "Glycine max",
+    biotype: "protein_coding",
+    go_term: "GO:0005634",
+    kegg_term: "K00001",
+    expression_threshold: 2.5,
+    homolog_species: "Arabidopsis thaliana",
+  });
+});

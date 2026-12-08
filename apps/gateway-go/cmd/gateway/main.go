@@ -84,6 +84,7 @@ func main() {
 	api, err := httpapi.New(httpapi.Config{
 		Stats:        store,
 		Reads:        reads,
+		CursorSecret: cfg.CursorSecret,
 		QueryTimeout: cfg.QueryTimeout,
 		StaticDir:    cfg.StaticDir,
 		Upstream: &apiproxy.Options{

@@ -79,7 +79,7 @@ if [[ -n "${SOYMUTDB_REDIS_URL:-}" ]]; then
   "$API_PYTHON" - <<'PY'
 import os, redis
 r = redis.Redis.from_url(os.environ["SOYMUTDB_REDIS_URL"])
-for pattern in ("cache:genes:assemblies:*", "cache:release-context:*", "cache:stats:homepage:*"):
+for pattern in ("cache:genes:assemblies:*", "cache:release-context:*", "cache:stats:homepage:*", "cache:search:*"):
     for key in list(r.scan_iter(match=pattern)):
         r.delete(key)
 PY

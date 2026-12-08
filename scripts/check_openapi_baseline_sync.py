@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """A pinned OpenAPI baseline may only move in a commit that moves the artifacts.
 
 Four offline guards freeze the published contract against literal fixed points
@@ -256,11 +255,11 @@ def request_bodies(document: dict) -> dict[str, int]:
 # in this table stays put; ``_BODY_PAIR_DIGEST`` in the body guard is a digest
 # over the same rows and would move, but it is re-pinned in the same reviewed
 # act as the counts, which is precisely the escape hatch this gate closes.
-# Re-pinned from this guard's own `body_pair_set()` after the six governance
-# modules landed: the row count is unchanged at 944 while the digest moves.
+# Re-pinned from this guard's own `body_pair_set()` after adding the admin
+# Release dataset-list endpoint: 944 -> 947 body-pair rows.
 _BODY_PAIR_SET = {
-    "rows": 944,
-    "digest": "7b415f30df47aa7adaa8c58126617533108a44a3e189314fd5a6a671fcda15ef",
+    "rows": 947,
+    "digest": "6944344506c613c73d0921c2a0e865cb6d3ab3e26155d5170f89fd2c801de67a",
 }
 
 

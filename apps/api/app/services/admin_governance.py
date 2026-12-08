@@ -38,9 +38,7 @@ from ..models.variant import MutantLine
 
 
 async def _role_by_name(db: AsyncSession, name: str) -> Role:
-    role = (
-        await db.execute(select(Role).where(Role.name == name))
-    ).scalar_one_or_none()
+    role = (await db.execute(select(Role).where(Role.name == name))).scalar_one_or_none()
     if role is None:
         raise NotFoundError(f"unknown role: {name}")
     return role
@@ -59,29 +57,27 @@ async def list_users(
     if query:
         needle = query.strip()
         stmt = stmt.where(User.username.contains(needle) | User.email.contains(needle))
-        count_stmt = count_stmt.where(
-            User.username.contains(needle) | User.email.contains(needle)
-        )
+        count_stmt = count_stmt.where(User.username.contains(needle) | User.email.contains(needle))
     if role:
         stmt = stmt.join(Role, User.role_id == Role.id).where(Role.name == role)
-        count_stmt = (
-            count_stmt.join(Role, User.role_id == Role.id).where(Role.name == role)
-        )
+        count_stmt = count_stmt.join(Role, User.role_id == Role.id).where(Role.name == role)
     total = (await db.execute(count_stmt)).scalar_one()
     rows = (
-        await db.execute(
-            stmt.order_by(User.created_at.asc())
-            .offset(max(page - 1, 0) * page_size)
-            .limit(min(page_size, 200))
+        (
+            await db.execute(
+                stmt.order_by(User.created_at.asc())
+                .offset(max(page - 1, 0) * page_size)
+                .limit(min(page_size, 200))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows), int(total)
 
 
 async def get_user(db: AsyncSession, user_id: uuid.UUID) -> User:
-    user = (
-        await db.execute(select(User).where(User.id == user_id))
-    ).scalar_one_or_none()
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if user is None:
         raise NotFoundError("User not found")
     return user
@@ -99,11 +95,7 @@ async def create_user(
     actor: User,
 ) -> User:
     existing = (
-        await db.execute(
-            select(User).where(
-                (User.username == username) | (User.email == email)
-            )
-        )
+        await db.execute(select(User).where((User.username == username) | (User.email == email)))
     ).scalar_one_or_none()
     if existing is not None:
         raise ConflictError("username or email is already taken")
@@ -181,18 +173,14 @@ async def update_user(
         after["is_superuser"] = user.is_superuser
 
     if changes.get("clear_lock"):
-        before["locked_until"] = (
-            user.locked_until.isoformat() if user.locked_until else None
-        )
+        before["locked_until"] = user.locked_until.isoformat() if user.locked_until else None
         user.locked_until = None
         after["locked_until"] = None
     elif changes.get("locked_until") is not None:
         lock_value = changes["locked_until"]
         if not isinstance(lock_value, datetime):
             raise ValidationError("locked_until must be a timestamp")
-        before["locked_until"] = (
-            user.locked_until.isoformat() if user.locked_until else None
-        )
+        before["locked_until"] = user.locked_until.isoformat() if user.locked_until else None
         user.locked_until = lock_value
         after["locked_until"] = lock_value.isoformat()
 
@@ -289,16 +277,14 @@ async def list_seed_requests(
         count_stmt = count_stmt.where(SeedRequest.status == status)
     total = (await db.execute(count_stmt)).scalar_one()
     rows = (
-        await db.execute(stmt.order_by(SeedRequest.created_at.desc()).limit(500))
-    ).scalars().all()
+        (await db.execute(stmt.order_by(SeedRequest.created_at.desc()).limit(500))).scalars().all()
+    )
     return list(rows), int(total)
 
 
 async def count_seed_requests_by_status(db: AsyncSession) -> dict[str, int]:
     rows = (
-        await db.execute(
-            select(SeedRequest.status, func.count()).group_by(SeedRequest.status)
-        )
+        await db.execute(select(SeedRequest.status, func.count()).group_by(SeedRequest.status))
     ).all()
     return {str(status): int(count) for status, count in rows}
 
@@ -367,9 +353,7 @@ async def ship_seed_request(
 ) -> SeedRequest:
     request = await get_seed_request(db, request_id)
     if request.status != SeedRequestStatus.APPROVED.value:
-        raise ConflictError(
-            f"seed request is {request.status}, only approved requests can ship"
-        )
+        raise ConflictError(f"seed request is {request.status}, only approved requests can ship")
     before = {"status": request.status}
     request.status = SeedRequestStatus.SHIPPED.value
     request.tracking_number = tracking_number
@@ -399,10 +383,10 @@ async def list_seed_inventory(
 ) -> tuple[list[SeedInventory], int]:
     total = (await db.execute(select(func.count()).select_from(SeedInventory))).scalar_one()
     rows = (
-        await db.execute(
-            select(SeedInventory).order_by(SeedInventory.id.asc()).limit(500)
-        )
-    ).scalars().all()
+        (await db.execute(select(SeedInventory).order_by(SeedInventory.id.asc()).limit(500)))
+        .scalars()
+        .all()
+    )
     return list(rows), int(total)
 
 
@@ -413,9 +397,7 @@ async def list_seed_inventory(
 
 async def queue_counts(db: AsyncSession) -> dict[str, int]:
     analysis = (
-        await db.execute(
-            select(AnalysisJob.status, func.count()).group_by(AnalysisJob.status)
-        )
+        await db.execute(select(AnalysisJob.status, func.count()).group_by(AnalysisJob.status))
     ).all()
     blast = (
         await db.execute(select(BlastJob.status, func.count()).group_by(BlastJob.status))
@@ -468,12 +450,16 @@ async def list_analysis_jobs(
         count_stmt = count_stmt.where(AnalysisJob.status == status)
     total = (await db.execute(count_stmt)).scalar_one()
     rows = (
-        await db.execute(
-            stmt.order_by(AnalysisJob.created_at.desc())
-            .offset(max(page - 1, 0) * page_size)
-            .limit(min(page_size, 200))
+        (
+            await db.execute(
+                stmt.order_by(AnalysisJob.created_at.desc())
+                .offset(max(page - 1, 0) * page_size)
+                .limit(min(page_size, 200))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows), int(total)
 
 
@@ -491,12 +477,16 @@ async def list_blast_jobs(
         count_stmt = count_stmt.where(BlastJob.status == status)
     total = (await db.execute(count_stmt)).scalar_one()
     rows = (
-        await db.execute(
-            stmt.order_by(BlastJob.submitted_at.desc())
-            .offset(max(page - 1, 0) * page_size)
-            .limit(min(page_size, 200))
+        (
+            await db.execute(
+                stmt.order_by(BlastJob.submitted_at.desc())
+                .offset(max(page - 1, 0) * page_size)
+                .limit(min(page_size, 200))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows), int(total)
 
 
@@ -538,8 +528,8 @@ async def cancel_analysis_job(
 
 async def list_blast_databases(db: AsyncSession) -> list[BlastDatabase]:
     rows = (
-        await db.execute(select(BlastDatabase).order_by(BlastDatabase.name.asc()))
-    ).scalars().all()
+        (await db.execute(select(BlastDatabase).order_by(BlastDatabase.name.asc()))).scalars().all()
+    )
     return list(rows)
 
 
@@ -561,9 +551,7 @@ async def set_blast_database_active(
     db.add(
         AuditLog(
             user_id=actor.id,
-            action="blast_database_activated"
-            if is_active
-            else "blast_database_deactivated",
+            action="blast_database_activated" if is_active else "blast_database_deactivated",
             resource_type="blast_database",
             resource_id=str(database.id),
             old_value=before,
@@ -593,9 +581,7 @@ async def list_mutant_lines(
     )
     if query:
         needle = query.strip()
-        stmt = stmt.where(
-            MutantLine.name.contains(needle) | MutantLine.public_id.contains(needle)
-        )
+        stmt = stmt.where(MutantLine.name.contains(needle) | MutantLine.public_id.contains(needle))
         count_stmt = count_stmt.where(
             MutantLine.name.contains(needle) | MutantLine.public_id.contains(needle)
         )
@@ -604,12 +590,16 @@ async def list_mutant_lines(
         count_stmt = count_stmt.where(MutantLine.is_public.is_(False))
     total = (await db.execute(count_stmt)).scalar_one()
     rows = (
-        await db.execute(
-            stmt.order_by(MutantLine.id.asc())
-            .offset(max(page - 1, 0) * page_size)
-            .limit(min(page_size, 200))
+        (
+            await db.execute(
+                stmt.order_by(MutantLine.id.asc())
+                .offset(max(page - 1, 0) * page_size)
+                .limit(min(page_size, 200))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows), int(total)
 
 
@@ -630,9 +620,7 @@ async def set_mutant_line_visibility(
     if is_public and not line.public_id:
         # A published mutant requires a stable public identifier; publishing
         # without one would expose an internal key as public identity.
-        raise ConflictError(
-            "mutant line has no public_id; assign one before publishing it"
-        )
+        raise ConflictError("mutant line has no public_id; assign one before publishing it")
     before = {"is_public": line.is_public, "release_id": line.release_id}
     line.is_public = is_public
     if release_id is not None:
@@ -658,21 +646,21 @@ async def set_mutant_line_visibility(
 async def governance_summary(db: AsyncSession) -> dict[str, int]:
     total = (
         await db.execute(
-            select(func.count()).select_from(MutantLine).where(
-                MutantLine.is_deleted.is_(False)
-            )
+            select(func.count()).select_from(MutantLine).where(MutantLine.is_deleted.is_(False))
         )
     ).scalar_one()
     public = (
         await db.execute(
-            select(func.count()).select_from(MutantLine).where(
-                MutantLine.is_deleted.is_(False), MutantLine.is_public.is_(True)
-            )
+            select(func.count())
+            .select_from(MutantLine)
+            .where(MutantLine.is_deleted.is_(False), MutantLine.is_public.is_(True))
         )
     ).scalar_one()
     without_public_id = (
         await db.execute(
-            select(func.count()).select_from(MutantLine).where(
+            select(func.count())
+            .select_from(MutantLine)
+            .where(
                 MutantLine.is_deleted.is_(False),
                 MutantLine.public_id.is_(None),
             )
@@ -701,10 +689,14 @@ def _hash_token(plaintext: str) -> str:
 
 async def list_tokens(db: AsyncSession) -> list[PersonalAccessToken]:
     rows = (
-        await db.execute(
-            select(PersonalAccessToken).order_by(PersonalAccessToken.created_at.desc())
+        (
+            await db.execute(
+                select(PersonalAccessToken).order_by(PersonalAccessToken.created_at.desc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows)
 
 
@@ -749,9 +741,7 @@ async def revoke_token(
     actor: User,
 ) -> PersonalAccessToken:
     token = (
-        await db.execute(
-            select(PersonalAccessToken).where(PersonalAccessToken.id == token_id)
-        )
+        await db.execute(select(PersonalAccessToken).where(PersonalAccessToken.id == token_id))
     ).scalar_one_or_none()
     if token is None:
         raise NotFoundError("Token not found")
@@ -784,9 +774,7 @@ async def revoke_token(
 
 
 async def storage_overview(db: AsyncSession) -> dict[str, object]:
-    assets_total = (
-        await db.execute(select(func.count()).select_from(MediaAsset))
-    ).scalar_one()
+    assets_total = (await db.execute(select(func.count()).select_from(MediaAsset))).scalar_one()
     ready = (
         await db.execute(
             select(func.count())
@@ -804,12 +792,8 @@ async def storage_overview(db: AsyncSession) -> dict[str, object]:
     total_bytes = (
         await db.execute(select(func.coalesce(func.sum(MediaAsset.size_bytes), 0)))
     ).scalar_one()
-    datasets = (
-        await db.execute(select(func.count()).select_from(DataSet))
-    ).scalar_one()
-    provenance = (
-        await db.execute(select(func.count()).select_from(Provenance))
-    ).scalar_one()
+    datasets = (await db.execute(select(func.count()).select_from(DataSet))).scalar_one()
+    provenance = (await db.execute(select(func.count()).select_from(Provenance))).scalar_one()
     return {
         # The object store itself is not probed here: these are counts from
         # the PostgreSQL ledger, not a health check. `None` is an unmeasured
@@ -851,12 +835,16 @@ async def list_storage_objects(
         )
     ).scalar_one()
     rows = (
-        await db.execute(
-            stmt.order_by(MediaAsset.created_at.desc())
-            .offset(max(page - 1, 0) * page_size)
-            .limit(min(page_size, 200))
+        (
+            await db.execute(
+                stmt.order_by(MediaAsset.created_at.desc())
+                .offset(max(page - 1, 0) * page_size)
+                .limit(min(page_size, 200))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows), int(total), int(total_bytes)
 
 

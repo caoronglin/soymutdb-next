@@ -28,6 +28,7 @@ from .analytics import (
 from .auth import (
     LoginRequest,
     PasswordChangeRequest,
+    RefreshTokenRequest,
     TokenResponse,
     UserCreate,
     UserListResponse,

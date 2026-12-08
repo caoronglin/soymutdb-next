@@ -202,6 +202,13 @@ export interface ExportQueryFilters {
   impact?: string;
   gene_id?: string;
   mutant_line_public_id?: string;
+  gene_list?: string[];
+  species?: string;
+  biotype?: string;
+  go_term?: string;
+  kegg_term?: string;
+  expression_threshold?: number;
+  homolog_species?: string;
 }
 
 export interface ExportQueryResult {

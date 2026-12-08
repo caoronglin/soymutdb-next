@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
 """Reconcile the MCP tool manifest with the server and the rate limiters.
 
-The SoyMutDB MCP server declares the same eight tools three times:
+The SoyMutDB MCP server declares the same tools three times:
 
 * ``manifest.py`` -- ``TOOLS``: the published inventory (``endpoint``,
   ``type``, ``inputs``, ``auth``, ``rate_limit``);
@@ -259,13 +258,16 @@ def check(
 
     # 4. a Redis URL that the deployment never sets silently lands on the
     #    per-process fallback described above.
-    if deploy_source is not None and "SOYMUTDB_MCP_REDIS_URL" in ratelimit_source:
-        if "SOYMUTDB_MCP_REDIS_URL" not in deploy_source:
-            failures.append(
-                "docker-compose.yml never sets SOYMUTDB_MCP_REDIS_URL, so every MCP "
-                "replica uses the per-process limiter and the advertised 60/min "
-                "becomes 60/min per replica"
-            )
+    if (
+        deploy_source is not None
+        and "SOYMUTDB_MCP_REDIS_URL" in ratelimit_source
+        and "SOYMUTDB_MCP_REDIS_URL" not in deploy_source
+    ):
+        failures.append(
+            "docker-compose.yml never sets SOYMUTDB_MCP_REDIS_URL, so every MCP "
+            "replica uses the per-process limiter and the advertised 60/min "
+            "becomes 60/min per replica"
+        )
     return failures
 
 
@@ -275,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.self_test:
         sys.path.insert(0, str(ROOT))
-        from scripts.test_mcp_manifest_reconcile import self_test  # noqa: PLC0415
+        from scripts.test_mcp_manifest_reconcile import self_test
 
         return self_test()
     deploy = DEPLOY.read_text(encoding="utf-8") if DEPLOY.is_file() else None

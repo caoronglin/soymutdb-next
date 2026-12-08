@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated
 
@@ -176,7 +177,7 @@ class AdminPublicationResponse(PublicationResponse):
 
 
 class PublicationListResponse(BaseModel):
-    items: list[PublicationResponse] = Field(default_factory=list)
+    items: Sequence[PublicationResponse] = Field(default_factory=list)
     total: int = 0
     page: int = 1
     page_size: int = 20

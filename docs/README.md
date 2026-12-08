@@ -18,6 +18,7 @@
 | 在新对话开始实施的完整提示词 | [`dev/execute-audited-optimization-prompt.md`](dev/execute-audited-optimization-prompt.md) |
 | 生物信息学核心契约（身份、assembly、双站、缓存、测试矩阵） | [`dev/database-core-contract.md`](dev/database-core-contract.md) |
 | 架构、状态机、接口契约、CI 与部署 | [`dev/architecture-and-deployment.md`](dev/architecture-and-deployment.md) |
+| 前端 MVU 分层与前后端隔离架构规范 | [`architecture/mvu-frontend-backend-isolation.md`](architecture/mvu-frontend-backend-isolation.md) |
 | 数据导入、Release 与恢复的操作手册 | [`ops/README.md`](ops/README.md) |
 | 交付流水线怎么跑（CNB 主链路） | [`ops/ci-cd.md`](ops/ci-cd.md) |
 | 跨应用总览、API 与端口、部署运维、多实例信任 | [`wiki/README.md`](wiki/README.md) |

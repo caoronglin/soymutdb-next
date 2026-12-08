@@ -41,17 +41,17 @@ async def ensure_public_id(db: AsyncSession, mutant_line: MutantLine) -> str:
         try:
             # A nested savepoint bounds the failure: a collision rolls back
             # only the failed assignment, never enclosing seeded state.
+            candidate = generate_public_id()
             async with db.begin_nested():
-                mutant_line.public_id = generate_public_id()
+                mutant_line.public_id = candidate
         except IntegrityError:
             # Unique conflict with an already-issued id (or a concurrent
             # issuer): discard the candidate and retry with a fresh one.
             continue
-        return mutant_line.public_id
+        return candidate
 
     raise PublicIdConflictError(
-        "could not issue a unique public_id after "
-        f"{MAX_ISSUANCE_ATTEMPTS} attempts"
+        f"could not issue a unique public_id after {MAX_ISSUANCE_ATTEMPTS} attempts"
     )
 
 

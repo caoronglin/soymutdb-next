@@ -76,16 +76,19 @@ distribution are frozen together. Canonical form (regenerate with it):
 
 The baselines stay as the *readable* diagnostic; the digest is the strict pin.
 
-Reads committed bytes only: stdlib, no API venv, no Python 3.15, no PostgreSQL.
+Reads committed bytes only: stdlib plus Git's object-id command, no API venv,
+no Python 3.15, no PostgreSQL.
 Run directly or collect with pytest:
     python3 scripts/test_openapi_snapshot_body_integrity.py
     pytest scripts/test_openapi_snapshot_body_integrity.py -q
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -123,174 +126,175 @@ BODY = re.compile(r'"application/json": components\["schemas"\]\["(\w+)"\];')
 # grow 280->287 and 276->283 with the six new operations. No component was
 # dropped and no count fell, so this is an addition, not a repair.
 _RESPONSE_BODY_BASELINE = {
-    'AboutContentResponse': 1,
-    'ActiveReleaseResponse': 1,
-    'AdminBlastDatabaseListResponse': 2,
-    'AdminDashboardSeries': 1,
-    'AdminDashboardStats': 1,
-    'AdminDataViewListResponse': 1,
-    'AdminDataViewResponse': 2,
-    'AdminEntityGovernanceSummary': 1,
-    'AdminEntityListResponse': 2,
-    'AdminFeaturesResponse': 2,
-    'AdminIamOverview': 1,
-    'AdminJobListResponse': 1,
-    'AdminJobRow': 1,
-    'AdminPluginResponse': 2,
-    'AdminPluginsResponse': 1,
-    'AdminPublicationListResponse': 1,
-    'AdminPublicationResponse': 2,
-    'AdminQueueCounts': 1,
-    'AdminSeedInventoryResponse': 1,
-    'AdminSeedRequestListResponse': 1,
-    'AdminSeedRequestSummary': 2,
-    'AdminSiteBrandResponse': 2,
-    'AdminStorageBackupResponse': 1,
-    'AdminStorageListResponse': 1,
-    'AdminStorageObjectRow': 1,
-    'AdminStorageOverview': 1,
-    'AdminTokenCreatedResponse': 1,
-    'AdminTokenListResponse': 1,
-    'AdminTokenRow': 1,
-    'AdminUserDetailResponse': 1,
-    'AdminUserListResponse': 1,
-    'AdminUserSummary': 3,
-    'AlleleFreqResponse': 1,
-    'AnalysesDownloadResponse': 1,
-    'AnalysesJobListResponse': 1,
-    'AnalysesJobResponse': 1,
-    'AnalysesSubmitResponse': 1,
-    'AnalysesUploadResponse': 1,
-    'AnalyticsSummary': 1,
-    'ArtifactResponse': 2,
-    'AssemblyDetailResponse': 1,
-    'BlastDatabaseStateResponse': 1,
-    'BlastGenomeTargetResponse': 2,
-    'BlastIndexBuildResponse': 2,
-    'BlastJobListResponse': 1,
-    'BlastJobResponse': 6,
-    'BlastResultResponse': 2,
-    'ChromosomeDensity': 1,
-    'ContentVersionResponse': 1,
-    'ConvertFormatResponse': 1,
-    'DashboardStats': 1,
-    'DataViewSourceListResponse': 1,
-    'DatasetVersionResponse': 1,
-    'DeletedNewsListResponse': 1,
-    'DiversityResponse': 1,
-    'ErrorResponse': 312,
-    'ExpPatternResponse': 1,
-    'ExportDownloadResponse': 1,
-    'ExportManifestResponse': 1,
-    'ExportQueryResponse': 1,
-    'ExportResponse': 1,
-    'ExportStatusResponse': 1,
-    'ExternalArticlePreviewResponse': 1,
-    'FamilyDetailResponse': 1,
-    'FamilyListResponse': 1,
-    'FooterContentResponse': 1,
-    'FormatInspectResponse': 1,
-    'GeneDetail': 1,
-    'GeneListResponse': 1,
-    'GlobalSearchResponse': 1,
-    'GwasJobResponse': 2,
-    'GwasResultResponse': 1,
-    'GwasUploadResponse': 1,
-    'HomeContentResponse': 1,
-    'HomepageStats': 1,
-    'ImportDraftResponse': 6,
-    'ImportInspectionResponse': 2,
-    'InternalSearchResponse': 1,
-    'KmerResponse': 1,
-    'LayoutResponse': 2,
-    'LdResponse': 1,
-    'LocalTestPreviewMeta': 1,
-    'MarkReadResponse': 1,
-    'MediaAssetListResponse': 1,
-    'MediaAssetResponse': 3,
-    'MeltingTempResponse': 1,
-    'MemberComparisonResponse': 1,
-    'MultipleAlignmentResponse': 1,
-    'MutantLineDetail': 1,
-    'NewsDetailResponse': 4,
-    'NewsFeaturedResponse': 1,
-    'NewsListResponse': 2,
-    'NewsReorderResponse': 1,
-    'NewsResponse': 1,
-    'NotificationListResponse': 1,
-    'OntologyRelationshipGraphResponse': 1,
-    'OntologySearchResponse': 1,
-    'OntologyTermResponse': 1,
-    'OrfResponse': 1,
-    'OrthologResponse': 1,
-    'OverlapResponse': 1,
-    'PageDefinitionListResponse': 1,
-    'PageDefinitionResponse': 2,
-    'PageDefinitionVersionResponse': 1,
-    'PageTemplateListResponse': 1,
-    'PageTemplateResponse': 3,
-    'PageTemplateValidationResponse': 1,
-    'PreviewGeneSearchResponse': 1,
-    'PreviewMutationSiteItem': 1,
-    'PreviewMutationSiteSearchResponse': 1,
-    'PreviewResponse': 1,
-    'PreviewTokenResponse': 1,
-    'ProteinPropertiesResponse': 1,
-    'PublicBlastSubmission': 1,
-    'PublicCapabilitiesResponse': 1,
-    'PublicPageDefinitionResponse': 1,
-    'PublicationListResponse': 1,
-    'PublicationManifestResponse': 1,
-    'PublicationTargetListResponse': 1,
-    'PublishRequestResponse': 2,
-    'RegionStructureResponse': 1,
-    'RegistryResponse': 1,
-    'ReleaseResponse': 1,
-    'ResolvedTableView': 1,
-    'RestrictionResponse': 1,
-    'ReverseComplementResponse': 1,
-    'SeedInventoryResponse': 1,
-    'SeedRequestListResponse': 1,
-    'SeedRequestStatsResponse': 1,
-    'SeqFetchResponse': 1,
-    'SequenceAlignResponse': 1,
-    'SequenceCapabilitiesResponse': 1,
-    'SequenceMatchResponse': 1,
-    'SequenceStatsResponse': 1,
-    'SettingsDocumentResponse': 3,
-    'SettingsHistoryResponse': 1,
-    'SettingsSchemaResponse': 1,
-    'SettingsValidateResponse': 1,
-    'SignedUrlResponse': 2,
-    'SiteBrandResponse': 1,
-    'SiteNavigationResponse': 1,
-    'SiteProfileResponse': 1,
-    'SpeciesInstanceHealthResponse': 1,
-    'SpeciesInstanceListResponse': 1,
-    'SpeciesInstanceResponse': 2,
-    'SseTicketResponse': 1,
-    'StaticPageDetailResponse': 6,
-    'StaticPageMigrationDryRunResponse': 1,
-    'StaticPageResponse': 1,
-    'TableViewTemplateListResponse': 1,
-    'TableViewTemplateResponse': 2,
-    'TokenResponse': 2,
-    'TranslateResponse': 1,
-    'TreeResponse': 1,
-    'UnreadCountResponse': 1,
-    'UploadPresignResponse': 1,
-    'UserResponse': 2,
-    'ValidationErrorResponse': 308,
-    'VariantDetail': 1,
-    'VariantListResponse': 1,
-    'VariantTypeDistribution': 1,
-    'WidgetHealthResponse': 1,
-    'WidgetListResponse': 1,
-    'WidgetResponse': 3,
-    'app__schemas__content__PublicationResponse': 1,
-    'app__schemas__publication__PublicationResponse': 3,
-    'app__schemas__seed__SeedRequestResponse': 2,
-    'app__schemas__seed_request__SeedRequestResponse': 2,
+    "AboutContentResponse": 1,
+    "ActiveReleaseResponse": 1,
+    "AdminBlastDatabaseListResponse": 2,
+    "AdminDashboardSeries": 1,
+    "AdminDashboardStats": 1,
+    "AdminDataViewListResponse": 1,
+    "AdminDataViewResponse": 2,
+    "AdminEntityGovernanceSummary": 1,
+    "AdminEntityListResponse": 2,
+    "AdminFeaturesResponse": 2,
+    "AdminIamOverview": 1,
+    "AdminJobListResponse": 1,
+    "AdminJobRow": 1,
+    "AdminPluginResponse": 2,
+    "AdminPluginsResponse": 1,
+    "AdminPublicationListResponse": 1,
+    "AdminPublicationResponse": 2,
+    "AdminQueueCounts": 1,
+    "AdminReleaseDatasetListResponse": 1,
+    "AdminSeedInventoryResponse": 1,
+    "AdminSeedRequestListResponse": 1,
+    "AdminSeedRequestSummary": 2,
+    "AdminSiteBrandResponse": 2,
+    "AdminStorageBackupResponse": 1,
+    "AdminStorageListResponse": 1,
+    "AdminStorageObjectRow": 1,
+    "AdminStorageOverview": 1,
+    "AdminTokenCreatedResponse": 1,
+    "AdminTokenListResponse": 1,
+    "AdminTokenRow": 1,
+    "AdminUserDetailResponse": 1,
+    "AdminUserListResponse": 1,
+    "AdminUserSummary": 3,
+    "AlleleFreqResponse": 1,
+    "AnalysesDownloadResponse": 1,
+    "AnalysesJobListResponse": 1,
+    "AnalysesJobResponse": 1,
+    "AnalysesSubmitResponse": 1,
+    "AnalysesUploadResponse": 1,
+    "AnalyticsSummary": 1,
+    "ArtifactResponse": 2,
+    "AssemblyDetailResponse": 1,
+    "BlastDatabaseStateResponse": 1,
+    "BlastGenomeTargetResponse": 2,
+    "BlastIndexBuildResponse": 2,
+    "BlastJobListResponse": 1,
+    "BlastJobResponse": 6,
+    "BlastResultResponse": 2,
+    "ChromosomeDensity": 1,
+    "ContentVersionResponse": 1,
+    "ConvertFormatResponse": 1,
+    "DashboardStats": 1,
+    "DataViewSourceListResponse": 1,
+    "DatasetVersionResponse": 1,
+    "DeletedNewsListResponse": 1,
+    "DiversityResponse": 1,
+    "ErrorResponse": 313,
+    "ExpPatternResponse": 1,
+    "ExportDownloadResponse": 1,
+    "ExportManifestResponse": 1,
+    "ExportQueryResponse": 1,
+    "ExportResponse": 1,
+    "ExportStatusResponse": 1,
+    "ExternalArticlePreviewResponse": 1,
+    "FamilyDetailResponse": 1,
+    "FamilyListResponse": 1,
+    "FooterContentResponse": 1,
+    "FormatInspectResponse": 1,
+    "GeneDetail": 1,
+    "GeneListResponse": 1,
+    "GlobalSearchResponse": 1,
+    "GwasJobResponse": 2,
+    "GwasResultResponse": 1,
+    "GwasUploadResponse": 1,
+    "HomeContentResponse": 1,
+    "HomepageStats": 1,
+    "ImportDraftResponse": 6,
+    "ImportInspectionResponse": 2,
+    "InternalSearchResponse": 1,
+    "KmerResponse": 1,
+    "LayoutResponse": 2,
+    "LdResponse": 1,
+    "LocalTestPreviewMeta": 1,
+    "MarkReadResponse": 1,
+    "MediaAssetListResponse": 1,
+    "MediaAssetResponse": 3,
+    "MeltingTempResponse": 1,
+    "MemberComparisonResponse": 1,
+    "MultipleAlignmentResponse": 1,
+    "MutantLineDetail": 1,
+    "NewsDetailResponse": 4,
+    "NewsFeaturedResponse": 1,
+    "NewsListResponse": 2,
+    "NewsReorderResponse": 1,
+    "NewsResponse": 1,
+    "NotificationListResponse": 1,
+    "OntologyRelationshipGraphResponse": 1,
+    "OntologySearchResponse": 1,
+    "OntologyTermResponse": 1,
+    "OrfResponse": 1,
+    "OrthologResponse": 1,
+    "OverlapResponse": 1,
+    "PageDefinitionListResponse": 1,
+    "PageDefinitionResponse": 2,
+    "PageDefinitionVersionResponse": 1,
+    "PageTemplateListResponse": 1,
+    "PageTemplateResponse": 3,
+    "PageTemplateValidationResponse": 1,
+    "PreviewGeneSearchResponse": 1,
+    "PreviewMutationSiteItem": 1,
+    "PreviewMutationSiteSearchResponse": 1,
+    "PreviewResponse": 1,
+    "PreviewTokenResponse": 1,
+    "ProteinPropertiesResponse": 1,
+    "PublicBlastSubmission": 1,
+    "PublicCapabilitiesResponse": 1,
+    "PublicPageDefinitionResponse": 1,
+    "PublicationListResponse": 1,
+    "PublicationManifestResponse": 1,
+    "PublicationTargetListResponse": 1,
+    "PublishRequestResponse": 2,
+    "RegionStructureResponse": 1,
+    "RegistryResponse": 1,
+    "ReleaseResponse": 1,
+    "ResolvedTableView": 1,
+    "RestrictionResponse": 1,
+    "ReverseComplementResponse": 1,
+    "SeedInventoryResponse": 1,
+    "SeedRequestListResponse": 1,
+    "SeedRequestStatsResponse": 1,
+    "SeqFetchResponse": 1,
+    "SequenceAlignResponse": 1,
+    "SequenceCapabilitiesResponse": 1,
+    "SequenceMatchResponse": 1,
+    "SequenceStatsResponse": 1,
+    "SettingsDocumentResponse": 3,
+    "SettingsHistoryResponse": 1,
+    "SettingsSchemaResponse": 1,
+    "SettingsValidateResponse": 1,
+    "SignedUrlResponse": 2,
+    "SiteBrandResponse": 1,
+    "SiteNavigationResponse": 1,
+    "SiteProfileResponse": 1,
+    "SpeciesInstanceHealthResponse": 1,
+    "SpeciesInstanceListResponse": 1,
+    "SpeciesInstanceResponse": 2,
+    "SseTicketResponse": 1,
+    "StaticPageDetailResponse": 6,
+    "StaticPageMigrationDryRunResponse": 1,
+    "StaticPageResponse": 1,
+    "TableViewTemplateListResponse": 1,
+    "TableViewTemplateResponse": 2,
+    "TokenResponse": 2,
+    "TranslateResponse": 1,
+    "TreeResponse": 1,
+    "UnreadCountResponse": 1,
+    "UploadPresignResponse": 1,
+    "UserResponse": 2,
+    "ValidationErrorResponse": 309,
+    "VariantDetail": 1,
+    "VariantListResponse": 1,
+    "VariantTypeDistribution": 1,
+    "WidgetHealthResponse": 1,
+    "WidgetListResponse": 1,
+    "WidgetResponse": 3,
+    "app__schemas__content__PublicationResponse": 1,
+    "app__schemas__publication__PublicationResponse": 3,
+    "app__schemas__seed__SeedRequestResponse": 2,
+    "app__schemas__seed_request__SeedRequestResponse": 2,
 }
 
 # Re-pinned 2026-11-09 with the response baseline above: the create/update
@@ -300,113 +304,112 @@ _RESPONSE_BODY_BASELINE = {
 # one new request component that did not exist before. No request component was
 # dropped and no existing count changed.
 _REQUEST_BODY_BASELINE = {
-    'AdminBlastDatabaseToggleRequest': 1,
-    'AdminDataViewCreate': 1,
-    'AdminDataViewUpdate': 1,
-    'AdminEntityVisibilityRequest': 1,
-    'AdminPasswordResetRequest': 1,
-    'AdminSeedDecisionRequest': 1,
-    'AdminSeedShipRequest': 1,
-    'AdminStorageAssetStatusRequest': 1,
-    'AdminTokenCreateRequest': 1,
-    'AdminUserCreateRequest': 1,
-    'AdminUserUpdateRequest': 1,
-    'AlleleFreqRequest': 1,
-    'AnalysesSubmitRequest': 1,
-    'AnalysesUploadRequest': 1,
-    'ArtifactRequest': 1,
-    'BlastDatabaseStateUpdate': 1,
-    'BlastIndexBuildRequest': 1,
-    'BlastSubmitRequest': 2,
-    'ConvertFormatRequest': 1,
-    'DataPatchCreateRequest': 1,
-    'DatasetVersionCreateRequest': 1,
-    'DiversityRequest': 1,
-    'EnrichmentRequest': 1,
-    'ExpPatternRequest': 1,
-    'ExportQueryRequest': 1,
-    'ExportRequest': 1,
-    'ExternalArticlePreviewRequest': 1,
-    'FeatureUpdateRequest': 1,
-    'FieldMappingUpdateRequest': 1,
-    'FormatInspectRequest': 1,
-    'GwasSubmitRequest': 1,
-    'GwasUploadRequest': 1,
-    'ImportCommitRequest': 1,
-    'ImportCreateRequest': 1,
-    'ImportDraftCreateRequest': 1,
-    'ImportInspectionRequest': 2,
-    'ImportValidationRequest': 1,
-    'KmerRequest': 1,
-    'LayoutUpdateRequest': 1,
-    'LdRequest': 1,
-    'LoginRequest': 1,
-    'MarkReadRequest': 1,
-    'MediaAssetCompleteRequest': 1,
-    'MediaAssetUpdateRequest': 1,
-    'MeltingTempRequest': 1,
-    'MultipartCompletePathRequest': 1,
-    'MultipartStartRequest': 1,
-    'MultipleAlignmentRequest': 1,
-    'NewsCreate': 1,
-    'NewsReorderRequest': 1,
-    'NewsUpdate': 1,
-    'OrfRequest': 1,
-    'OverlapRequest': 1,
-    'PageDefinitionCreate': 1,
-    'PageDefinitionUpdate': 1,
-    'PageTemplateCreate': 1,
-    'PageTemplateUpdate': 1,
-    'PasswordChangeRequest': 1,
-    'PluginStateUpdateRequest': 1,
-    'PreviewMutationSiteUpdate': 1,
-    'PreviewRequest': 1,
-    'ProteinPropertiesRequest': 1,
-    'PublicationCreate': 1,
-    'PublicationRequest': 1,
-    'PublicationRollbackRequest': 1,
-    'PublicationUpdate': 1,
-    'PublishRequest': 2,
-    'ReleaseActionRequest': 2,
-    'ReleaseCreateRequest': 1,
-    'ReleaseReadyRequest': 1,
-    'RestrictionRequest': 1,
-    'ReverseComplementRequest': 1,
-    'SeqFetchRequest': 1,
-    'SequenceAlignRequest': 1,
-    'SequenceMatchRequest': 1,
-    'SequenceStatsRequest': 1,
-    'SettingsPatchRequest': 1,
-    'SettingsRollbackRequest': 1,
-    'SettingsValidateRequest': 1,
-    'SiteBrandPatchRequest': 1,
-    'SpeciesInstanceCreate': 1,
-    'SpeciesInstanceUpdate': 1,
-    'StaticBuildRequest': 1,
-    'StaticPageCreate': 1,
-    'StaticPageMigrationDryRunRequest': 1,
-    'StaticPageUpdate': 1,
-    'TableViewTemplateCreate': 1,
-    'TableViewTemplateUpdate': 1,
-    'TranslateRequest': 1,
-    'TreeRequest': 1,
-    'UploadPresignRequest': 1,
-    'UserCreate': 1,
-    'WidgetCreate': 1,
-    'WidgetPreviewRequest': 1,
-    'WidgetUpdate': 1,
-    'app__schemas__seed__SeedRequestCreate': 1,
-    'app__schemas__seed__SeedRequestUpdate': 1,
-    'app__schemas__seed_request__SeedRequestCreate': 1,
-    'app__schemas__seed_request__SeedRequestUpdate': 1,
+    "AdminBlastDatabaseToggleRequest": 1,
+    "AdminDataViewCreate": 1,
+    "AdminDataViewUpdate": 1,
+    "AdminEntityVisibilityRequest": 1,
+    "AdminPasswordResetRequest": 1,
+    "AdminSeedDecisionRequest": 1,
+    "AdminSeedShipRequest": 1,
+    "AdminStorageAssetStatusRequest": 1,
+    "AdminTokenCreateRequest": 1,
+    "AdminUserCreateRequest": 1,
+    "AdminUserUpdateRequest": 1,
+    "AlleleFreqRequest": 1,
+    "AnalysesSubmitRequest": 1,
+    "AnalysesUploadRequest": 1,
+    "ArtifactRequest": 1,
+    "BlastDatabaseStateUpdate": 1,
+    "BlastIndexBuildRequest": 1,
+    "BlastSubmitRequest": 2,
+    "ConvertFormatRequest": 1,
+    "DataPatchCreateRequest": 1,
+    "DatasetVersionCreateRequest": 1,
+    "DiversityRequest": 1,
+    "EnrichmentRequest": 1,
+    "ExpPatternRequest": 1,
+    "ExportQueryRequest": 1,
+    "ExportRequest": 1,
+    "ExternalArticlePreviewRequest": 1,
+    "FeatureUpdateRequest": 1,
+    "FieldMappingUpdateRequest": 1,
+    "FormatInspectRequest": 1,
+    "GwasSubmitRequest": 1,
+    "GwasUploadRequest": 1,
+    "ImportCommitRequest": 1,
+    "ImportCreateRequest": 1,
+    "ImportDraftCreateRequest": 1,
+    "ImportInspectionRequest": 2,
+    "ImportValidationRequest": 1,
+    "KmerRequest": 1,
+    "LayoutUpdateRequest": 1,
+    "LdRequest": 1,
+    "LoginRequest": 1,
+    "MarkReadRequest": 1,
+    "MediaAssetCompleteRequest": 1,
+    "MediaAssetUpdateRequest": 1,
+    "MeltingTempRequest": 1,
+    "MultipartCompletePathRequest": 1,
+    "MultipartStartRequest": 1,
+    "MultipleAlignmentRequest": 1,
+    "NewsCreate": 1,
+    "NewsReorderRequest": 1,
+    "NewsUpdate": 1,
+    "OrfRequest": 1,
+    "OverlapRequest": 1,
+    "PageDefinitionCreate": 1,
+    "PageDefinitionUpdate": 1,
+    "PageTemplateCreate": 1,
+    "PageTemplateUpdate": 1,
+    "PasswordChangeRequest": 1,
+    "PluginStateUpdateRequest": 1,
+    "PreviewMutationSiteUpdate": 1,
+    "PreviewRequest": 1,
+    "ProteinPropertiesRequest": 1,
+    "PublicationCreate": 1,
+    "PublicationRequest": 1,
+    "PublicationRollbackRequest": 1,
+    "PublicationUpdate": 1,
+    "PublishRequest": 2,
+    "ReleaseActionRequest": 2,
+    "ReleaseCreateRequest": 1,
+    "ReleaseReadyRequest": 1,
+    "RestrictionRequest": 1,
+    "ReverseComplementRequest": 1,
+    "SeqFetchRequest": 1,
+    "SequenceAlignRequest": 1,
+    "SequenceMatchRequest": 1,
+    "SequenceStatsRequest": 1,
+    "SettingsPatchRequest": 1,
+    "SettingsRollbackRequest": 1,
+    "SettingsValidateRequest": 1,
+    "SiteBrandPatchRequest": 1,
+    "SpeciesInstanceCreate": 1,
+    "SpeciesInstanceUpdate": 1,
+    "StaticBuildRequest": 1,
+    "StaticPageCreate": 1,
+    "StaticPageMigrationDryRunRequest": 1,
+    "StaticPageUpdate": 1,
+    "TableViewTemplateCreate": 1,
+    "TableViewTemplateUpdate": 1,
+    "TranslateRequest": 1,
+    "TreeRequest": 1,
+    "UploadPresignRequest": 1,
+    "UserCreate": 1,
+    "WidgetCreate": 1,
+    "WidgetPreviewRequest": 1,
+    "WidgetUpdate": 1,
+    "app__schemas__seed__SeedRequestCreate": 1,
+    "app__schemas__seed__SeedRequestUpdate": 1,
+    "app__schemas__seed_request__SeedRequestCreate": 1,
+    "app__schemas__seed_request__SeedRequestUpdate": 1,
 }
 
 # A loud aggregate pin, redundant with the two baselines above but a one-line
 # "806 not 807" is a better first signal than a 218-component diff. Re-pinned
-# 2026-11-09: 833 -> 860 with the thirteen bodies the two baselines above gained
-# (7 response + 6 request); the surplus over the response-only count is still
-# exactly the request occurrences, so nothing was absorbed into the total.
-_CLIENT_BODY_TOTAL = 944
+# for the admin Release dataset list: 944 -> 947; the new response component and
+# the two shared error envelopes each add one body occurrence.
+_CLIENT_BODY_TOTAL = 947
 
 # What the three distribution literals are a count *of*: the committed artifact
 # blobs they were counted from, by object id. Without this a regenerate moves
@@ -414,14 +417,11 @@ _CLIENT_BODY_TOTAL = 944
 # asserting that a baseline equals itself. Recorded, not derived: recomputing
 # these from the artifacts would make the pin self-referential again, which is
 # the whole failure this file replaced.
-# Re-pinned 2026-11-23 with the families/compare route-order fix (53c19846):
-# the regenerate is a pure document-order rotation of the two comparative
-# family paths -- every count literal and _BODY_PAIR_DIGEST above is
-# unchanged; only the artifact blobs moved. Both ids re-pinned together in
-# the same commit as the artifacts, via `git hash-object`.
+# Re-pinned 2026-12-08 for G04 PublicationTargetResponse.supports_rollback and
+# G09 VariantExportFilters (7 extended filters).
 _PINNED_ARTIFACTS = {
-    "snapshot_blob": "7aac0ee78a496bbc427f41f7d9c51a1d8fab2153",
-    "generated_blob": "9ddb4bdd8c0863bdcfebcb97d394fec23b42f42e",
+    "snapshot_blob": "ac0fa04f47df3cfc4fe04757090510d120370be5",
+    "generated_blob": "482357bfe480a33a39fba060d6f5ecfb75c634f5",
 }
 
 # Strict topology pin. The two baselines above cannot see a permutation of two
@@ -429,9 +429,9 @@ _PINNED_ARTIFACTS = {
 # status|requestBody, component) tuples can. Independent of both artifacts, as
 # literal as the baselines. Regenerate with _body_pair_digest() on an
 # intentionally changed contract and update in the same commit, with a reason.
-# Re-pinned 2026-11-09 with the 860-row set above: the thirteen added bodies are
-# rows in this digest too, so it moves with the counts, never instead of them.
-_BODY_PAIR_DIGEST = "c5142418d5abcb52aa93e76ed92c0e1a47106d65c876b43518628fa2c19635dd"
+# Re-pinned for the admin Release dataset-list endpoint: the added response
+# and the enlarged shared error envelopes change the sorted body-pair rows.
+_BODY_PAIR_DIGEST = "1a13860ba02fc3a8d0a9c8593a910989c92b42d3d07e69e59d3165c0878cb535"
 
 # The same rows, pinned by the *other* half of the contract: the component name
 # each published body points at. ``_RESPONSE_BODY_BASELINE`` /
@@ -453,9 +453,7 @@ _BODY_PAIR_SET_OWNER = "scripts/check_openapi_baseline_sync.py"
 # comment. The sync guard's pairing door looks for this *name* in this file, so
 # renaming it here is the ablation that door is meant to catch -- the path
 # string alone would still name the owner file.
-_BODY_PAIR_SET_OWNER_IS_A_SOURCE = _BODY_PAIR_SET_OWNER.endswith(
-    "_baseline_sync.py"
-)
+_BODY_PAIR_SET_OWNER_IS_A_SOURCE = _BODY_PAIR_SET_OWNER.endswith("_baseline_sync.py")
 
 
 def _operations(document: dict) -> list[tuple[str, str, dict]]:
@@ -540,9 +538,17 @@ def _expected_client_bodies() -> dict[str, int]:
 
 
 def _git_blob(path: Path) -> str:
-    """The object id git would store for these bytes (``hash-object``)."""
-    data = path.read_bytes()
-    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    """Return Git's object id for the exact file bytes (``hash-object``)."""
+    # Git's object format mandates SHA-1. Use Git itself rather than a generic
+    # hash API so this non-security identifier cannot be mistaken for a
+    # security-sensitive digest or drift from Git's filtering rules.
+    completed = subprocess.run(
+        ["git", "hash-object", "--no-filters", "--", str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return completed.stdout.strip()
 
 
 def _baseline_moved_with_the_artifacts() -> list[str]:
@@ -680,7 +686,9 @@ def _first_operation(document: dict) -> tuple[str, str, str]:
     """First operation that declares a component-ref 200, plus that ref."""
     for path, method, operation in _operations(document):
         response = operation.get("responses", {}).get("200") or {}
-        schema = ((response.get("content") or {}).get("application/json") or {}).get("schema") or {}
+        schema = ((response.get("content") or {}).get("application/json") or {}).get(
+            "schema"
+        ) or {}
         ref = schema.get("$ref") if isinstance(schema, dict) else None
         if ref:
             return path, method, ref.split("/")[-1]
@@ -694,9 +702,14 @@ def _any(failures_: list[str], marker: str) -> bool:
 def _retype_first_request(document: dict, old: str, new: str) -> None:
     """Retype the first ``requestBody`` $ref equal to ``old``, in place."""
     for _path, _method, operation in _operations(document):
-        for media in ((operation.get("requestBody") or {}).get("content") or {}).values():
+        for media in (
+            (operation.get("requestBody") or {}).get("content") or {}
+        ).values():
             schema = (media or {}).get("schema") or {}
-            if isinstance(schema, dict) and schema.get("$ref") == f"{COMPONENT_PREFIX}{old}":
+            if (
+                isinstance(schema, dict)
+                and schema.get("$ref") == f"{COMPONENT_PREFIX}{old}"
+            ):
                 schema["$ref"] = f"{COMPONENT_PREFIX}{new}"
                 return
     raise AssertionError(f"no requestBody declares {old}")
@@ -708,8 +721,8 @@ def _swap_client_lines(generated: str, first: str, second: str) -> str:
     b = f'"application/json": components["schemas"]["{second}"];'
     placeholder = '"application/json": components["schemas"]["__SWAP__"];'
     assert a in generated and b in generated
-    return generated.replace(a, placeholder, 1).replace(b, a, 1).replace(
-        placeholder, b, 1
+    return (
+        generated.replace(a, placeholder, 1).replace(b, a, 1).replace(placeholder, b, 1)
     )
 
 
@@ -878,11 +891,15 @@ def test_request_body_count_shift_is_rejected() -> None:
     """One occurrence of a doubled request component retyped in both halves:
     same total, same component set, different distribution."""
     document, generated, smoke = _load()
-    assert sum(_request_bodies(document).get(n, 0) for n in ("BlastSubmitRequest",)) == 2
+    assert (
+        sum(_request_bodies(document).get(n, 0) for n in ("BlastSubmitRequest",)) == 2
+    )
     _retype_first_request(document, "BlastSubmitRequest", "ReleaseActionRequest")
     old_line = 'components["schemas"]["BlastSubmitRequest"]'
     assert generated.count(old_line) == 2
-    generated = generated.replace(old_line, 'components["schemas"]["ReleaseActionRequest"]', 1)
+    generated = generated.replace(
+        old_line, 'components["schemas"]["ReleaseActionRequest"]', 1
+    )
     found = failures(document, generated, smoke)
     assert _any(found, "_REQUEST_BODY_BASELINE"), found
 
@@ -915,9 +932,12 @@ def test_client_with_an_extra_body_is_rejected() -> None:
 
 def test_client_referencing_an_undeclared_component_is_rejected() -> None:
     document, generated, smoke = _load()
-    injected = generated + '\n"application/json": components["schemas"]["GhostResponse"];'
-    assert _any(failures(document, injected, smoke),
-                "does not declare in components.schemas")
+    injected = (
+        generated + '\n"application/json": components["schemas"]["GhostResponse"];'
+    )
+    assert _any(
+        failures(document, injected, smoke), "does not declare in components.schemas"
+    )
 
 
 def test_operation_without_a_success_response_is_rejected() -> None:

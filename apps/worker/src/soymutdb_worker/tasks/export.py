@@ -48,6 +48,7 @@ logger = logging.getLogger(__name__)
 MAX_RECORDS_EXPORT = 100_000_000
 EXPORT_RETENTION_DAYS = 7
 
+
 class ExportRecordMissingError(RuntimeError):
     """The command reached the worker without its export record.
 
@@ -55,6 +56,7 @@ class ExportRecordMissingError(RuntimeError):
     has not run yet), not a transient fault: the request cannot be
     executed, and it must fail loudly rather than disappear.
     """
+
 
 # Column layout returned by build_export_query.
 #
@@ -113,6 +115,11 @@ def build_export_query(filters: dict) -> tuple[str, dict]:
     if "mutant_line_id" in filters or "mutant_line_public_id" in filters:
         raise ValueError("Mutant export filters must be resolved by the API")
     release = filters.get("release_key")
+    # A missing identity is refused before int(): int(None) would only fail
+    # through the except arm, which reads as a parse error rather than the
+    # real "nothing was resolved" case.
+    if release is None:
+        raise ValueError("A resolved release identity is required for public export")
     try:
         release_id = int(release)
     except (ValueError, TypeError) as error:
@@ -129,30 +136,91 @@ def build_export_query(filters: dict) -> tuple[str, dict]:
             "An assembly namespace is required for public export: an artifact "
             "must not span assembly namespaces"
         )
-    conditions = ["v.release_id = :release_id", "r.status = 'published'",
-                  "v.assembly_key = :assembly",
-                  "(v.mutant_line_name = '' OR ml.public_id IS NOT NULL)"]
+    conditions = [
+        "v.release_id = :release_id",
+        "r.status = 'published'",
+        "v.assembly_key = :assembly",
+        "(v.mutant_line_name = '' OR ml.public_id IS NOT NULL)",
+    ]
     params = {"release_id": release_id, "assembly": assembly.strip()}
     for field, column in (
         ("chromosome", "chromosome"),
-        ("ref", "ref_allele"), ("alt", "alt_allele"), ("gene_id", "gene_id"),
+        ("ref", "ref_allele"),
+        ("alt", "alt_allele"),
+        ("gene_id", "gene_id"),
         ("mutant_line_name", "mutant_line_name"),
-        ("variant_type", "variant_type"), ("consequence", "consequence"), ("impact", "impact"),
+        ("variant_type", "variant_type"),
+        ("consequence", "consequence"),
+        ("impact", "impact"),
     ):
         value = filters.get(field)
         if value is not None:
             conditions.append(f"v.{column} = :{field}")
             params[field] = getattr(value, "value", value)
     for field, column, operator in (
-        ("start", "position", ">="), ("end", "position", "<="),
-        ("min_af", "allele_frequency", ">="), ("max_af", "allele_frequency", "<="),
+        ("start", "position", ">="),
+        ("end", "position", "<="),
+        ("min_af", "allele_frequency", ">="),
+        ("max_af", "allele_frequency", "<="),
     ):
         if filters.get(field) is not None:
             conditions.append(f"v.{column} {operator} :{field}")
             params[field] = filters[field]
+    gene_list = filters.get("gene_list")
+    if isinstance(gene_list, (list, tuple)):
+        cleaned_genes = [str(item).strip() for item in gene_list if str(item).strip()]
+        if cleaned_genes:
+            conditions.append("v.gene_id = ANY(:gene_list)")
+            params["gene_list"] = cleaned_genes
+    if filters.get("species") is not None:
+        conditions.append(
+            "EXISTS (SELECT 1 FROM assemblies a "
+            "WHERE a.id = v.assembly_id AND a.species = :species)"
+        )
+        params["species"] = str(filters["species"]).strip()
+    if filters.get("biotype") is not None:
+        conditions.append(
+            "EXISTS (SELECT 1 FROM genes g "
+            "WHERE g.assembly_id = v.assembly_id AND g.accession = v.gene_id "
+            "AND g.biotype = :biotype)"
+        )
+        params["biotype"] = str(filters["biotype"]).strip()
+    if filters.get("go_term") is not None:
+        conditions.append(
+            "EXISTS (SELECT 1 FROM gene_annotations ga "
+            "WHERE ga.release_id = v.release_id AND ga.assembly_id = v.assembly_id "
+            "AND ga.ontology = 'go' AND ga.gene_id = v.gene_id AND ga.term_id = :go_term)"
+        )
+        params["go_term"] = str(filters["go_term"]).strip()
+    if filters.get("kegg_term") is not None:
+        conditions.append(
+            "EXISTS (SELECT 1 FROM gene_annotations ga "
+            "WHERE ga.release_id = v.release_id AND ga.assembly_id = v.assembly_id "
+            "AND ga.ontology = 'kegg' AND ga.gene_id = v.gene_id AND ga.term_id = :kegg_term)"
+        )
+        params["kegg_term"] = str(filters["kegg_term"]).strip()
+    if filters.get("expression_threshold") is not None:
+        conditions.append(
+            "EXISTS (SELECT 1 FROM genes g "
+            "JOIN expression_data ed ON ed.gene_id = g.gene_pk "
+            "WHERE g.assembly_id = v.assembly_id AND g.accession = v.gene_id "
+            "AND COALESCE(ed.tpm, ed.fpkm, 0) >= :expression_threshold)"
+        )
+        params["expression_threshold"] = float(filters["expression_threshold"])
+    if filters.get("homolog_species") is not None:
+        conditions.append(
+            "EXISTS (SELECT 1 FROM genes g "
+            "JOIN gene_homologs gh ON gh.gene_id = g.gene_pk "
+            "WHERE g.assembly_id = v.assembly_id AND g.accession = v.gene_id "
+            "AND gh.homolog_species = :homolog_species)"
+        )
+        params["homolog_species"] = str(filters["homolog_species"]).strip()
     columns = [
-        "CAST(v.release_id AS text) AS release_key" if name == "release_key" else
-        "ml.public_id AS mutant_public_id" if name == "mutant_public_id" else f"v.{name}"
+        "CAST(v.release_id AS text) AS release_key"
+        if name == "release_key"
+        else "ml.public_id AS mutant_public_id"
+        if name == "mutant_public_id"
+        else f"v.{name}"
         for name in EXPORT_COLUMNS
     ]
     query = (
@@ -161,7 +229,8 @@ def build_export_query(filters: dict) -> tuple[str, dict]:
         "LEFT JOIN mutant_lines ml ON ml.name = v.mutant_line_name "
         "AND ml.release_id = v.release_id AND ml.is_public = true "
         "AND ml.is_deleted = false AND ml.public_id IS NOT NULL "
-        "WHERE " + " AND ".join(conditions)
+        "WHERE "
+        + " AND ".join(conditions)
         + " ORDER BY v.assembly_key, v.chromosome, v.position, v.variant_id "
         "LIMIT :record_limit"
     )
@@ -179,9 +248,12 @@ def _bounded_rows(rows, export_id):
 
 def _open_output(path: Path, compress: bool):
     """Open an output file for writing, optionally gzip-compressed."""
-    if compress:
-        return gzip.open(str(path), "wt", newline="", encoding="utf-8")
-    return open(str(path), "w", newline="", encoding="utf-8")
+    try:
+        if compress:
+            return gzip.open(str(path), "wt", newline="", encoding="utf-8")
+        return open(str(path), "w", newline="", encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"cannot open export output {path}: {exc}") from exc
 
 
 def _record(row) -> dict:
@@ -257,9 +329,7 @@ def _write_bed(output_file, rows, provenance: dict | None = None) -> int:
         if (provenance or {}).get(key)
     )
     if description:
-        output_file.write(
-            f'track name="soymutdb_export" description="{description}"\n'
-        )
+        output_file.write(f'track name="soymutdb_export" description="{description}"\n')
     count = 0
     for row in rows:
         rec = _record(row)
@@ -267,9 +337,7 @@ def _write_bed(output_file, rows, provenance: dict | None = None) -> int:
         position = rec["position"]
         end_pos = position + max(len(str(ref)), 1) - 1
         name = f"{rec.get('gene_id') or '.'}|{rec.get('impact')}_{rec.get('variant_type')}"
-        output_file.write(
-            f"{rec['chromosome']}\t{position - 1}\t{end_pos}\t{name}\t0\t+\n"
-        )
+        output_file.write(f"{rec['chromosome']}\t{position - 1}\t{end_pos}\t{name}\t0\t+\n")
         count += 1
     return count
 
@@ -283,7 +351,11 @@ def _file_digest(path: Path) -> tuple[int, str]:
     """Return ``(size, sha256)`` without loading the artifact into memory."""
     size = 0
     digest = hashlib.sha256()
-    with open(path, "rb") as artifact:
+    try:
+        handle = open(path, "rb")
+    except OSError as exc:
+        raise RuntimeError(f"cannot checksum export artifact {path}: {exc}") from exc
+    with handle as artifact:
         for chunk in iter(lambda: artifact.read(1024 * 1024), b""):
             size += len(chunk)
             digest.update(chunk)
@@ -344,17 +416,13 @@ def export_variants(
             # the worker are out of step (an older API, or a migration that
             # has not run).  Failing loudly keeps the request visible instead
             # of producing no artifact, no failure and no state at all.
-            logger.error(
-                "Export %s has no record; the request cannot be executed", export_id
-            )
+            logger.error("Export %s has no record; the request cannot be executed", export_id)
             raise ExportRecordMissingError(
                 f"No export record for {export_id}; the request cannot be executed"
             )
         if decision in ("skip", "expired"):
             if decision == "expired":
-                logger.warning(
-                    "Export %s lease expired; failed without reexecution", export_id
-                )
+                logger.warning("Export %s lease expired; failed without reexecution", export_id)
             logger.info("Export %s is not claimable; skipping", export_id)
             return {"export_id": export_id, "status": "skipped"}
 
@@ -391,9 +459,7 @@ def _fail_export(export_id: str) -> None:
         logger.exception("Could not record the failure of export %s", export_id)
 
 
-def _run_export(
-    task: Task, export_id: str, filters: dict, format: str, compress: bool
-) -> dict:
+def _run_export(task: Task, export_id: str, filters: dict, format: str, compress: bool) -> dict:
     """Produce the artifact and finalise the export record."""
     query, params = build_export_query(filters)
 
@@ -413,9 +479,14 @@ def _run_export(
         with get_db() as session:
             session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             # Psycopg's server cursor bounds memory independently of result size.
-            result = session.execute(text(query), params, execution_options={
-                "stream_results": True, "yield_per": 1000,
-            })
+            result = session.execute(
+                text(query),
+                params,
+                execution_options={
+                    "stream_results": True,
+                    "yield_per": 1000,
+                },
+            )
             rows = _bounded_rows(result, export_id)
             output_file = _open_output(output_path, compress)
             try:

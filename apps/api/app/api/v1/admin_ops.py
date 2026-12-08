@@ -72,9 +72,7 @@ async def ops_cancel_analysis_job(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role(RoleName.ADMINISTRATOR)),
 ) -> AdminJobRow:
-    job = await service.cancel_analysis_job(
-        db, job_id=job_id, actor=current_user
-    )
+    job = await service.cancel_analysis_job(db, job_id=job_id, actor=current_user)
     await db.commit()
     return analysis_job_row(job)
 

@@ -14,15 +14,14 @@ from sqlalchemy import select
 
 from app.core.security import hash_password
 from app.models.auth import AuditLog, Role, User
+from app.models.data_publishing import DataSet, ImportStatus
 from app.models.personal_access_token import PersonalAccessToken
 
 pytestmark = pytest.mark.asyncio
 
 
 async def _actor(db_session, role_name: str = "administrator") -> User:
-    role = (
-        await db_session.execute(select(Role).where(Role.name == role_name))
-    ).scalar_one()
+    role = (await db_session.execute(select(Role).where(Role.name == role_name))).scalar_one()
     user = User(
         id=uuid.uuid4(),
         username=f"gov-{role_name}-{uuid.uuid4().hex[:8]}",
@@ -68,6 +67,36 @@ async def test_governance_modules_expose_read_routes(client, db_session):
         assert response.status_code == 200, (path, response.text)
 
 
+async def test_release_creation_lists_only_ready_datasets(client, db_session):
+    actor = await _actor(db_session)
+    token = await _token_for(client, actor.username, "GovernanceTest-2026!")
+    headers = await _auth(client, token)
+    db_session.add_all(
+        [
+            DataSet(type="genes", status=ImportStatus.READY.value, source_objects=[]),
+            DataSet(type="variants", status=ImportStatus.VALIDATING.value, source_objects=[]),
+        ]
+    )
+    await db_session.commit()
+
+    response = await client.get("/api/v1/admin/releases/datasets?status=ready", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] >= 1
+    assert body["items"]
+    assert all(row["status"] == "ready" for row in body["items"])
+
+
+async def test_release_creation_dataset_list_requires_administrator(client, db_session):
+    actor = await _actor(db_session, "viewer")
+    token = await _token_for(client, actor.username, "GovernanceTest-2026!")
+    response = await client.get(
+        "/api/v1/admin/releases/datasets",
+        headers=await _auth(client, token),
+    )
+    assert response.status_code == 403, response.text
+
+
 async def test_token_creation_and_revocation_write_audit_rows(client, db_session):
     actor = await _actor(db_session)
     token = await _token_for(client, actor.username, "GovernanceTest-2026!")
@@ -88,23 +117,17 @@ async def test_token_creation_and_revocation_write_audit_rows(client, db_session
         )
     ).scalar_one()
     assert row.token_hash != body["token"]
-    stored = (
-        await db_session.execute(select(PersonalAccessToken))
-    ).scalar_one()
+    stored = (await db_session.execute(select(PersonalAccessToken))).scalar_one()
     assert body["token"] not in stored.token_hash
 
-    revoked = await client.post(
-        f"/api/v1/admin/tokens/{body['id']}/revoke", headers=headers
-    )
+    revoked = await client.post(f"/api/v1/admin/tokens/{body['id']}/revoke", headers=headers)
     assert revoked.status_code == 200, revoked.text
     assert revoked.json()["is_active"] is False
 
     actions = {
         action
         for action in (
-            await db_session.execute(
-                select(AuditLog.action).where(AuditLog.user_id == actor.id)
-            )
+            await db_session.execute(select(AuditLog.action).where(AuditLog.user_id == actor.id))
         ).scalars()
     }
     assert {"token_created", "token_revoked"} <= actions

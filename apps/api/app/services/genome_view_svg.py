@@ -459,8 +459,8 @@ def render_genome_view_svg(
             )
             continue
 
-        for placed, feature in item.placed:
-            lane_top = item.y + placed.row * row_height_px
+        for placement, feature in item.placed:
+            lane_top = item.y + placement.row * row_height_px
             fill = theme.warn if feature.kind == "mutation" else theme.primary
             feature_label = feature.label if feature.label is not None else feature.id
 
@@ -471,8 +471,8 @@ def render_genome_view_svg(
                 centre_y = lane_top + row_height_px / 2
                 box_top = lane_top + 5
                 box_height = max(5, row_height_px - 10)
-                line_start = placed.x
-                line_end = placed.x + max(placed.w, 1)
+                line_start = placement.x
+                line_end = placement.x + max(placement.w, 1)
                 parts.append(
                     f'<line x1="{_num(line_start)}" y1="{_num(centre_y)}" '
                     f'x2="{_num(line_end)}" y2="{_num(centre_y)}" '
@@ -519,13 +519,13 @@ def render_genome_view_svg(
                 )
                 parts.append(
                     f'<rect x="{_num(line_start)}" y="{_num(lane_top)}" '
-                    f'width="{_num(max(placed.w, 2))}" height="{_num(row_height_px)}" '
+                    f'width="{_num(max(placement.w, 2))}" height="{_num(row_height_px)}" '
                     f'fill="transparent" data-feature-id="{escape_xml(feature.id)}">'
                     f"<title>{escape_xml(title)}</title></rect>"
                 )
-                if placed.w >= 28:
+                if placement.w >= 28:
                     parts.append(
-                        f'<text x="{_num(placed.x + 4)}" y="{_num(box_top + box_height - 1)}" '
+                        f'<text x="{_num(placement.x + 4)}" y="{_num(box_top + box_height - 1)}" '
                         f'font-size="10" fill="{theme.text}" stroke="{theme.surface}" '
                         f'stroke-width="2.5" paint-order="stroke">'
                         f"{escape_xml(feature_label)}</text>"
@@ -536,7 +536,7 @@ def render_genome_view_svg(
             height = row_height_px - 8
             title = f"{feature_label} · {format_bp(feature.start)}-{format_bp(feature.end)}"
             parts.append(
-                f'<rect x="{_num(placed.x)}" y="{_num(y)}" width="{_num(max(placed.w, 2))}" '
+                f'<rect x="{_num(placement.x)}" y="{_num(y)}" width="{_num(max(placement.w, 2))}" '
                 f'height="{_num(height)}" rx="2" fill="{fill}" '
                 f'data-feature-id="{escape_xml(feature.id)}">'
                 f"<title>{escape_xml(title)}</title></rect>"
@@ -546,10 +546,10 @@ def render_genome_view_svg(
             # says nothing about which way the gene is read. Drawn inside the
             # body in the surface colour so it reads as a cut-out.
             plain_strand = feature.strand
-            if (plain_strand == "+" or plain_strand == "-") and placed.w >= 10:
+            if (plain_strand == "+" or plain_strand == "-") and placement.w >= 10:
                 arrow_y = y + height / 2
                 at_end = plain_strand == "+"
-                tip_x = placed.x + placed.w if at_end else placed.x
+                tip_x = placement.x + placement.w if at_end else placement.x
                 direction = 1 if at_end else -1
                 points = " ".join(
                     [
@@ -563,9 +563,9 @@ def render_genome_view_svg(
                     f'data-strand="{plain_strand}"/>'
                 )
 
-            if placed.w >= 28:
+            if placement.w >= 28:
                 parts.append(
-                    f'<text x="{_num(placed.x + 4)}" y="{_num(y + height - 3)}" font-size="10" '
+                    f'<text x="{_num(placement.x + 4)}" y="{_num(y + height - 3)}" font-size="10" '
                     f'fill="{theme.text}" stroke="{theme.surface}" stroke-width="2.5" '
                     f'paint-order="stroke">{escape_xml(feature_label)}</text>'
                 )

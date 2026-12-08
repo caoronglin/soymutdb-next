@@ -3,8 +3,10 @@
 Two failure modes are pinned here because both were live at once and each one
 silently disabled part of the P0 feature:
 
-1. ``ncbi_blast.py`` carried Python-2 ``except A, B:`` clauses, so the module
-   could not be imported at all — every NCBI BLAST+ job died before running.
+1. ``ncbi_blast.py`` carried an unparenthesised ``except A, B:`` clause whose
+   legality depends on the interpreter (PEP 758, Python 3.14+). Under an older
+   interpreter the module could not be imported at all, so every NCBI BLAST+
+   job died before running; the workspace now pins ``requires-python >= 3.15``.
 2. The worker whitelisted ``blastp`` for *all* engines, so blastn/blastx/
    tblastn/tblastx were refused even though the task routes them to the NCBI
    runner and the API advertises them.

@@ -57,9 +57,7 @@ def role_summary(role: Role, user_count: int) -> AdminRoleSummary:
     )
 
 
-def organization_summary(
-    organization: Organization, user_count: int
-) -> AdminOrganizationSummary:
+def organization_summary(organization: Organization, user_count: int) -> AdminOrganizationSummary:
     return AdminOrganizationSummary(
         id=organization.id,
         name=organization.name,
@@ -73,21 +71,13 @@ def seed_request_summary(request: SeedRequest) -> AdminSeedRequestSummary:
         requester_name=request.requester_name,
         requester_email=request.requester_email,
         requester_institution=request.requester_institution,
-        mutant_line=(
-            request.mutant_line.name if request.mutant_line is not None else None
-        ),
+        mutant_line=(request.mutant_line.name if request.mutant_line is not None else None),
         purpose=request.purpose,
         quantity_requested=(
-            float(request.quantity_requested)
-            if request.quantity_requested is not None
-            else None
+            float(request.quantity_requested) if request.quantity_requested is not None else None
         ),
         status=request.status,
-        reviewer=(
-            request.reviewer.username
-            if request.reviewer is not None
-            else None
-        ),
+        reviewer=(request.reviewer.username if request.reviewer is not None else None),
         reviewed_at=request.reviewed_at,
         tracking_number=request.tracking_number,
         notes=request.notes,
@@ -98,16 +88,12 @@ def seed_request_summary(request: SeedRequest) -> AdminSeedRequestSummary:
 def seed_inventory_row(row: SeedInventory) -> AdminSeedInventoryRow:
     return AdminSeedInventoryRow(
         id=row.id,
-        mutant_line=(
-            row.mutant_line.name if row.mutant_line is not None else None
-        ),
+        mutant_line=(row.mutant_line.name if row.mutant_line is not None else None),
         seed_lot=row.seed_lot,
         quantity_grams=float(row.quantity_grams),
         location=row.location,
         harvest_date=row.harvest_date,
-        viability_pct=(
-            float(row.viability_pct) if row.viability_pct is not None else None
-        ),
+        viability_pct=(float(row.viability_pct) if row.viability_pct is not None else None),
         notes=row.notes,
     )
 
@@ -210,9 +196,7 @@ async def user_display_name(db: AsyncSession, user_id: str) -> str | None:
 
     try:
         user = (
-            await db.execute(
-                select(UserModel).where(UserModel.username == user_id)
-            )
+            await db.execute(select(UserModel).where(UserModel.username == user_id))
         ).scalar_one_or_none()
     except Exception:
         return None

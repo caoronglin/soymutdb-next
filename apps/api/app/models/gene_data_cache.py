@@ -15,7 +15,9 @@ if TYPE_CHECKING:
     # SQLAlchemy resolves the forward reference below through the package
     # namespace at mapper-configuration time, so the import is not needed at
     # runtime. Naming it here keeps the annotation resolvable for ruff and mypy.
-    from .gene import Gene
+    # The Gene model lives in ``genomic``; the earlier ``.gene`` module name
+    # never existed, so this annotation resolved to nothing.
+    from .genomic import Gene
 
 
 class GeneDataCache(Base):

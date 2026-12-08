@@ -431,7 +431,7 @@ class BlastIndexBuildResponse(BaseModel):
     model_config = {"from_attributes": True}
 
     build_id: str
-    database_id: int
+    database_id: int | None = Field(default=None, gt=0)
     name: str
     state: BuildState
     db_type: Literal["nucl", "prot"]

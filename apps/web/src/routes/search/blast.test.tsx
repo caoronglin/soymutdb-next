@@ -72,7 +72,7 @@ it("uses server pagination offsets without putting the capability in the query k
   fireEvent.change(screen.getByPlaceholderText("Paste a protein FASTA sequence"), { target: { value: "MKKLLLLLLLL" } });
   fireEvent.click(screen.getByRole("button", { name: "Run BLAST" }));
   await screen.findByText("gene-26");
-  fireEvent.click(screen.getByTitle("2"));
+  fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
   await waitFor(() => expect(api.results).toHaveBeenLastCalledWith("public-job", "memory-only-token", { limit: 25, offset: 25 }));
 });
 

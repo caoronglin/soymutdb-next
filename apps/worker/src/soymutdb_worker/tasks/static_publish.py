@@ -13,6 +13,10 @@ Replaces the Phase 1 placeholder with the full pipeline:
 All API state changes go through :class:`PublicationStateStore` (narrow
 SQLAlchemy Core access).  The task is idempotent: a redelivered event re-runs
 build/validate safely and only promotes when still the latest request.
+
+Rollback is a separate durable command. It restores the previous deployment
+under the target lease and never reports success when an adapter cannot prove
+the remote pointer changed.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ import logging
 from typing import Any
 
 from soymutdb_worker.main import celery_app
-from soymutdb_worker.shared import STATIC_PUBLISH_TASK
+from soymutdb_worker.shared import STATIC_PUBLISH_ROLLBACK_TASK, STATIC_PUBLISH_TASK
 
 logger = logging.getLogger(__name__)
 
@@ -45,3 +49,14 @@ def build_static_release(**kwargs: Any) -> dict[str, Any]:
     from soymutdb_worker.tasks.static_publish_impl import run_publication
 
     return run_publication(kwargs)
+
+
+@celery_app.task(
+    name=STATIC_PUBLISH_ROLLBACK_TASK,
+    queue="stats",
+)
+def rollback_static_publication(**kwargs: Any) -> dict[str, Any]:
+    """Restore the previous live deployment after a durable API request."""
+    from soymutdb_worker.tasks.static_publish_impl import run_publication_rollback
+
+    return run_publication_rollback(kwargs)

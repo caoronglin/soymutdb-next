@@ -130,20 +130,79 @@ def test_registry_contains_only_approved_types():
     )
 
 
-@pytest.mark.parametrize("kind", ["blast_db"])
-def test_adapter_without_durable_writer_fails_closed(kind, tmp_path):
-    # Only blast_db is left in this set. `vcf` has a durable writer behind the
-    # ADR-0005 protocol (flag-gated OFF, covered by test_vcf_import.py); `fasta`
-    # and `gff3` gained real writers in annotation_writers.py, and their own
-    # fail-closed behaviour is asserted below.
-    path = tmp_path / f"input-{kind}.txt"
-    path.write_text(">chr1\nACGT\n")
+def test_blast_db_adapter_requires_explicit_assembly(tmp_path):
+    path = tmp_path / "proteome.faa"
+    path.write_text(">seq1\nMKTLL\n")
 
-    with pytest.raises(
-        RuntimeError,
-        match=rf"{kind} import is disabled.*durable persistence",
-    ):
-        get_adapter(kind).run(ImportContext(1, 2, "r1", str(path), "a1"))
+    with pytest.raises(ValueError, match="require an explicit assembly"):
+        get_adapter("blast_db").run(ImportContext(1, 2, "7", str(path)))
+
+
+def test_blast_db_adapter_rejects_empty_or_headerless_fasta(tmp_path):
+    empty = tmp_path / "empty.fa"
+    empty.write_text("\n")
+    with pytest.raises(ValueError, match="at least one non-empty sequence"):
+        get_adapter("blast_db").validate(
+            ImportContext(1, 2, "7", str(empty), assembly="Wm82.a4.v1", filename="empty.fa")
+        )
+
+    headerless = tmp_path / "bad.fa"
+    headerless.write_text("ACGTACGT\n")
+    with pytest.raises(ValueError, match="appears before any '>' header"):
+        get_adapter("blast_db").validate(
+            ImportContext(1, 2, "7", str(headerless), assembly="Wm82.a4.v1", filename="bad.fa")
+        )
+
+
+def test_blast_db_adapter_run_registers_fasta_and_dmnd_catalog_idempotently(tmp_path, monkeypatch):
+    content = ">GmChr01\nACGTACGT\n>GmChr02\nTTTT\n"
+    fasta = tmp_path / "genome.fna"
+    fasta.write_text(content)
+    expected_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+    session = _patch_session(monkeypatch, _RecordingSession("blast_db"))
+    adapter = get_adapter("blast_db")
+    monkeypatch.setattr(adapter, "_resolve_references", lambda _s, _a: (4, "a4.v1"))
+    catalog_writes: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        adapter,
+        "_upsert_catalog",
+        lambda _s, **kwargs: catalog_writes.append(kwargs),
+    )
+
+    result = adapter.run(
+        ImportContext(
+            1, 2, "7", str(fasta), assembly="Wm82.a4.v1", checksum=expected_sha, filename="genome.fna"
+        )
+    )
+    assert result.records == 2
+    assert result.inserted == 1
+    assert result.evidence["engine"] == "ncbi_blast"
+    assert result.evidence["db_type"] == "nucl"
+    assert result.evidence["build_status"] == "pending"
+    assert result.evidence["sequence_count"] == 2
+    assert result.evidence["total_length"] == 12
+    assert result.evidence["checksum_verified"] is True
+    assert catalog_writes[-1]["db_name"] == "Wm82.a4.v1:genome"
+    assert catalog_writes[-1]["assembly_id"] == 4
+    values = _updated_values(session.updates[-1][0])
+    assert values["status"] == "ready"
+    assert values["validation_evidence"]["on_conflict"] == "upsert"
+
+    # Prebuilt DIAMOND index publishes immediately with verified SHA-256 identity.
+    dmnd = tmp_path / "proteome.dmnd"
+    dmnd_bytes = b"DMND\x01\x00\x00\x00binary-payload"
+    dmnd.write_bytes(dmnd_bytes)
+    dmnd_sha = hashlib.sha256(dmnd_bytes).hexdigest()
+    dmnd_res = adapter.run(
+        ImportContext(
+            1, 2, "7", str(dmnd), assembly="Wm82.a4.v1", checksum=dmnd_sha, filename="proteome.dmnd"
+        )
+    )
+    assert dmnd_res.evidence["engine"] == "diamond"
+    assert dmnd_res.evidence["db_type"] == "prot"
+    assert dmnd_res.evidence["build_status"] == "published"
+    assert dmnd_res.evidence["index_version"] == dmnd_sha
 
 
 def test_fasta_adapter_requires_the_faidx_index(tmp_path):
@@ -179,21 +238,78 @@ def test_gff3_parser_rejects_a_row_that_is_not_nine_columns(tmp_path):
         list(_iter_gff3_rows(path))
 
 
-@pytest.mark.parametrize("kind", ["seed_data"])
-def test_csv_adapter_without_writer_fails_closed(kind, tmp_path):
-    path = tmp_path / f"{kind}.csv"
+def test_seed_data_adapter_rejects_missing_columns(tmp_path):
+    path = tmp_path / "seed_data.csv"
     path.write_text("id,value\n1,example\n")
 
-    with pytest.raises(RuntimeError, match=rf"{kind} import is disabled.*persistence writer"):
-        get_adapter(kind).run(ImportContext(1, 2, "r1", str(path)))
+    with pytest.raises(ValueError, match="missing required columns"):
+        get_adapter("seed_data").validate(ImportContext(1, 2, "7", str(path)))
 
 
-@pytest.mark.parametrize("kind", ["seed_data"])
-def test_import_task_marks_csv_without_writer_failed_not_ready(kind, tmp_path, monkeypatch):
-    from soymutdb_worker.tasks import ingest
+def test_seed_data_adapter_upserts_idempotently_and_fails_on_unknown_mutant(tmp_path, monkeypatch):
+    from datetime import date
 
-    path = tmp_path / f"{kind}.csv"
+    from soymutdb_worker.tasks import data_adapters
+
+    path = tmp_path / "seed_data.csv"
+    path.write_text(
+        "mutant_line_public_id,seed_lot,quantity_grams,location,harvest_date,viability_pct,notes\n"
+        "ML-0001,LOT-A,12.5,Freezer-1,2026-10-01,94.5,initial lot\n"
+        "ML-0001,LOT-A,15.25,Freezer-1,2026-10-01,95.0,updated lot\n"
+    )
+    session = _patch_session(monkeypatch, _RecordingSession("seed_data"))
+    adapter = get_adapter("seed_data")
+    monkeypatch.setattr(
+        adapter,
+        "_references",
+        lambda _s, _scope: data_adapters._SeedReferences(
+            release_id=7, by_public_id={"ML-0001": 42}, by_name={"M42": 42}
+        ),
+    )
+    upserts = []
+    monkeypatch.setattr(
+        adapter,
+        "_upsert",
+        lambda _s, payloads: upserts.append(list(payloads)) or len(payloads),
+    )
+
+    result = adapter.run(ImportContext(1, 2, "7", str(path), filename=path.name))
+    assert upserts == [
+        [
+            {
+                "mutant_line_id": 42,
+                "seed_lot": "LOT-A",
+                "quantity_grams": 15.25,
+                "location": "Freezer-1",
+                "harvest_date": date(2026, 10, 1),
+                "viability_pct": 95.0,
+                "notes": "updated lot",
+            }
+        ]
+    ]
+    assert result.inserted == 1
+    assert result.evidence["rows_duplicate"] == 1
+    assert result.evidence["release_id"] == 7
+    assert _updated_values(session.updates[-1][0])["status"] == "ready"
+
+    bad = tmp_path / "seed_bad.csv"
+    bad.write_text("mutant_line_public_id,seed_lot,quantity_grams\nML-9999,LOT-Z,5.0\n")
+    with pytest.raises(ValueError, match="unknown mutant line 'ML-9999'"):
+        adapter.run(ImportContext(1, 2, "7", str(bad), filename=bad.name))
+
+
+def test_import_task_marks_seed_data_failed_on_invalid_input(tmp_path, monkeypatch):
+    from soymutdb_worker.tasks import data_adapters, ingest
+
+    path = tmp_path / "seed_data.csv"
     path.write_text("id,value\n1,example\n")
+    _patch_session(monkeypatch, _RecordingSession("seed_data"))
+    adapter = get_adapter("seed_data")
+    monkeypatch.setattr(
+        adapter,
+        "_references",
+        lambda _s, _scope: data_adapters._SeedReferences(7, {}, {}),
+    )
     updates = []
     monkeypatch.setattr(
         ingest,
@@ -206,12 +322,12 @@ def test_import_task_marks_csv_without_writer_failed_not_ready(kind, tmp_path, m
         lambda import_task_id: nullcontext(True),
     )
 
-    with pytest.raises(RuntimeError, match=rf"{kind} import is disabled.*persistence writer"):
-        ingest.run_import_adapter.run(1, 2, kind, "r1", str(path))
+    with pytest.raises(ValueError, match="missing required columns"):
+        ingest.run_import_adapter.run(1, 2, "seed_data", "7", str(path))
 
     status_updates = [values for _, values in updates if "status" in values]
     assert [values["status"] for values in status_updates] == ["ingesting", "failed"]
-    assert "persistence writer" in status_updates[-1]["error_detail"]
+    assert "missing required columns" in status_updates[-1]["error_detail"]
 
 
 class _ScalarResult:

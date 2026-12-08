@@ -248,7 +248,7 @@ export default function PageBuilderListPage() {
               }))}
             />
           </Form.Item>
-          <Space direction="vertical" size={0}>
+          <Space orientation="vertical" size={0}>
             <Typography.Text type="secondary">
               {t("admin.pageBuilder.draftNote", {
                 defaultValue:

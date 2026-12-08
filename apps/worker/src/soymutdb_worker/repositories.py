@@ -48,14 +48,31 @@ _BLAST_SHARED_TO_DB: dict[JobStatus, str] = {
 }
 
 _IMPORT_DB_TO_SHARED: dict[str, JobStatus] = {
-    "queued": JobStatus.QUEUED,
-    "running": JobStatus.RUNNING,
-    "completed": JobStatus.SUCCEEDED,
+    "uploading": JobStatus.QUEUED,
+    "validating": JobStatus.RUNNING,
+    "ingesting": JobStatus.RUNNING,
+    "ready": JobStatus.SUCCEEDED,
+    "published": JobStatus.SUCCEEDED,
     "failed": JobStatus.FAILED,
+    "rolled_back": JobStatus.CANCELLED,
 }
 _IMPORT_SHARED_TO_DB: dict[JobStatus, str] = {
-    value: key for key, value in _IMPORT_DB_TO_SHARED.items()
+    JobStatus.QUEUED: "uploading",
+    # The shared in-flight state maps to ``ingesting``: that is the value the
+    # worker's own writer streams while it writes rows
+    # (``tasks/ingest.update_import_progress``), so every worker path records
+    # the same ``uploading -> ingesting -> ready`` vocabulary. It is also the
+    # API state machine's predecessor of ``ready``
+    # (``app.services.import_state_machine``).
+    JobStatus.RUNNING: "ingesting",
+    JobStatus.SUCCEEDED: "ready",
+    JobStatus.FAILED: "failed",
 }
+#: The import vocabulary has no ``cancelled`` value: the API records a cancelled
+#: import as ``failed`` with an explanatory message, and ``rolled_back`` is a
+#: release-scoped state rather than an import outcome. A ``CANCELLED`` update
+#: therefore has no database target and is refused instead of being written as
+#: a status the lifecycle never uses.
 
 #: DB status vocabulary of ``gwas_jobs`` (BLAST-style spelling).
 _GWAS_DB_TO_SHARED: dict[str, JobStatus] = {
@@ -65,9 +82,7 @@ _GWAS_DB_TO_SHARED: dict[str, JobStatus] = {
     "failed": JobStatus.FAILED,
     "cancelled": JobStatus.CANCELLED,
 }
-_GWAS_SHARED_TO_DB: dict[JobStatus, str] = {
-    value: key for key, value in _GWAS_DB_TO_SHARED.items()
-}
+_GWAS_SHARED_TO_DB: dict[JobStatus, str] = {value: key for key, value in _GWAS_DB_TO_SHARED.items()}
 
 #: DB status vocabulary of ``analysis_jobs``: statuses are persisted with the
 #: canonical shared spelling (``succeeded`` / ``failed`` / ...), matching the
@@ -86,9 +101,9 @@ _ANALYSES_SHARED_TO_DB: dict[JobStatus, str] = {
 }
 
 #: Decision returned by ``BlastJobStore.begin_run``.
-_RUN = "run"      # transition applied, start work
+_RUN = "run"  # transition applied, start work
 _RESUME = "resume"  # already running (redelivery of a lost attempt), start work
-_SKIP = "skip"    # terminal/unknown job, do not run
+_SKIP = "skip"  # terminal/unknown job, do not run
 
 #: Decision returned by ``VariantExportStore.begin_run`` when the export
 #: record does not exist at all.  This is not a "nothing to do" case: it
@@ -177,9 +192,7 @@ class BlastJobStore:
         ).first()
         return row is not None and row[0] in {"cancelled", "expired"}
 
-    def download_ttl_seconds(
-        self, job_id: str | uuid.UUID, *, cap: int = 86400
-    ) -> int:
+    def download_ttl_seconds(self, job_id: str | uuid.UUID, *, cap: int = 86400) -> int:
         """Remaining seconds until the job's download/capability deadline.
 
         ``cap`` is the hard maximum even for rows without an expiry (legacy).
@@ -199,8 +212,11 @@ class BlastJobStore:
                 blast_jobs.c.id == str(job_id),
                 blast_jobs.c.status.in_(["pending", "running"]),
             )
-            .values(status="expired", completed_at=utcnow(),
-                    error_message="BLAST job expired before completion")
+            .values(
+                status="expired",
+                completed_at=utcnow(),
+                error_message="BLAST job expired before completion",
+            )
         )
         return bool(getattr(result, "rowcount", 0))
 
@@ -214,8 +230,15 @@ class BlastJobStore:
         result = self._session.execute(
             update(blast_jobs)
             .where(blast_jobs.c.id == str(job_id), blast_jobs.c.status == "failed")
-            .values(status="pending", error_message=None, started_at=None,
-                    completed_at=None, result_path=None, hit_count=0, query_len=None)
+            .values(
+                status="pending",
+                error_message=None,
+                started_at=None,
+                completed_at=None,
+                result_path=None,
+                hit_count=0,
+                query_len=None,
+            )
         )
         return bool(getattr(result, "rowcount", 0))
 
@@ -228,7 +251,10 @@ class BlastJobStore:
     ) -> bool:
         """Validate with the shared transition matrix, then apply a guarded UPDATE."""
         current = self.get_status(job_id)
-        if current is None or current != expected:
+        # ``expected=None`` never passes this guard (current is always a
+        # status), so naming it keeps the narrowing explicit for the map
+        # lookups below.
+        if current is None or expected is None or current != expected:
             return False
         if not transition_allowed(current, update_.status):
             return False
@@ -356,14 +382,9 @@ class BlastHitStore:
         (``job_id`` is added by this method).
         """
         jid = str(job_id)
-        self._session.execute(
-            delete(blast_hits).where(blast_hits.c.job_id == jid)
-        )
+        self._session.execute(delete(blast_hits).where(blast_hits.c.job_id == jid))
         if hits:
-            rows = [
-                {**hit, "hsp_num": number, "job_id": jid}
-                for number, hit in enumerate(hits, 1)
-            ]
+            rows = [{**hit, "hsp_num": number, "job_id": jid} for number, hit in enumerate(hits, 1)]
             self._session.execute(insert(blast_hits), rows)
         return len(hits)
 
@@ -457,9 +478,7 @@ class VariantExportStore:
         )
         return _RUN if applied else _SKIP
 
-    def _expire_run(
-        self, export_id: str | uuid.UUID, observed_started_at: datetime | None
-    ) -> bool:
+    def _expire_run(self, export_id: str | uuid.UUID, observed_started_at: datetime | None) -> bool:
         """Fail the observed stale claim without starting a second execution.
 
         Guard both status and timestamp, so an intervening success or lease
@@ -490,7 +509,9 @@ class VariantExportStore:
     ) -> bool:
         """Validate with the shared transition matrix, then apply a guarded UPDATE."""
         current = self.get_status(export_id)
-        if current is None or current != expected:
+        # Same guard shape as the job stores: ``expected=None`` never passes,
+        # and the UPDATE below reads ``expected.value``.
+        if current is None or expected is None or current != expected:
             return False
         if not transition_allowed(current, update_.status):
             return False
@@ -605,7 +626,10 @@ class AnalysisJobStore:
     ) -> bool:
         """Validate with the shared transition matrix, then apply a guarded UPDATE."""
         current = self.get_status(job_id)
-        if current is None or current != expected:
+        # ``expected=None`` never passes this guard (current is always a
+        # status), so naming it keeps the narrowing explicit for the map
+        # lookups below.
+        if current is None or expected is None or current != expected:
             return False
         if not transition_allowed(current, update_.status):
             return False
@@ -710,14 +734,17 @@ class ImportTaskStore:
     def __init__(self, session) -> None:
         self._session = session
 
-    def get_status(self, task_id: int) -> JobStatus | None:
+    def _current_db_status(self, task_id: int) -> str | None:
         row = self._session.execute(
-            text("SELECT status FROM import_tasks WHERE id = :tid"),
-            {"tid": task_id},
+            select(import_tasks.c.status).where(import_tasks.c.id == task_id)
         ).first()
-        if row is None:
+        return row[0] if row else None
+
+    def get_status(self, task_id: int) -> JobStatus | None:
+        status = self._current_db_status(task_id)
+        if status is None:
             return None
-        return _IMPORT_DB_TO_SHARED.get(row[0])
+        return _IMPORT_DB_TO_SHARED.get(status)
 
     def update(
         self,
@@ -730,17 +757,19 @@ class ImportTaskStore:
 
         ``fields`` may carry extra columns (progress, error_message, ...).
         """
-        current = self.get_status(task_id)
-        if current is None or not transition_allowed(current, to_status):
+        db_current = self._current_db_status(task_id)
+        current = _IMPORT_DB_TO_SHARED.get(db_current) if db_current is not None else None
+        db_target = _IMPORT_SHARED_TO_DB.get(to_status)
+        if current is None or db_target is None or not transition_allowed(current, to_status):
             return False
-        values: dict[str, Any] = {"status": _IMPORT_SHARED_TO_DB[to_status]}
+        values: dict[str, Any] = {"status": db_target}
         if fields:
             values.update(fields)
         result = self._session.execute(
             update(import_tasks)
             .where(
                 import_tasks.c.id == task_id,
-                import_tasks.c.status == _IMPORT_SHARED_TO_DB[current],
+                import_tasks.c.status == db_current,
             )
             .values(**values)
         )
@@ -789,7 +818,10 @@ class GwasJobStore:
     ) -> bool:
         """Validate with the shared transition matrix, then apply a guarded UPDATE."""
         current = self.get_status(job_id)
-        if current is None or current != expected:
+        # ``expected=None`` never passes this guard (current is always a
+        # status), so naming it keeps the narrowing explicit for the map
+        # lookups below.
+        if current is None or expected is None or current != expected:
             return False
         if not transition_allowed(current, update_.status):
             return False
@@ -1002,8 +1034,11 @@ class BlastIndexBuildStore:
             return None
         state, metadata, key, db_type, identity, database_id = row
         return state, {
-            "build_metadata": metadata or {}, "source_object_key": key, "db_type": db_type,
-            "index_identity": identity, "database_id": database_id,
+            "build_metadata": metadata or {},
+            "source_object_key": key,
+            "db_type": db_type,
+            "index_identity": identity,
+            "database_id": database_id,
         }
 
     def expire_stale_claim(self, build_id: str | uuid.UUID, lease_seconds: int) -> bool:
@@ -1078,7 +1113,9 @@ class BlastIndexBuildStore:
         if current is None or current in {"published", "failed", "ready"}:
             return False
         return self.transition(
-            build_id, "failed", expected=current,
+            build_id,
+            "failed",
+            expected=current,
             fields={"error_message": _scrub_build_error(reason)},
         )
 
@@ -1121,9 +1158,7 @@ class BlastIndexBuildStore:
                 update(blast_databases)
                 .where(
                     blast_databases.c.id == database_id,
-                    blast_databases.c.build_status.in_(
-                        ["pending", "building", "validating"]
-                    ),
+                    blast_databases.c.build_status.in_(["pending", "building", "validating"]),
                     blast_databases.c.index_version.is_(None),
                 )
                 .values(
@@ -1140,7 +1175,9 @@ class BlastIndexBuildStore:
                 raise ValueError("catalog row missing or already published")
 
         return self.transition(
-            build_id, "published", expected="publishing",
+            build_id,
+            "published",
+            expected="publishing",
             fields={
                 "index_identity": identity,
                 "source_sha256": source_sha256,
@@ -1154,4 +1191,4 @@ def _scrub_build_error(reason: str, *, max_len: int = 2000) -> str:
     """Operator diagnostics never echo paths, sequences or raw child stderr."""
     clean = "".join(ch for ch in reason if ch.isprintable() or ch in "\n\t")
     clean = " ".join(clean.split())
-    return (clean[:max_len] or "index build failed")
+    return clean[:max_len] or "index build failed"

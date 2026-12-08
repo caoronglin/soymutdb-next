@@ -415,7 +415,14 @@ def _require_changed(path: Path, before: str, after: str) -> None:
 
 def _mutate_json(path: Path, mutate) -> None:
     before = path.read_text(encoding="utf-8")
-    data = json.loads(before)
+    try:
+        data = json.loads(before)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(
+            f"self-test fixture is not valid JSON: {path.name}"
+        ) from exc
+    if not isinstance(data, dict):
+        raise TypeError(f"self-test fixture must be a JSON object: {path.name}")
     # Compare parsed data, not the raw text: the canonical re-dump below is not
     # byte-identical to every committed artifact, so a raw-text check would see
     # a formatting-only difference and accept a plant that changed no values.

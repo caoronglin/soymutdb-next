@@ -2895,6 +2895,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/releases/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Release Datasets
+         * @description List data sets an administrator can assemble into a draft release.
+         */
+        get: operations["list_release_datasets_api_v1_admin_releases_datasets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/releases/{release_id}/validate": {
         parameters: {
             query?: never;
@@ -4298,7 +4318,7 @@ export interface paths {
         put?: never;
         /**
          * Rollback Publication
-         * @description Roll back a published publication, restoring the previous one.
+         * @description Request a verified rollback of the current live publication.
          */
         post: operations["rollback_publication_api_v1_admin_publication__publication_id__rollback_post"];
         delete?: never;
@@ -5614,8 +5634,12 @@ export interface paths {
          * Get SRA run metadata (JSON)
          * @description Return JSON metadata for an SRA run accession (SRR/DRR/ERR).
          *
-         *     Results are cached in Redis for 1 hour.  On network failure a sensible
-         *     fallback object is returned so the UI can still render.
+         *     Results are cached in Redis for 1 hour.
+         *
+         *     No-fabrication contract: when the live NCBI fetch fails this endpoint
+         *     answers ``503`` and never a synthesised record. The only non-live answer is
+         *     the bundled demo fixture, served solely for its own accession when
+         *     ``SOYMUTDB_DEMO_FIXTURES_ENABLED`` is on, and labelled ``source="demo"``.
          */
         get: operations["get_sra_run_api_v1_sra_run__accession__get"];
         put?: never;
@@ -6643,6 +6667,50 @@ export interface components {
              * @default 0
              */
             blast_failed: number;
+        };
+        /** AdminReleaseDatasetListResponse */
+        AdminReleaseDatasetListResponse: {
+            /** Items */
+            items?: components["schemas"]["AdminReleaseDatasetResponse"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Page Size
+             * @default 50
+             */
+            page_size: number;
+        };
+        /** AdminReleaseDatasetResponse */
+        AdminReleaseDatasetResponse: {
+            /** Id */
+            id: number;
+            /** Type */
+            type: string;
+            /** Status */
+            status: string;
+            /**
+             * Release Id
+             * @default null
+             */
+            release_id: number | null;
+            /**
+             * Source Object Count
+             * @default 0
+             */
+            source_object_count: number;
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
         };
         /** AdminRoleSummary */
         AdminRoleSummary: {
@@ -8098,8 +8166,11 @@ export interface components {
         BlastIndexBuildResponse: {
             /** Build Id */
             build_id: string;
-            /** Database Id */
-            database_id: number;
+            /**
+             * Database Id
+             * @default null
+             */
+            database_id: number | null;
             /** Name */
             name: string;
             /**
@@ -13190,7 +13261,7 @@ export interface components {
              * Confidence
              * @enum {string}
              */
-            confidence: "H" | "L";
+            confidence: "H" | "M" | "L";
             /** Gene Id */
             gene_id: string;
             /** Feature */
@@ -13496,6 +13567,11 @@ export interface components {
             description: string;
             /** Is Configured */
             is_configured: boolean;
+            /**
+             * Supports Rollback
+             * @default false
+             */
+            supports_rollback: boolean;
         };
         /** PublicationUpdate */
         PublicationUpdate: {
@@ -15997,6 +16073,48 @@ export interface components {
              * @default null
              */
             mutant_line_public_id: string | null;
+            /**
+             * Gene List
+             * @description Filter variants to an explicit list of gene accessions (up to 500).
+             * @default null
+             */
+            gene_list: string[] | null;
+            /**
+             * Species
+             * @description Restrict export to assemblies matching the given species name.
+             * @default null
+             */
+            species: string | null;
+            /**
+             * Biotype
+             * @description Restrict export to variants overlapping genes of this biotype.
+             * @default null
+             */
+            biotype: string | null;
+            /**
+             * Go Term
+             * @description Restrict export to genes annotated with this GO term identifier.
+             * @default null
+             */
+            go_term: string | null;
+            /**
+             * Kegg Term
+             * @description Restrict export to genes annotated with this KEGG term identifier.
+             * @default null
+             */
+            kegg_term: string | null;
+            /**
+             * Expression Threshold
+             * @description Restrict export to genes reaching at least this expression level (TPM/FPKM).
+             * @default null
+             */
+            expression_threshold: number | null;
+            /**
+             * Homolog Species
+             * @description Restrict export to genes with curated homologs in the named species.
+             * @default null
+             */
+            homolog_species: string | null;
         };
         /**
          * VariantListResponse
@@ -16422,6 +16540,11 @@ export interface components {
         };
         /**
          * SeedRequestStatus
+         * @enum {string}
+         */
+        app__models__seed__SeedRequestStatus: "pending" | "approved" | "shipped" | "completed" | "rejected";
+        /**
+         * SeedRequestStatus
          * @description Lifecycle of a contact-style seed request.
          * @enum {string}
          */
@@ -16547,6 +16670,16 @@ export interface components {
              */
             requested_by: string | null;
             /**
+             * Rollback Status
+             * @default null
+             */
+            rollback_status: string | null;
+            /**
+             * Is Live
+             * @default false
+             */
+            is_live: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -16589,7 +16722,7 @@ export interface components {
             id: string;
             /** Mutant Line Public Id */
             mutant_line_public_id: string;
-            status: components["schemas"]["app__schemas__seed__SeedRequestStatus"];
+            status: components["schemas"]["app__models__seed__SeedRequestStatus"];
             /**
              * Quantity Requested
              * @default null
@@ -16624,14 +16757,9 @@ export interface components {
              */
             reviewed_at: string | null;
         };
-        /**
-         * SeedRequestStatus
-         * @enum {string}
-         */
-        app__schemas__seed__SeedRequestStatus: "pending" | "approved" | "shipped" | "completed" | "rejected";
         /** SeedRequestUpdate */
         app__schemas__seed__SeedRequestUpdate: {
-            status: components["schemas"]["app__schemas__seed__SeedRequestStatus"];
+            status: components["schemas"]["app__models__seed__SeedRequestStatus"];
             /**
              * Tracking Number
              * @default null
@@ -21091,7 +21219,7 @@ export interface operations {
     list_seed_requests_api_v1_seeds_requests_get: {
         parameters: {
             query?: {
-                status?: components["schemas"]["app__schemas__seed__SeedRequestStatus"] | null;
+                status?: components["schemas"]["app__models__seed__SeedRequestStatus"] | null;
             };
             header?: never;
             path?: never;
@@ -22273,6 +22401,48 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_release_datasets_api_v1_admin_releases_datasets_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminReleaseDatasetListResponse"];
                 };
             };
             /** @description Validation Error */

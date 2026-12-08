@@ -72,6 +72,28 @@ describe("settings save failures", () => {
     expect(screen.queryByText("Settings Saved")).toBeNull();
     expect(generalSave).toBeDisabled();
   });
+  it("saves dynamic API sections using their loaded form state", async () => {
+    renderPage();
+
+    const filePreviewSave = await screen.findByTestId("settings-save-file_preview");
+    await waitFor(() => expect(filePreviewSave).toBeEnabled());
+    fireEvent.click(filePreviewSave);
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith("/admin/settings/file_preview", {
+        json: expect.objectContaining({ enabled: "true" }),
+      }),
+    );
+
+    const aboutSave = await screen.findByTestId("settings-save-about_external");
+    await waitFor(() => expect(aboutSave).toBeEnabled());
+    fireEvent.click(aboutSave);
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith("/admin/settings/about_external", {
+        json: expect.objectContaining({ title_en: "" }),
+      }),
+    );
+  });
+
   it("renders an error when the save request is rejected", async () => {
     api.put.mockRejectedValueOnce(new Error("422 validation failed"));
     renderPage();

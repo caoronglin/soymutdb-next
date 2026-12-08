@@ -23,15 +23,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
+from typing import cast
 
 import jwt
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from httpx import ASGITransport, AsyncClient
+from starlette.types import ExceptionHandler
 
 from app.core import security as security_module
+from app.core.config import Settings
 from app.core.security import RoleName, create_access_token, hash_password
 from app.models.auth import Role, User
 
@@ -126,17 +128,19 @@ def _auth_app(user: User | None) -> FastAPI:
 
     application = FastAPI(title="SoyMutDB security round-2 probe")
     application.include_router(api_router, prefix="/api/v1")
-    application.add_exception_handler(SoyMutDBError, soy_mut_db_exception_handler)
-    application.add_exception_handler(HTTPException, http_exception_handler)
+    # SAFETY: Starlette dispatches each handler only for its registered
+    # exception class, so the narrower second parameter is guaranteed.
     application.add_exception_handler(
-        RequestValidationError, validation_exception_handler
+        SoyMutDBError, cast(ExceptionHandler, soy_mut_db_exception_handler)
+    )
+    application.add_exception_handler(HTTPException, cast(ExceptionHandler, http_exception_handler))
+    application.add_exception_handler(
+        RequestValidationError, cast(ExceptionHandler, validation_exception_handler)
     )
     application.add_exception_handler(Exception, unhandled_exception_handler)
 
     async def override_get_db():
-        yield SingleUserDbSession(user) if user is not None else SingleUserDbSession(
-            _make_user()
-        )
+        yield SingleUserDbSession(user) if user is not None else SingleUserDbSession(_make_user())
 
     application.dependency_overrides[get_db] = override_get_db
     return application
@@ -227,11 +231,24 @@ def _algorithm() -> str:
 
 
 def test_expired_access_token_is_rejected() -> None:
-    expired = create_access_token(
-        subject=str(uuid.uuid4()), expires_delta=timedelta(minutes=-1)
-    )
+    expired = create_access_token(subject=str(uuid.uuid4()), expires_delta=timedelta(minutes=-1))
     with pytest.raises(ValueError):
         security_module.decode_token(expired)
+
+
+def test_non_string_token_subject_is_rejected() -> None:
+    token = jwt.encode(
+        {
+            "sub": 42,
+            "type": "access",
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+        },
+        _settings_secret(),
+        algorithm=_algorithm(),
+    )
+
+    with pytest.raises(ValueError, match="Subject must be a string"):
+        security_module.get_token_subject(token)
 
 
 def test_token_signed_with_another_secret_is_rejected() -> None:
@@ -274,11 +291,14 @@ def test_tampered_role_claim_invalidates_the_signature() -> None:
     )
     _header, payload, signature = token.split(".")
 
-    def decode(segment: str) -> dict:
+    def decode(segment: str) -> dict[str, object]:
         padding = "=" * (-len(segment) % 4)
-        return json_.loads(base64.urlsafe_b64decode(segment + padding))
+        decoded = json_.loads(base64.urlsafe_b64decode(segment + padding))
+        if not isinstance(decoded, dict):
+            raise AssertionError("JWT segment must decode to a JSON object")
+        return decoded
 
-    def encode(claims: dict) -> str:
+    def encode(claims: dict[str, object]) -> str:
         raw = json_.dumps(claims, separators=(",", ":")).encode("utf-8")
         return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
@@ -434,9 +454,7 @@ async def test_admin_routes_reject_authenticated_non_owners(
     viewer = _make_user(role=RoleName.VIEWER)
     transport = ASGITransport(app=_auth_app(viewer))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.request(
-            method, path, json=payload, headers=_bearer(viewer)
-        )
+        response = await client.request(method, path, json=payload, headers=_bearer(viewer))
 
     assert response.status_code == 403
     assert response.headers["cache-control"] == "private, no-store"
@@ -444,15 +462,9 @@ async def test_admin_routes_reject_authenticated_non_owners(
 
 def test_role_grants_do_not_leak_across_domains() -> None:
     """A content editor is not implicitly a track manager, and vice versa."""
-    assert security_module.has_role(
-        [RoleName.CONTENT_EDITOR.value], RoleName.CONTENT_EDITOR
-    )
-    assert not security_module.has_role(
-        [RoleName.CONTENT_EDITOR.value], RoleName.TRACK_MANAGER
-    )
-    assert not security_module.has_role(
-        [RoleName.TRACK_MANAGER.value], RoleName.ADMINISTRATOR
-    )
+    assert security_module.has_role([RoleName.CONTENT_EDITOR.value], RoleName.CONTENT_EDITOR)
+    assert not security_module.has_role([RoleName.CONTENT_EDITOR.value], RoleName.TRACK_MANAGER)
+    assert not security_module.has_role([RoleName.TRACK_MANAGER.value], RoleName.ADMINISTRATOR)
     # An unknown role string is ignored rather than treated as privileged.
     assert not security_module.has_role(["root"], RoleName.ADMINISTRATOR)
     assert not security_module.has_role([], RoleName.ADMINISTRATOR)
@@ -482,9 +494,7 @@ def test_require_admin_roles_raises_for_non_administrators() -> None:
         ("post", f"{AUTH_PREFIX}/logout"),
     ],
 )
-async def test_cookie_auth_routes_reject_untrusted_origins(
-    method: str, path: str
-) -> None:
+async def test_cookie_auth_routes_reject_untrusted_origins(method: str, path: str) -> None:
     user = _make_user()
     transport = ASGITransport(app=_auth_app(user))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -523,16 +533,21 @@ def test_origin_matching_is_exact_not_suffix_based() -> None:
     """``evil-app.example.com`` must not inherit ``app.example.com``."""
     from app.core.csrf import _is_trusted_origin
 
-    settings = SimpleNamespace(cors_origins=["https://app.example.com"])
-    request = SimpleNamespace(
-        url=SimpleNamespace(scheme="https", netloc="api.example.com")
+    settings = Settings(app_env="dev", cors_origins=["https://app.example.com"])
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "scheme": "https",
+            "server": ("api.example.com", 443),
+            "path": "/",
+            "headers": [],
+        }
     )
 
     assert _is_trusted_origin("https://app.example.com", request, settings)
     assert _is_trusted_origin("https://api.example.com", request, settings)
-    assert not _is_trusted_origin(
-        "https://evil-app.example.com", request, settings
-    )
+    assert not _is_trusted_origin("https://evil-app.example.com", request, settings)
     assert not _is_trusted_origin("https://app.example.com.evil.test", request, settings)
     assert not _is_trusted_origin("http://app.example.com", request, settings)
 

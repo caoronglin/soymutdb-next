@@ -395,7 +395,11 @@ const FormRoot = (props: Props) => (
 
 const FormItem = (props: Props) => (
   <div data-testid={testid(props)}>
-    {props.label ? <label>{props.label as React.ReactNode}</label> : null}
+    {props.label ? (
+      <label htmlFor={props.htmlFor as string | undefined}>
+        {props.label as React.ReactNode}
+      </label>
+    ) : null}
     {props.children}
   </div>
 );

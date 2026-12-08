@@ -106,6 +106,9 @@ export function readBootstrap(): BootstrapPayload | null {
     if (!raw || typeof raw !== "object" || !isBootstrapPage(raw.page)) return null;
     if (typeof raw.generated_at !== "string") return null;
     if (!raw.data || typeof raw.data !== "object") return null;
+    // SAFETY: the three checks above prove the parsed object has a known
+    // `page` tag, a string `generated_at` and an object `data`; the remaining
+    // payload fields are validated by the consumers that read them.
     return raw as unknown as BootstrapPayload;
   } catch {
     return null;

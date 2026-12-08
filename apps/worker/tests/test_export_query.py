@@ -109,3 +109,60 @@ def test_export_binds_the_assembly_namespace() -> None:
 
     assert "v.assembly_key = :assembly" in query
     assert params["assembly"] == "Wm82.a4.v1"
+
+
+def test_export_query_applies_all_seven_g09_filters_parameterized() -> None:
+    filters = {
+        "release_key": "7",
+        "assembly": "Wm82.a4.v1",
+        "gene_list": ["Glyma.01G000100", "Glyma.01G000200"],
+        "species": "Glycine max",
+        "biotype": "protein_coding",
+        "go_term": "GO:0008150",
+        "kegg_term": "ko00010",
+        "expression_threshold": 2.5,
+        "homolog_species": "Arabidopsis thaliana",
+    }
+
+    query, params = build_export_query(filters)
+
+    expected_fragments = (
+        "v.gene_id = ANY(:gene_list)",
+        "FROM assemblies a WHERE a.id = v.assembly_id AND a.species = :species",
+        "FROM genes g WHERE g.assembly_id = v.assembly_id AND g.accession = v.gene_id AND g.biotype = :biotype",
+        "AND ga.ontology = 'go' AND ga.gene_id = v.gene_id AND ga.term_id = :go_term",
+        "AND ga.ontology = 'kegg' AND ga.gene_id = v.gene_id AND ga.term_id = :kegg_term",
+        "JOIN expression_data ed ON ed.gene_id = g.gene_pk",
+        "COALESCE(ed.tpm, ed.fpkm, 0) >= :expression_threshold",
+        "JOIN gene_homologs gh ON gh.gene_id = g.gene_pk",
+        "AND gh.homolog_species = :homolog_species",
+    )
+    assert all(fragment in query for fragment in expected_fragments)
+    assert params["gene_list"] == ["Glyma.01G000100", "Glyma.01G000200"]
+    assert params["species"] == "Glycine max"
+    assert params["biotype"] == "protein_coding"
+    assert params["go_term"] == "GO:0008150"
+    assert params["kegg_term"] == "ko00010"
+    assert params["expression_threshold"] == 2.5
+    assert params["homolog_species"] == "Arabidopsis thaliana"
+
+
+def test_export_g09_filters_never_interpolate_hostile_strings() -> None:
+    hostile = "x' OR 1=1 --"
+    query, params = build_export_query(
+        {
+            "release_key": "7",
+            "assembly": "Wm82.a4.v1",
+            "gene_list": [hostile],
+            "species": hostile,
+            "biotype": hostile,
+            "go_term": hostile,
+            "kegg_term": hostile,
+            "homolog_species": hostile,
+        }
+    )
+
+    assert hostile not in query
+    assert params["gene_list"] == [hostile]
+    assert params["species"] == hostile
+    assert params["go_term"] == hostile

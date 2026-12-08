@@ -1,0 +1,3 @@
+"""Minimal exception stub for the optional legacy ClickHouse driver."""
+
+class ClickHouseError(Exception): ...

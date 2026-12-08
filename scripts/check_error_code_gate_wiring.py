@@ -46,6 +46,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -130,7 +131,21 @@ def _copy_tree(tree: Path) -> None:
     for rel in COPY_FILES:
         dest = tree / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / rel, dest)
+        try:
+            shutil.copy2(ROOT / rel, dest)
+        except OSError as exc:
+            raise AssertionError(f"could not copy guard fixture {rel}: {exc}") from exc
+
+
+def _load_fixture_json(path: Path) -> dict[str, Any]:
+    """Read one copied contract fixture, naming malformed bytes clearly."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AssertionError(f"could not parse guard fixture {path}: {exc}") from exc
+    if not isinstance(document, dict):
+        raise TypeError(f"guard fixture {path} must contain a JSON object")
+    return document
 
 
 def _plant_co_rename(tree: Path) -> None:
@@ -140,7 +155,7 @@ def _plant_co_rename(tree: Path) -> None:
     assert f'error_code = "{OLD}"' in s
     p.write_text(s.replace(f'error_code = "{OLD}"', f'error_code = "{NEW}"'), encoding="utf-8")
     p = tree / CATALOG_JSON
-    d = json.loads(p.read_text(encoding="utf-8"))
+    d = _load_fixture_json(p)
     d[NEW] = d.pop(OLD)
     p.write_text(json.dumps(d, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     p = tree / OPENAPI
@@ -193,7 +208,10 @@ def _self_test() -> int:
             if plant is not None:
                 plant(tree)
             result = subprocess.run(
-                [sys.executable, str(tree / VOCAB)], capture_output=True, text=True,
+                [sys.executable, str(tree / VOCAB)],
+                capture_output=True,
+                text=True,
+                check=False,
             )
         if label == "clean control":
             if result.returncode != 0 or "OK (" not in result.stdout:

@@ -9,6 +9,7 @@ than no rule because it reads as coverage.
 """
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -209,7 +210,17 @@ def backoff_delay(attempt: int, *, base: float = 1.0, ceiling: float = 300.0) ->
     """
     if attempt < 1:
         raise ValueError(f"attempt must be >= 1, got {attempt}")
-    return min(base * (2 ** (attempt - 1)), ceiling)
+    if not math.isfinite(base) or not math.isfinite(ceiling) or base < 0 or ceiling < 0:
+        raise ValueError("base and ceiling must be finite non-negative numbers")
+    if base == 0 or ceiling == 0:
+        return 0.0
+    if base >= ceiling:
+        return ceiling
+    # Compare exponents before computing 2**attempt: an unbounded retry count
+    # must return the ceiling rather than allocate an enormous integer.
+    if (attempt - 1) >= math.log2(ceiling) - math.log2(base):
+        return ceiling
+    return min(math.ldexp(base, attempt - 1), ceiling)
 
 
 def should_retry(status: OutboundStatus, attempt: int, *, max_attempts: int) -> bool:

@@ -87,6 +87,23 @@ _VARIANT_TYPE_ORDER = (  # noqa: E501
 _NO_RELEASE_KEY = "0"
 
 
+def _as_datetime(value: object) -> datetime | None:
+    """Narrow an untyped aggregate column to a timestamp, or nothing.
+
+    The homepage aggregate mixes integer counts, a timestamp and a version
+    string in one row, so the row itself carries no column types. The
+    parameter is ``object`` rather than ``Any`` on purpose: narrowing an
+    ``Any`` leaves it ``Any`` in several checkers, while narrowing ``object``
+    states the runtime check exactly.
+    """
+    return value if isinstance(value, datetime) else None
+
+
+def _as_str(value: object) -> str | None:
+    """Narrow an untyped aggregate column to a string, or nothing."""
+    return value if isinstance(value, str) else None
+
+
 # ---------------------------------------------------------------------------
 # Aggregation helpers (pure SQLAlchemy – unit-testable with a mocked session)
 # ---------------------------------------------------------------------------
@@ -124,10 +141,13 @@ async def _variant_type_summary_from_pg(release_key: str | None = None) -> dict[
     surface must pass it (see the dashboard loader).
     """
     try:
-        return await variant_service.get_dashboard_stats(release_key=release_key)
+        raw = await variant_service.get_dashboard_stats(release_key=release_key)
     except Exception:
         logger.warning("stats_variant_store_unavailable", component="variant_type_summary")
         return None
+    # The aggregate only ever produces counts; the service reports them as
+    # untyped mappings, so the integers are stated here.
+    return {key: int(value) for key, value in raw.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -158,7 +178,8 @@ async def _load_dashboard_stats(db: AsyncSession, release_id: int) -> dict:
             .where(
                 Phenotype.mutant_line_id.in_(
                     select(MutantLine.id).where(
-                        MutantLine.release_id == release_id, public_mutant_visibility(),
+                        MutantLine.release_id == release_id,
+                        public_mutant_visibility(),
                     )
                 )
             )
@@ -352,9 +373,7 @@ async def _load_homepage_stats(db: AsyncSession, release_id: int | None = None) 
             select(
                 select(func.count(Gene.gene_pk))
                 .where(
-                    Gene.assembly_id.in_(
-                        select(Assembly.id).where(Assembly.release_id == scope)
-                    )
+                    Gene.assembly_id.in_(select(Assembly.id).where(Assembly.release_id == scope))
                 )
                 .scalar_subquery(),
                 select(func.count(MutantLine.id))
@@ -394,15 +413,20 @@ async def _load_homepage_stats(db: AsyncSession, release_id: int | None = None) 
     # falls back to the release the caller asked for.
     row_release_id = values[7] if len(values) > 7 else None
     bound_release_id = release_id if release_id is not None else row_release_id
+    # The aggregate is a mixed-column select, so its row is untyped. The
+    # column meanings are stated here rather than left to inference: the
+    # counts are integers, the release date a timestamp and the version a
+    # string. A column that does not carry the expected type is treated as
+    # absent rather than coerced into a wrong one.
+    last_release_date: datetime | None = _as_datetime(published_at)
+    last_release_name: str | None = _as_str(current_release_version)
 
     # Variant counts: native PostgreSQL projection first, the variant_summaries
     # table as fallback, zeros last. Both are bound to the same release; when
     # nothing is published the projection is bound to a release that does not
     # exist, so it answers zeros instead of the whole table.
     variant_stats = await _variant_type_summary_from_pg(
-        release_key=(
-            str(bound_release_id) if bound_release_id is not None else _NO_RELEASE_KEY
-        )
+        release_key=(str(bound_release_id) if bound_release_id is not None else _NO_RELEASE_KEY)
     )
     if variant_stats is not None:
         total_variants = int(variant_stats.get("total_variants", 0))
@@ -432,8 +456,8 @@ async def _load_homepage_stats(db: AsyncSession, release_id: int | None = None) 
         release_count=int(release_count or 0),
         assembly_count=int(assembly_count or 0),
         seed_accessions=int(seed_accessions or 0),
-        last_release_date=published_at,
-        last_release_name=current_release_version,
+        last_release_date=last_release_date,
+        last_release_name=last_release_name,
     ).model_dump(mode="json")
 
 
@@ -487,13 +511,9 @@ async def variant_type_summary(
     resolved published release. Zero-count buckets are omitted so charts can
     fall back to other data sources.
     """
-    pg_counts = await _variant_type_counts_from_pg(
-        db, release_id=release_context.release_id
-    )
+    pg_counts = await _variant_type_counts_from_pg(db, release_id=release_context.release_id)
     items = [
-        VariantTypeSummaryItem(
-            name=name, value=sum(pg_counts.get(key, 0) for key in keys)
-        )
+        VariantTypeSummaryItem(name=name, value=sum(pg_counts.get(key, 0) for key in keys))
         for name, keys in _VARIANT_TYPE_ORDER
     ]
     return [item for item in items if item.value > 0]
@@ -522,8 +542,7 @@ async def impact_summary(
     counts = {str(impact): int(count) for impact, count in rows}
 
     items = [
-        ImpactSummaryItem(impact=impact, count=counts.get(impact, 0))
-        for impact in _IMPACT_ORDER
+        ImpactSummaryItem(impact=impact, count=counts.get(impact, 0)) for impact in _IMPACT_ORDER
     ]
     return [item for item in items if item.count > 0]
 
@@ -556,9 +575,7 @@ async def chromosome_density_summary(
     return [ChromosomeDensitySummary.model_validate(item) for item in payload]
 
 
-async def _load_chromosome_density_summary(
-    db: AsyncSession, release_id: int | None
-) -> list[dict]:
+async def _load_chromosome_density_summary(db: AsyncSession, release_id: int | None) -> list[dict]:
     """Compute per-chromosome density (loader for the Redis cache)."""
     stmt = (
         select(
@@ -594,9 +611,7 @@ async def _load_chromosome_density_summary(
     for chromosome, entry in per_chromosome.items():
         length_bp = entry["length_bp"]
         density_per_kb = (
-            round(entry["variant_count"] / (length_bp / 1000.0), 4)
-            if length_bp > 0
-            else 0.0
+            round(entry["variant_count"] / (length_bp / 1000.0), 4) if length_bp > 0 else 0.0
         )
         result.append(
             ChromosomeDensitySummary(
@@ -643,6 +658,11 @@ async def discovery_trend(
     points: list[DiscoveryTrendPoint] = []
     cumulative = 0
     for published_at, variant_count in rows:
+        if published_at is None:
+            # The query filters on `published_at IS NOT NULL`; a null here
+            # would mean the row escaped that filter, and a trend point has
+            # no date to anchor on.
+            continue
         new_variants = int(variant_count or 0)
         cumulative += new_variants
         points.append(
@@ -734,9 +754,7 @@ async def mutagen_statistics(
 
     rows = (await db.execute(stmt)).all()
     return [
-        MutagenCount(mutagen=str(mutagen), count=int(count))
-        for mutagen, count in rows
-        if mutagen
+        MutagenCount(mutagen=str(mutagen), count=int(count)) for mutagen, count in rows if mutagen
     ]
 
 

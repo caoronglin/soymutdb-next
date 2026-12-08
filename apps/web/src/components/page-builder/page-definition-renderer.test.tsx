@@ -27,7 +27,7 @@ vi.mock("@/lib/antd", () => {
   const Text = passthrough;
   const Paragraph = passthrough;
   return {
-    Alert: ({ message }: { message?: React.ReactNode }) => <div>{message}</div>,
+    Alert: ({ title }: { title?: React.ReactNode }) => <div>{title}</div>,
     Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
       <button {...props}>{children}</button>
     ),

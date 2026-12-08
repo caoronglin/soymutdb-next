@@ -293,12 +293,12 @@ async def test_query_builder_refuses_an_unbacked_filter(client, db_session):
 
     response = await client.post(
         "/api/v1/exports/query",
-        json={"filters": {"go_term": "GO:0008150"}},
+        json={"filters": {"nonexistent_filter": "unexpected"}},
         headers=_auth(owner),
     )
 
     assert response.status_code == 422, response.text
-    assert "go_term" in response.text
+    assert "nonexistent_filter" in response.text
 
 
 def test_query_builder_whitelist_contains_no_unbacked_filters() -> None:
@@ -308,5 +308,13 @@ def test_query_builder_whitelist_contains_no_unbacked_filters() -> None:
     )
 
     assert SUPPORTED_QUERY_FILTERS.isdisjoint(UNSUPPORTED_QUERY_FILTERS)
-    assert "go_term" in UNSUPPORTED_QUERY_FILTERS
-    assert "species" in UNSUPPORTED_QUERY_FILTERS
+    assert UNSUPPORTED_QUERY_FILTERS == frozenset()
+    assert {
+        "gene_list",
+        "species",
+        "biotype",
+        "go_term",
+        "kegg_term",
+        "expression_threshold",
+        "homolog_species",
+    } <= SUPPORTED_QUERY_FILTERS

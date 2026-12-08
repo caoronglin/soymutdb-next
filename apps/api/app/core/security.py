@@ -295,6 +295,7 @@ def decode_token(token: str) -> dict[str, Any]:
 def get_token_subject(token: str) -> str:
     """Extract the ``sub`` claim from a JWT token."""
     payload = decode_token(token)
-    if "sub" not in payload:
+    subject = payload.get("sub")
+    if not isinstance(subject, str):
         raise ValueError("Token missing subject claim")
-    return payload["sub"]
+    return subject

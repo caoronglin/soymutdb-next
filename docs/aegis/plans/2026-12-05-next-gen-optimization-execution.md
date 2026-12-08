@@ -288,3 +288,23 @@ T15 独立（仅文档）
 2. T9 收尾：跑完整 `image-build`，把 gateway 的扫描/SBOM/attest 计入发布证据。
 3. T5：受控主机 + 数据副本完成检索 A/B（`db-ab` 只证可复现性）。
 4. D1–D4、D6、D9、D10 拍板后解锁 T2/T6/T7/T10/T12。
+
+---
+
+## 9. 执行记录 · 2026-12-08 第二轮（MVU 架构落地 + 未完成功能补全 + 全栈回归）
+
+- **执行环境**：NVMe 镜像工作区完成测试/构建与架构改造后，按 `H-01` 隔离清单同步至共享 SMB 仓库并执行全量 SHA-256 校验。
+- **架构落地（MVU + 前后端隔离）**：
+  - 核心库与适配器：`packages/shared/src/mvu/`（`types.ts`、`cmd.ts`、`runtime.ts`、`index.ts`、`mvu.test.ts`，`@soymutdb/shared` `6 files, 66 passed`）与 `packages/ui-react/src/mvu/`（`use-mvu.ts`、`use-mvu.test.tsx`，`@soymutdb/ui-react` `2 files, 18 passed`）。
+  - 特性切片迁移：
+    - `apps/web/src/features/{search,variants,mutants,downloads,blast}/{model,update,view,effects,index}.ts(x)` 及 `update.test.ts`（`@soymutdb/web`: `eslint src`、`tsc --noEmit` 通过，`vitest run` `105 files, 821 passed`）。
+    - `apps/admin/src/features/{static-publications,features,imports}/{model,update,view,effects,index}.ts(x)` 及 `update.test.ts`（`@soymutdb/admin`: `check_admin_content_architecture.py` `213 source file(s)`、`eslint src`、`tsc --noEmit` 通过，`vitest run` `48 files, 309 passed`）。
+  - 架构规范与门禁：`docs/architecture/mvu-frontend-backend-isolation.md`、`eslint.config.js` MVU 纯度规则、`scripts/check_mvu_architecture.py`（`9/9` 自测与全仓检查通过）、`scripts/test_mvu_architecture.py`（`5 passed`）、`scripts/check_web_query_keys.py` 扩展至 `features/`（`76 React modules, 16 assembly consumer modules`，`scripts/test_web_query_keys_guard.py` `8 passed`）。
+- **功能闭环与对齐**：
+  - `G04`（静态发布回滚语义显式化 + 管理台未支持目标禁用回滚按钮与提示）、`G06`（`MutationObserver` 等清理闭合）、`G09`（导出查询构造器补齐 7 项扩展筛选条件及不支持提示横幅）、`G11`（Rust `bio-core` NCBI 密码表 `{1, 2, 4, 5, 11}` 对齐）、Stage 3 Go 网关 `/api/v1/search` 对齐。
+  - `G01` / `G02` 状态更新为 `GATED`（writer 已实现，受 `imports.blast_db` / `imports.seed_data` 延迟激活门控）；`G19` / `T4` 严格保持 `BLOCKED_CONFLICT (H-01)`（未触碰 `analyses` 在途改动、`docs/dev/`、`scripts/dev/`、`portal-search-box.tsx` 与 `apps/admin/src/routes/imports/*.{ts,tsx}`）。
+- **验证证据**：
+  - Workspace / TS：`pnpm turbo run typecheck --concurrency=2` (`13 successful, 13 total`)；`external` + `internal` + `admin` 构建及产物/Nginx 安全头/闭包体积预算检查通过；`@soymutdb/api-client` (`37 files, 257 passed` + contract `25+10+7` 通过)；`@soymutdb/charts` (`5 files, 84 passed`)；`@soymutdb/i18n-core` (`11 passed` + `check:locale-keys` + `check-admin-i18n-keys` `2830/4151` + `check_i18n_interpolation.py` 0 findings)。
+  - Go / Rust：`apps/gateway-go` `go test` (`129 passed in 9 packages`)；`packages/bio-core` `cargo fmt` / `cargo clippy` / `cargo test` (`31 unit + 5 adversarial + 6 golden = 42 passed`)。
+  - Python / Contracts：`apps/mcp-server` (`105 passed`)；`packages/jobs-py` (`243 passed`)；`packages/import-protocol` (`15 passed`)；`apps/api` (`2639 passed, 55 skipped, 93 deselected`，369 处 fixture setup error 均为无 Docker socket 的 `BLOCKED_ENVIRONMENT`，0 断言失败)；`apps/worker` (`877 passed, 45 skipped, 2 deselected`，29 处 setup error 均为无 `SOYMUTDB_NATIVE_TEST_DATABASE_URL` 的 `BLOCKED_ENVIRONMENT`，0 断言失败)；OpenAPI / i18n / capability / CI 等 9 套脚本合约测试 (`367 passed, 5 subtests passed`)。
+  - 受控环境限制 (`BLOCKED_ENVIRONMENT`)：Docker / PostgreSQL 18 / Redis / HDF5 运行时与离线 `knip` 二进制缺失。

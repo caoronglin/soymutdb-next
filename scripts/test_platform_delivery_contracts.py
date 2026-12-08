@@ -46,7 +46,7 @@ PLATFORM_CATALOG = {
     "react-dom": "19.3.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "antd": "6.6.6",
+    "antd": "6.7.2",
     "@ant-design/pro-components": "3.1.15-2",
     "@ant-design/plots": "2.6.8",
     # Design-system unification (#16): icons, X-Markdown renderer, the mobile
@@ -54,7 +54,7 @@ PLATFORM_CATALOG = {
     "@ant-design/icons": "6.3.4",
     "@ant-design/x-markdown": "2.10.0",
     "antd-mobile": "5.43.0",
-    "@ant-design/cli": "6.7.0",
+    "@ant-design/cli": "6.7.2",
     # Admin page-motion engine (motion.ant.design's TweenOne) and the
     # component documentation site (apps/docs).
     "rc-tween-one": "3.0.6",
@@ -279,7 +279,7 @@ def test_frontend_platform_lines_remain_bounded() -> None:
     assert workspace["catalog"]["react"] == "19.3.1"
     assert workspace["catalog"]["react-dom"] == "19.3.1"
     assert workspace["catalog"]["@umijs/max"] == "4.7.24"
-    assert workspace["catalog"]["antd"] == "6.6.6"
+    assert workspace["catalog"]["antd"] == "6.7.2"
     assert workspace["catalog"]["@ant-design/pro-components"] == "3.1.15-2"
     # Vue is fully retired: it must not be a production dependency of any React
     # application (dev-only Vue tooling was removed alongside the legacy sources).
@@ -727,8 +727,7 @@ def test_start_cloud_dev_waits_for_all_four_data_services() -> None:
 
 
 def test_start_cloud_dev_url_encodes_the_compose_password() -> None:
-    password = "p@ss:w/rd?#[]"
-    result, _ = _run_data_layer(password, docker_body=_STUB_DOCKER_DATA_LAYER_OK)
+    result, _ = _run_data_layer("p@ss:w/rd?#[]", docker_body=_STUB_DOCKER_DATA_LAYER_OK)
     assert result.returncode == 0, result.stderr
     assert (
         "DATABASE_URL=postgresql+asyncpg://soymutdb:"
@@ -984,7 +983,6 @@ def test_ci_merges_only_validated_platform_packages() -> None:
 
 
 def test_ci_checksums_all_platform_package_metadata_before_upload() -> None:
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     verification = (ROOT / "scripts/build-release-image.sh").read_text(encoding="utf-8")
     export_step = verification[verification.index("Export validated runtime images") :]
     checksum_command = export_step[export_step.index("sha256sum") :]

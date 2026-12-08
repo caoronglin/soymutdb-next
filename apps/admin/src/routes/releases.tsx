@@ -1,7 +1,7 @@
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReloadOutlined } from "@ant-design/icons";
-import { getActiveRelease, getAdminRelease, getAdminReleases } from "@soymutdb/api-client";
+import { getActiveRelease, getAdminReleaseDetail, getAdminReleases, getRelease, getReleases, type AdminReleaseDetail, type ReleaseDetail } from "@soymutdb/api-client";
 import { formatDate, formatNumber } from "@soymutdb/shared/format";
 import {
   Alert,
@@ -19,6 +19,10 @@ import {
 } from "@/lib/antd";
 import { useTranslation } from "react-i18next";
 import { PRO_LIST_SHELL } from "../components/pro-table-shell";
+import { useAuth } from "../lib/auth-context";
+import { canManageGovernance } from "../lib/governance-rbac";
+import { ReleaseCreateDialog } from "./releases/release-create-dialog";
+import { ReleaseActions } from "./releases/release-actions";
 import { readActiveReleaseId, statusTone, toReleaseRow, toReleaseRows, type ReleaseRow } from "./releases/release-rows";
 
 const STATUS_ORDER = ["published", "ready", "validated", "draft", "rolled_back"] as const;
@@ -35,6 +39,10 @@ function SummaryCard({ label, value, hint }: { label: React.ReactNode; value: Re
 
 export default function ReleasesPage() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const canManageReleases = canManageGovernance(user?.effectiveRoles, "administrator");
+  const [createOpen, setCreateOpen] = React.useState(false);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("all");
@@ -43,11 +51,11 @@ export default function ReleasesPage() {
   // (apps/api/app/api/v1/releases.py::list_releases), so the table paginates
   // client-side and the request carries no pagination the API would honour.
   const query = useQuery({
-    queryKey: ["admin", "releases"],
-    queryFn: () => getAdminReleases(),
+    queryKey: ["admin", "release-list", canManageReleases ? "internal" : "external"],
+    queryFn: () => canManageReleases ? getAdminReleases() : getReleases(),
   });
-  // The active pointer annotates the list; it is not a page-level dependency,
-  // so a failure here degrades to "no badge" rather than an error screen.
+  // The active pointer annotates the list; a failed read is surfaced below
+  // and disables rollback rather than pretending no release is active.
   const activeQuery = useQuery({
     queryKey: ["admin", "active-release"],
     queryFn: () => getActiveRelease(),
@@ -57,13 +65,20 @@ export default function ReleasesPage() {
   // (packages/api-client/contract-visibility-baseline.json), so every click used
   // to be a guaranteed 404; the panel now reads the release the API can return.
   const detailQuery = useQuery({
-    queryKey: ["admin", "release-detail", selectedId],
-    queryFn: () => getAdminRelease(selectedId as string),
+    queryKey: ["admin", "release-detail", selectedId, canManageReleases ? "internal" : "external"],
+    queryFn: async (): Promise<AdminReleaseDetail | ReleaseDetail> => canManageReleases
+      ? getAdminReleaseDetail(selectedId as string)
+      : getRelease(selectedId as string),
     enabled: Boolean(selectedId),
   });
   const activeReleaseId = readActiveReleaseId(activeQuery.data);
   const releases = React.useMemo(() => toReleaseRows(query.data, activeReleaseId), [query.data, activeReleaseId]);
-  const detail = toReleaseRow(detailQuery.data, activeReleaseId);
+  const selectedRaw = query.data?.find((release) => String(release.id) === selectedId);
+  const detail = toReleaseRow(
+    { ...(selectedRaw ?? {}), ...(detailQuery.data ?? {}) },
+    activeReleaseId,
+  );
+  const adminDetail = canManageReleases ? detailQuery.data as AdminReleaseDetail | undefined : undefined;
 
   const statuses = React.useMemo(() => {
     const present = new Set(releases.map((release) => release.status));
@@ -87,10 +102,9 @@ export default function ReleasesPage() {
   const publishedCount = releases.filter((release) => release.status === "published").length;
   const draftCount = releases.filter((release) => release.status === "draft").length;
 
-  // Read-only list: the only action reads one release through a route the API
-  // serves. No column opts into ProTable's editor, and no lifecycle write
-  // (validate/ready/publish/rollback) is offered here — those live on
-  // `POST /admin/releases/{id}/...`, administrator-only and audited server-side.
+  // Lifecycle writes are administrator-only and audited server-side. The
+  // controls below are hidden from other signed-in roles; the API remains
+  // the authority even if a caller bypasses this projection.
   const columns: ProColumns<ReleaseRow>[] = [
     {
       title: t("releases.releaseName"),
@@ -129,32 +143,58 @@ export default function ReleasesPage() {
       key: "actions",
       editable: false,
       render: (_value, release) => (
-        <Button
-          type="link"
-          data-testid={`release-details-${release.id}`}
-          onClick={() => setSelectedId(release.id)}
-        >
-          {t("releases.viewDetails")}
-        </Button>
+        <Space size={4} wrap>
+          <Button
+            type="link"
+            data-testid={`release-details-${release.id}`}
+            onClick={() => setSelectedId(release.id)}
+          >
+            {t("releases.viewDetails")}
+          </Button>
+          <ReleaseActions release={release} rollbackDisabled={activeQuery.isError} />
+        </Space>
       ),
     },
   ];
 
   return (
     <PageContainer
-      title={t("admin.releases", { defaultValue: "Releases" })}
+      title={t("admin.releases.title", { defaultValue: "Releases" })}
       subTitle={t("admin.releasesHint", { defaultValue: "Release versions, publication status and database counts." })}
       extra={
-        <Button
-          icon={<ReloadOutlined aria-hidden />}
-          loading={query.isFetching}
-          onClick={() => void query.refetch()}
-          data-testid="releases-refresh"
-        >
-          {t("common.refresh", { defaultValue: "Refresh" })}
-        </Button>
+        <Space size={4}>
+          {canManageReleases ? (
+            <Button
+              type="primary"
+              data-testid="release-create-open"
+              onClick={() => setCreateOpen(true)}
+            >
+              {t("admin.releases.create", { defaultValue: "Create release" })}
+            </Button>
+          ) : null}
+          <Button
+            icon={<ReloadOutlined aria-hidden />}
+            loading={query.isFetching}
+            onClick={() => void query.refetch()}
+            data-testid="releases-refresh"
+          >
+            {t("common.refresh", { defaultValue: "Refresh" })}
+          </Button>
+        </Space>
       }
     >
+      {activeQuery.isError ? (
+        <Alert
+          type="warning"
+          showIcon
+          data-testid="active-release-error"
+          title={t("admin.releases.activeUnavailable", {
+            defaultValue: "The active release pointer could not be read; rollback is disabled until it refreshes.",
+          })}
+          action={<Button size="small" loading={activeQuery.isFetching} onClick={() => void activeQuery.refetch()}>{t("common.retry")}</Button>}
+        />
+      ) : null}
+
       {query.isPending ? (
         <ProCard loading data-testid="releases-loading" />
       ) : query.isError ? (
@@ -208,7 +248,7 @@ export default function ReleasesPage() {
               hint={
                 activeRelease
                   ? t("admin.releasesSummary.activeVariants", {
-                      defaultValue: "{{count}} variants served",
+                      defaultValue: "{{count}} variants in release",
                       count: formatNumber(activeRelease.variantCount),
                     })
                   : t("admin.releasesSummary.noActive", { defaultValue: "No active release pointer" })
@@ -304,11 +344,25 @@ export default function ReleasesPage() {
                 { key: "updated", label: t("common.updated"), children: formatDate(detail.updatedAt) },
                 ...(detail.isActive ? [{ key: "active", label: t("common.status"), children: <Tag color="green">{t("releases.active")}</Tag> }] : []),
                 { key: "description", label: t("releases.description", { defaultValue: "Description" }), span: 2, children: detail.description || "—" },
+                ...(adminDetail ? [
+                  { key: "assembly", label: t("admin.releases.assembly", { defaultValue: "Assembly" }), span: 2, children: adminDetail.assembly || "—" },
+                  { key: "manifest", label: t("admin.releases.manifest", { defaultValue: "Manifest JSON" }), span: 2, children: <pre className="max-w-full overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(adminDetail.manifest, null, 2) || "—"}</pre> },
+                  { key: "readiness", label: t("admin.releases.readinessEvidence", { defaultValue: "Readiness" }), span: 2, children: <Space wrap>{Object.entries(adminDetail.readiness).map(([key, value]) => <Tag key={key} color={value ? "green" : "red"}>{key}: {value ? t("common.yes", { defaultValue: "Yes" }) : t("common.no", { defaultValue: "No" })}</Tag>)}</Space> },
+                  { key: "datasets", label: t("admin.releases.datasets", { defaultValue: "Data sets" }), span: 2, children: adminDetail.datasets.length ? <ul className="list-disc pl-5">{adminDetail.datasets.map((dataset) => <li key={dataset.id}>#{dataset.id} · {dataset.type} · {dataset.status}</li>)}</ul> : "—" },
+                ] : []),
               ]}
             />
           )}
         </ProCard>
       ) : null}
+
+      <ReleaseCreateDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => {
+          void queryClient.invalidateQueries({ queryKey: ["admin", "release-list"] });
+        }}
+      />
     </PageContainer>
   );
 }

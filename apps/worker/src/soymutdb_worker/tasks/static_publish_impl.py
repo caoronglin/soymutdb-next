@@ -31,7 +31,11 @@ DIST_ROOT = Path(get_setting("PUBLICATION_DIST_ROOT", "/tmp/soymutdb-releases"))
 
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as fh:
+    try:
+        handle = open(path, "rb")
+    except OSError as exc:
+        raise RuntimeError(f"cannot checksum published file {path}: {exc}") from exc
+    with handle as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
@@ -120,25 +124,33 @@ def build_static_tree(
     missing = [name for name in _REQUIRED_ARTIFACT_FILES if name not in present]
     if missing:
         raise MissingBuildOutput(
-            f"SSG build output {source} is missing required file(s): "
-            f"{', '.join(sorted(missing))}"
+            f"SSG build output {source} is missing required file(s): {', '.join(sorted(missing))}"
         )
 
     release_dir = DIST_ROOT / "releases" / str(release_id)
     release_dir.mkdir(parents=True, exist_ok=True)
     staged = release_dir / "staging"
     if staged.exists():
-        shutil.rmtree(staged)
+        try:
+            shutil.rmtree(staged)
+        except OSError as exc:
+            raise RuntimeError(f"cannot clear stale staging tree {staged}: {exc}") from exc
     # Copy the build output verbatim; the manifest below is the only file this
     # function adds, so the artifact is byte-identical to the SSG result.
-    shutil.copytree(source, staged, symlinks=False)
+    try:
+        shutil.copytree(source, staged, symlinks=False)
+    except OSError as exc:
+        raise RuntimeError(f"cannot stage SSG output {source} to {staged}: {exc}") from exc
 
     digest = build_manifest(
         staged, release_id=release_id, page_definition_version=page_definition_version
     )
     final = DIST_ROOT / "releases" / str(release_id) / digest
     if final.exists():
-        shutil.rmtree(final)
+        try:
+            shutil.rmtree(final)
+        except OSError as exc:
+            raise RuntimeError(f"cannot replace previous release tree {final}: {exc}") from exc
     staged.rename(final)
     return final, digest
 
@@ -187,7 +199,7 @@ def materialize_artifact(
         return _extract_or_directory(archive, work)
 
     if lowered.startswith("file://"):
-        ref = ref[len("file://"):]
+        ref = ref[len("file://") :]
 
     source = Path(ref)
     if source.is_dir():
@@ -307,9 +319,9 @@ def run_publication(kwargs: dict[str, Any]) -> dict[str, Any]:
     if not store.should_promote(publication_id):
         store.transition(publication_id, "superseded")
         logger.info(
-            "static_publish_superseded",
-            publication_id=publication_id,
-            target=target,
+            "static_publish_superseded publication_id=%s target=%s",
+            publication_id,
+            target,
         )
         return {"publication_id": publication_id, "status": "superseded"}
 
@@ -332,21 +344,107 @@ def run_publication(kwargs: dict[str, Any]) -> dict[str, Any]:
                 publication_id,
             )
             return {"publication_id": publication_id, "status": "superseded"}
-        remote_id = adapter.promote(deployment)
     except Exception as exc:
         store.transition(publication_id, "failed", error_message=str(exc))
         return {"publication_id": publication_id, "status": "failed", "error": str(exc)}
 
-    store.record_published(publication_id, remote_id=remote_id, evidence=evidence.detail)
+    remote_id = ""
+
+    def promote_remote() -> str:
+        nonlocal remote_id
+        remote_id = adapter.promote(deployment)
+        return remote_id
+
+    try:
+        promoted = store.promote(
+            publication_id,
+            promote_remote,
+            evidence.detail,
+        )
+    except Exception as exc:
+        store.transition(publication_id, "failed", error_message=str(exc))
+        return {"publication_id": publication_id, "status": "failed", "error": str(exc)}
+    if not promoted:
+        store.transition(publication_id, "superseded")
+        return {"publication_id": publication_id, "status": "superseded"}
     logger.info(
-        "static_publish_published",
-        publication_id=publication_id,
-        target=target,
-        remote_id=remote_id,
+        "static_publish_published publication_id=%s target=%s remote_id=%s",
+        publication_id,
+        target,
+        remote_id,
     )
     return {
         "publication_id": publication_id,
         "status": "published",
         "remote_id": remote_id,
         "digest": digest,
+    }
+
+
+def _positive_int_kwarg(kwargs: dict[str, Any], name: str) -> int:
+    value = kwargs.get(name)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+    return value
+
+
+def run_publication_rollback(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Execute one durable rollback command without inventing success."""
+    publication_id = _positive_int_kwarg(kwargs, "publication_id")
+    previous_publication_id = _positive_int_kwarg(kwargs, "previous_publication_id")
+    target = kwargs.get("target")
+    rollback_id = kwargs.get("rollback_id")
+    if not isinstance(target, str) or not target.strip():
+        raise ValueError("target must be a non-empty string")
+    if not isinstance(rollback_id, str) or not rollback_id.strip():
+        raise ValueError("rollback_id must be a non-empty string")
+
+    store = PublicationStateStore()
+    adapter = get_adapter(target)
+    try:
+        outcome = store.rollback(
+            publication_id=publication_id,
+            previous_publication_id=previous_publication_id,
+            rollback_id=rollback_id,
+            restore_remote=adapter.rollback,
+        )
+    except Exception as exc:
+        message = str(exc)
+        store.fail_rollback(
+            publication_id=publication_id,
+            rollback_id=rollback_id,
+            error_message=message,
+            actor_id=kwargs.get("actor_id"),
+        )
+        logger.warning(
+            "static_publish_rollback_failed publication_id=%s rollback_id=%s error=%s",
+            publication_id,
+            rollback_id,
+            exc,
+        )
+        return {
+            "publication_id": publication_id,
+            "status": "rollback_failed",
+            "rollback_id": rollback_id,
+            "error": message,
+        }
+
+    if outcome == "stale":
+        message = "rollback command no longer names the live/latest publication"
+        store.fail_rollback(
+            publication_id=publication_id,
+            rollback_id=rollback_id,
+            error_message=message,
+            actor_id=kwargs.get("actor_id"),
+        )
+        return {
+            "publication_id": publication_id,
+            "status": "rollback_failed",
+            "rollback_id": rollback_id,
+            "error": message,
+        }
+    return {
+        "publication_id": publication_id,
+        "status": "rolled_back" if outcome == "rolled_back" else "already_rolled_back",
+        "rollback_id": rollback_id,
     }

@@ -80,6 +80,8 @@ _VCF_CONFIG_HASH = hashlib.sha256(b"soymutdb-vcf-import@1").hexdigest()
 
 def _vcf_import_enabled() -> bool:
     return get_setting(VCF_IMPORT_FLAG, "false").lower() in {"1", "true", "yes", "on"}
+
+
 _TERMINAL_IMPORT_STATUSES = frozenset({"ready", "published", "rolled_back"})
 
 
@@ -200,14 +202,11 @@ def _surrogate_id(key: str) -> int:
     ``public_id`` respectively, not via this hash.
     """
     return (
-        int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "big", signed=False)
-        & 0xFFFFFFFF
+        int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "big", signed=False) & 0xFFFFFFFF
     )
 
 
-def _pick_mutant_line(
-    sample_names: list[str], gt_types: Any, alt_idx: int
-) -> tuple[str, int, int]:
+def _pick_mutant_line(sample_names: list[str], gt_types: Any, alt_idx: int) -> tuple[str, int, int]:
     """Choose the first known non-reference sample for an ALT row.
 
     Returns ``(sample_name, ml_sid, sample_idx)``. The index is returned so
@@ -230,6 +229,7 @@ def _pick_mutant_line(
             sample_name = sample_names[sample_idx]
             return sample_name, _surrogate_id(sample_name), sample_idx
     return "", 0, -1
+
 
 # ---------------------------------------------------------------------------
 # SnpEff ANN field consequence rank (most → least severe)
@@ -483,9 +483,7 @@ def rebuild_trigram_index(ch: Any, release_id: str) -> None:
     """
     logger.info("Rebuilding trigram index for release %s", release_id)
     try:
-        ch.command(
-            "OPTIMIZE TABLE variant_facts FINAL SETTINGS mutations_sync = 1"
-        )
+        ch.command("OPTIMIZE TABLE variant_facts FINAL SETTINGS mutations_sync = 1")
     except Exception as e:
         logger.warning("Trigram index rebuild (OPTIMIZE) failed: %s", e)
 
@@ -533,9 +531,7 @@ def import_vcf(
             "capability after its acceptance gates pass"
         )
 
-    logger.info(
-        "Starting protocol-driven VCF ingestion: %s for release %s", file_key, release_id
-    )
+    logger.info("Starting protocol-driven VCF ingestion: %s for release %s", file_key, release_id)
     with download_file(file_key) as local_vcf_path:
         source_sha256 = _sha256_file(local_vcf_path)
         with get_db() as session:
@@ -576,25 +572,38 @@ def import_vcf(
 
 
 def _import_vcf_native(
-    _engine, *, release_id: str, assembly_key: str, local_vcf_path: str,
-    file_key: str, batch_size: int, source_sha256: str,
-    release_id_int: int, assembly_id_int: int,
+    _engine,
+    *,
+    release_id: str,
+    assembly_key: str,
+    local_vcf_path: str,
+    file_key: str,
+    batch_size: int,
+    source_sha256: str,
+    release_id_int: int,
+    assembly_id_int: int,
 ) -> dict:
     """Commit bounded private batches; facts and manifest become visible atomically."""
     if not 1 <= batch_size <= BATCH_SIZE:
         raise ValueError("VCF batch size must be between 1 and 50000")
     with get_db() as session:
         manifest, _created = start_or_resume(
-            session, source_sha256=source_sha256, release_id=release_id_int,
-            assembly_id=assembly_id_int, importer_version=_VCF_IMPORTER_VERSION,
-            schema_version="fact-pg-1", normalization_version=_VCF_NORMALIZATION_VERSION,
+            session,
+            source_sha256=source_sha256,
+            release_id=release_id_int,
+            assembly_id=assembly_id_int,
+            importer_version=_VCF_IMPORTER_VERSION,
+            schema_version="fact-pg-1",
+            normalization_version=_VCF_NORMALIZATION_VERSION,
             config_hash=_VCF_CONFIG_HASH,
         )
         if manifest.status == ImportManifestStatus.PUBLISHED.value:
             return _published_result(session, manifest.import_id)
-        status = session.execute(select(releases.c.status).where(
-            releases.c.id == release_id_int,
-        )).scalar_one()
+        status = session.execute(
+            select(releases.c.status).where(
+                releases.c.id == release_id_int,
+            )
+        ).scalar_one()
         if str(status) == "published":
             raise ValueError("Published release facts are immutable")
         if manifest.status == ImportManifestStatus.FAILED.value:
@@ -613,27 +622,36 @@ def _import_vcf_native(
             if len(batch) >= batch_size:
                 with get_db() as session:
                     PostgresVariantStore(session).stage_batch(
-                        release_id=release_id_int, assembly_id=assembly_id_int,
-                        import_id=import_id, batch_index=batch_index, base_rows=batch,
+                        release_id=release_id_int,
+                        assembly_id=assembly_id_int,
+                        import_id=import_id,
+                        batch_index=batch_index,
+                        base_rows=batch,
                     )
                 batch_index += 1
                 batch = []
         if batch:
             with get_db() as session:
                 PostgresVariantStore(session).stage_batch(
-                    release_id=release_id_int, assembly_id=assembly_id_int,
-                    import_id=import_id, batch_index=batch_index, base_rows=batch,
+                    release_id=release_id_int,
+                    assembly_id=assembly_id_int,
+                    import_id=import_id,
+                    batch_index=batch_index,
+                    base_rows=batch,
                 )
         with get_db() as session:
             return PostgresVariantStore(session).finalize(
-                release_id=release_id_int, assembly_id=assembly_id_int,
-                import_id=import_id, expected_rows=total,
+                release_id=release_id_int,
+                assembly_id=assembly_id_int,
+                import_id=import_id,
+                expected_rows=total,
             )
     except Exception:
         with get_db() as session:
-            session.execute(text(
-                "SELECT status FROM import_manifests WHERE import_id = :import_id FOR UPDATE"
-            ), {"import_id": import_id})
+            session.execute(
+                text("SELECT status FROM import_manifests WHERE import_id = :import_id FOR UPDATE"),
+                {"import_id": import_id},
+            )
             current = get_manifest(session, import_id)
             # A parallel identical retry may already have committed publication;
             # never downgrade its successful manifest because this delivery failed.
@@ -720,22 +738,19 @@ def _iter_vcf_base_rows(
             zygosity = "unknown"
             try:
                 gt_types = variant.gt_types
-                if (
-                    gt_types is not None
-                    and 0 <= mutant_sample_idx < len(gt_types)
-                ):
+                if gt_types is not None and 0 <= mutant_sample_idx < len(gt_types):
                     zygosity = determine_zygosity(int(gt_types[mutant_sample_idx]))
             except Exception:
                 pass
             try:
                 af_val = variant.INFO.get("AF")
                 af = float(af_val) if af_val is not None else 0.0
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 af = 0.0
             try:
                 dp_val = variant.INFO.get("DP")
                 dp = int(dp_val) if dp_val is not None else 0
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 dp = 0
             rs_id = variant.ID if variant.ID else ""
             for alt in alts:
@@ -840,9 +855,7 @@ def _import_vcf_via_protocol(
             total = 0
             batch: list[tuple] = []
             batch_index = 0
-            for row in _iter_vcf_base_rows(
-                local_vcf_path, release_id, assembly_key, file_key
-            ):
+            for row in _iter_vcf_base_rows(local_vcf_path, release_id, assembly_key, file_key):
                 batch.append(row)
                 total += 1
                 if len(batch) >= batch_size:
@@ -982,12 +995,18 @@ def import_mutant_lines(
 
 
 @celery_app.task(name="soymutdb_worker.tasks.ingest.run_import_adapter", queue="ingest")
-def run_import_adapter(import_task_id: int, data_set_id: int, kind: str,
-                       release_id: str, file_key: str, assembly: str = "",
-                       module_key: str | None = None,
-                       schema_version: int | None = None,
-                       checksum: str | None = None,
-                       filename: str | None = None) -> dict[str, Any]:
+def run_import_adapter(
+    import_task_id: int,
+    data_set_id: int,
+    kind: str,
+    release_id: str,
+    file_key: str,
+    assembly: str = "",
+    module_key: str | None = None,
+    schema_version: int | None = None,
+    checksum: str | None = None,
+    filename: str | None = None,
+) -> dict[str, Any]:
     with import_execution_guard(import_task_id) as should_run:
         if not should_run:
             return {

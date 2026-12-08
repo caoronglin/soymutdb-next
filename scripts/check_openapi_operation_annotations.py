@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Pin operation description prose and deprecated flags to a literal fixed point.
 
 Both ``openapi.json`` and ``src/generated/openapi.d.ts`` are exports of
@@ -112,10 +111,10 @@ METHODS = frozenset(
 # (393/104 -> 397/105). The deprecated flag count is unchanged: nothing was
 # dropped, every door moved up.
 _ANNOTATION_DIGEST = (
-    "9a3b67f4fdf289b5741ede1ee66ccbb3851d0c303d1231973910ed62dd5bbbeb"
+    "1731d18b0bdc8a976c2c5dfddbd9e2e8037ae008f15c3e231638104bb06a6ce1"
 )
-_EXPECTED_OPERATION_COUNT = 308
-_EXPECTED_DESCRIPTION_COUNT = 221
+_EXPECTED_OPERATION_COUNT = 309
+_EXPECTED_DESCRIPTION_COUNT = 222
 _EXPECTED_DEPRECATED_COUNT = 2
 
 # Independent fixed point for the generated continuation prose. sha256 of
@@ -125,9 +124,9 @@ _EXPECTED_DEPRECATED_COUNT = 2
 # under guard. Regenerate after an intentional, reviewed regenerate and update
 # in the same commit as both artifacts, with a reason.
 _CONTINUATION_DIGEST = (
-    "224b930c5fc0d29539fae703b34230d44ac6721b1492f70e503ff9065a3e813b"
+    "f8f1a33fcdef9264e819bb61fdc7c16724050a3e259f8dc59eb2d0237d82898b"
 )
-_EXPECTED_CONTINUATION_LINES = 397
+_EXPECTED_CONTINUATION_LINES = 400
 _EXPECTED_CONTINUATION_PATHS = 105
 _CONTINUATION_LINE = re.compile(r"^\*\s{4,}(\S.*)$")
 
@@ -203,7 +202,7 @@ def _generated_doc_blocks(
         if inline:
             doc.append("* " + inline.group(1))
             continue
-        if stripped.startswith("*") or stripped.startswith("/**"):
+        if stripped.startswith(("*", "/**")):
             doc.append(stripped)
             continue
         match = OP_REF.match(line)
@@ -213,9 +212,10 @@ def _generated_doc_blocks(
             continue
         if (
             stripped.endswith("?: never;")
-            or stripped.startswith("parameters:")
+            or stripped.startswith(
+                ("parameters:", "query?:", "header?:", "path?:", "cookie?:")
+            )
             or stripped in ("{", "};")
-            or stripped.startswith(("query?:", "header?:", "path?:", "cookie?:"))
         ):
             continue
         doc = []
@@ -363,7 +363,7 @@ def failures(
 
     rendered = _generated_annotations(document, generated)
     for row in sorted(rows):
-        method, path, operation_id, description, is_deprecated = row
+        method, path, _operation_id, description, is_deprecated = row
         key = (method, path)
         if key not in rendered:
             continue
@@ -457,9 +457,16 @@ def check() -> list[str]:
 
 
 def self_test() -> int:
-    document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
-    generated = GENERATED.read_text(encoding="utf-8")
-    smoke = SMOKE.read_text(encoding="utf-8")
+    try:
+        document = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+        generated = GENERATED.read_text(encoding="utf-8")
+        smoke = SMOKE.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        print(f"FAIL self-test: could not read committed bytes: {exc}")
+        return 1
+    if not isinstance(document, dict):
+        print("FAIL self-test: snapshot must be a JSON object")
+        return 1
     clean = failures(document, generated, smoke)
     if clean:
         print(f"FAIL self-test: clean tree drifts: {clean}")

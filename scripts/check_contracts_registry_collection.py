@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Pin the contracts-layer registry to suites pytest can actually collect.
 
 ``scripts/smoke.sh`` hands a literal array of paths to pytest. A path that
@@ -423,10 +422,12 @@ def gating_pytest_errors(smoke: str) -> list[str]:
     if len(matches) == 1:
         return []
     return [
-        "the gating pytest invocation in scripts/smoke.sh (smoke_contracts) "
-        f"is not exactly one bare statement (found {len(matches)}): a trailing "
-        "-k/--deselect, redirection, `|| true` or a deleted line drops "
-        "registered suites while the layer still prints SMOKE PASS"
+        (
+            "the gating pytest invocation in scripts/smoke.sh (smoke_contracts) "
+            f"is not exactly one bare statement (found {len(matches)}): a trailing "
+            "-k/--deselect, redirection, `|| true` or a deleted line drops "
+            "registered suites while the layer still prints SMOKE PASS"
+        )
     ]
 
 
@@ -502,14 +503,18 @@ def ci_wiring_errors(ci_body: str) -> list[str]:
     hits = [line for line in lines if CI_SELF_TEST.match(line)]
     if not hits:
         return [
-            f"{GUARD_NAME} --self-test is not wired as a standalone statement "
-            "in scripts/ci-job-steps.sh (smoke_contracts_run): a chained, piped, "
-            "redirected, wrapped or commented-out call never gates the layer"
+            (
+                f"{GUARD_NAME} --self-test is not wired as a standalone statement "
+                "in scripts/ci-job-steps.sh (smoke_contracts_run): a chained, piped, "
+                "redirected, wrapped or commented-out call never gates the layer"
+            )
         ]
     if len(hits) > 1:
         return [
-            f"{GUARD_NAME} --self-test is wired {len(hits)} times in "
-            "scripts/ci-job-steps.sh (smoke_contracts_run)"
+            (
+                f"{GUARD_NAME} --self-test is wired {len(hits)} times in "
+                "scripts/ci-job-steps.sh (smoke_contracts_run)"
+            )
         ]
 
     # Nesting: a line written inside a compound command (`foo() {`,
@@ -535,9 +540,11 @@ def ci_wiring_errors(ci_body: str) -> list[str]:
     )
     if nested:
         return [
-            f"{GUARD_NAME} --self-test is nested inside a compound command in "
-            "scripts/ci-job-steps.sh (smoke_contracts_run), so its exit status "
-            "never reaches the pipeline"
+            (
+                f"{GUARD_NAME} --self-test is nested inside a compound command in "
+                "scripts/ci-job-steps.sh (smoke_contracts_run), so its exit status "
+                "never reaches the pipeline"
+            )
         ]
 
     layer = CI_LAYER_CALL.search(ci_body)
@@ -547,22 +554,28 @@ def ci_wiring_errors(ci_body: str) -> list[str]:
         # assertion; skipping it would leave the gate "present" while the layer
         # it is supposed to precede no longer exists in this function.
         return [
-            f"{GUARD_NAME} --self-test must run before the contracts layer in "
-            "scripts/ci-job-steps.sh (smoke_contracts_run), but the "
-            "'bash .../smoke.sh' call is missing"
+            (
+                f"{GUARD_NAME} --self-test must run before the contracts layer in "
+                "scripts/ci-job-steps.sh (smoke_contracts_run), but the "
+                "'bash .../smoke.sh' call is missing"
+            )
         ]
     layer_lines = [line for line in lines if CI_LAYER_BARE.match(line)]
     if not layer_lines:
         return [
-            "the contracts layer call in scripts/ci-job-steps.sh "
-            "(smoke_contracts_run) is not a standalone statement: a trailing "
-            "operator, pipe, redirection or comment swallows a failing layer's "
-            "exit status and turns SMOKE FAIL into a green CI stage"
+            (
+                "the contracts layer call in scripts/ci-job-steps.sh "
+                "(smoke_contracts_run) is not a standalone statement: a trailing "
+                "operator, pipe, redirection or comment swallows a failing layer's "
+                "exit status and turns SMOKE FAIL into a green CI stage"
+            )
         ]
     if ci_body.index(hits[0]) > layer.start():
         return [
-            f"{GUARD_NAME} --self-test runs after the contracts layer in "
-            "scripts/ci-job-steps.sh (must gate it beforehand)"
+            (
+                f"{GUARD_NAME} --self-test runs after the contracts layer in "
+                "scripts/ci-job-steps.sh (must gate it beforehand)"
+            )
         ]
     return []
 
@@ -1003,7 +1016,7 @@ def self_test() -> int:
     )
     fresh = wiring_errors(smoke7, mutant7, ci_steps)
     report(
-        bool(fresh) and any("is wired but not pinned" in f for f in fresh),
+        len(fresh) > 0 and any("wired but not pinned" in f for f in fresh),
         "PASS self-test: a new guard call outside the floor is caught",
         f"FAIL self-test: a new guard call outside the floor was accepted: {fresh}",
     )

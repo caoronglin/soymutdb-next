@@ -201,7 +201,7 @@ function NewsListNode({ node }: { node: PageComponentNode }) {
   });
 
   if (news.isPending) return <Skeleton active paragraph={{ rows: 4 }} />;
-  if (news.isError) return <Alert type="warning" showIcon message={t("pageBuilder.newsUnavailable")} />;
+  if (news.isError) return <Alert type="warning" showIcon title={t("pageBuilder.newsUnavailable")} />;
   const items = news.data?.items ?? [];
   if (items.length === 0) return <Empty description={t("pageBuilder.noNews")} />;
 
@@ -348,7 +348,7 @@ function AssemblySelectNode({ node }: { node: PageComponentNode }) {
 
   if (assemblies.isPending) return <Skeleton.Input active />;
   if (assemblies.isError) {
-    return <Alert type="warning" showIcon message={t("pageBuilder.assembliesUnavailable")} />;
+    return <Alert type="warning" showIcon title={t("pageBuilder.assembliesUnavailable")} />;
   }
 
   return (
@@ -512,7 +512,7 @@ function NoticeNode({ node }: { node: PageComponentNode }) {
   const type = (NOTICE_TYPES.has(kind) ? kind : "info") as "info" | "warning" | "success" | "error";
   const content = asString(node.props.content);
   if (!content) return null;
-  return <Alert type={type} showIcon message={content} />;
+  return <Alert type={type} showIcon title={content} />;
 }
 
 function TabsNode({ node }: { node: PageComponentNode }) {
@@ -602,7 +602,7 @@ function OntologyGraphNode({ node }: { node: PageComponentNode }) {
   if (!ontology || !iri) return null;
   if (graph.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
   if (graph.isError) {
-    return <Alert type="warning" showIcon message={t("pageBuilder.graphUnavailable")} />;
+    return <Alert type="warning" showIcon title={t("pageBuilder.graphUnavailable")} />;
   }
   return <GraphSvg graph={graph.data} />;
 }

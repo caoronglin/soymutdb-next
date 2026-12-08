@@ -13,6 +13,10 @@ uploading → validating → ingesting → ready → published → rolled_back
                          ↘ failed（可重试）
 ```
 
+这是导入任务在 `import_status_enum` 中的**持久化词表**，也是 Admin 控制台、API 响应与 worker
+状态写入共同使用的词表：控制台的徽标、进度判断与看板统计都按这些值读取，不再使用
+`queued`/`running`/`completed`/`cancelled` 这套旧拼写。
+
 校验失败不得 ingest；失败任务保留错误详情和进度。上传、校验、入库、审批、发布和回滚均写审计。
 
 ## 七类导入
@@ -21,7 +25,7 @@ uploading → validating → ingesting → ready → published → rolled_back
 |---|---|---|
 | FASTA | 完整性、assembly、染色体命名、checksum | assembly/chromosome 与索引对象 |
 | GFF3 | 语法、ID/Parent、与 FASTA 一致 | genes、transcripts、exons、aliases |
-| VCF | header、样本、坐标、Release/assembly | ClickHouse `variant_facts`，Replacing 去重 |
+| VCF | header、样本、坐标、Release/assembly | PostgreSQL `variant_facts`，按 assembly/release 作用域去重 |
 | BLAST DB | 蛋白 FASTA、`diamond makedb` 的 `.dmnd` 产物 | 派生索引并登记 `blast_databases`（`db_type=prot`） |
 | Seed | 请求字段、物种/品系、库存引用 | seed 请求与库存表 |
 | Expression | 样本、组织、量纲、重复键 | expression 表，冲突去重 |
@@ -141,15 +145,27 @@ GROUP BY s.id ORDER BY s.id;"
 
 ## Release 组装、发布与回滚
 
-1. 创建 draft Release，指定 name、assembly 和理由。
-2. 组合七类数据集，确认全部为 `ready`，生成包含版本、来源、工具、checksum 和引用的 manifest。
-3. 确认 BLAST/JBrowse/下载对象可用且无失败任务，进入 ready。
-4. 单管理员确认理由；事务内切换 PostgreSQL `active_release` 指针并写 release/audit。
-5. 提交后触发 JBrowse bundle 构建和 smoke；门户搜索、API、JBrowse、BLAST、下载使用同一 active release。
+管理后台 `/releases` 已接通完整生命周期操作：
+
+1. 创建 draft Release：从 `GET /api/v1/admin/releases/datasets?status=ready&page=1&page_size=50`
+   分页选择已就绪且尚未分配的数据集，填写版本、名称和 assembly，调用
+   `POST /api/v1/admin/releases`。已分配数据集在 UI 禁用，API 也拒绝重复绑定。
+2. 校验：对 draft 调用 `POST /api/v1/admin/releases/{id}/validate`。
+3. 记录就绪证据：对 validated 版本填写 JSON manifest，并确认 JBrowse、BLAST、下载和 API 四项就绪，
+   调用 `POST /api/v1/admin/releases/{id}/ready`。`provenance` 必须由操作者填写真实的 CI/审批来源；
+   Admin 不再提交占位 provenance。取消对话框会清空四项 readiness，避免把上次勾选当作本次证据。
+4. 发布：对 ready 版本填写理由并确认，调用 `POST /api/v1/admin/releases/{id}/publish`。
+5. 回滚：对当前 active 的 published 版本填写理由，调用
+   `POST /api/v1/admin/releases/{id}/rollback`。
 
 状态为 `draft → validated → ready → published → rolled_back`。发布加行锁阻止并发切换；任一组件未 ready
-不得发布。回滚切回上一 active release，记录 `rolled_back_at`、理由和审计。ClickHouse schema 迁移可能
-不可逆；遇到此类故障停止自动回滚，转人工恢复并使用完整备份。
+不得发布。回滚切回上一 active release，记录 `rolled_back_at`、理由和审计。遇到不可逆的 schema 变更时
+停止自动回滚，转人工恢复并使用完整备份。
+
+非 administrator 控制台用户使用公开 Release 读取视图，只能看到 published 版本；创建和生命周期写操作
+仍仅 administrator 可执行。active pointer 读取失败会显示警告并禁用回滚，不会伪装成“没有活跃版本”。
+
+生命周期写操作仅 administrator 可执行，UI 隐藏不等于授权：API 仍逐请求校验角色并写审计。
 
 ## 静态发布（不可变多目标）
 
@@ -157,16 +173,35 @@ Release 就绪后，静态门户可发布到三目标之一（`local` / `github_
 不可变制品 + 目标状态记录，状态 `requested → building → validating → deploying → published`，失败进入
 `failed`，被更新请求覆盖进入 `superseded`，发布后可 `rolled_back`。
 
-1. 在 Admin 发布面板选择目标并发起请求（`POST /api/v1/admin/publication/request`），传入 `release_id`
-   与可选 `page_definition_version`；服务端分配目标作用域单调 `publication_id` 并派发构建任务。
+1. 在 Admin `/publication` 面板选择已配置目标、已发布 Release 与不可变构建制品 URL，发起请求
+   （`POST /api/v1/admin/publication/request`）。`page_definition_version` 可选，但填写时必须为正整数；
+   制品 URL 必须以 `http(s)://` 或 `file://` 开头。服务端分配目标作用域单调 `publication_id` 并派发构建任务。
 2. worker 生成全新制品树 `dist/releases/<release-id>/<digest>/`，写 `manifest.json`（逐文件 SHA-256），
    校验摘要与静态树（`validate-static-tree.ts`）后调用目标适配器 stage → verify → promote。
 3. 晋升前校验该 `publication_id` 是否仍是目标最新请求；过期则标记 `superseded`，绝不覆盖新指针。
-4. 回滚 `POST /api/v1/admin/publication/{id}/rollback` 恢复上一条已发布制品（按 `remote_id` 与不可变 artifact）。
+4. 发布历史通过 `GET /api/v1/admin/publication` 展示；详情调用
+   `GET /api/v1/admin/publication/{id}`，显示 manifest 摘要、输入制品、输出制品、远端部署与错误证据。
+   进行中的请求每 5 秒刷新。
+5. 对当前**在线**的已发布记录点击回滚并填写理由，调用
+   `POST /api/v1/admin/publication/{id}/rollback`。API 在同一事务写审计、outbox 和
+   `evidence.rollback.status=requested`，但当前行仍保持 `published`；重复请求被拒绝，
+   回滚进行中也不能发起新发布。UI 显示在线标记与回滚状态，并每 5 秒刷新待处理回滚。
+6. worker 领取 `static_publish_rollback_requested` 后锁定目标 lease 与在线行，核对 previous 同目标、
+   已发布且具备 `remote_id`/manifest digest，再调用 adapter。只有 adapter 确认恢复后才把当前行改为
+   `rolled_back`、把 live pointer 移到 previous，并写完成审计。失败保留当前在线部署和指针，
+   写 `evidence.rollback.status=failed` 与失败审计。
 
-失败/陈旧发布不改变当前发布指针；发布与回滚写结构化审计。凭据只从 env 读取，不落库、不进 API 响应。
-GitHub Pages 目标借助 `.github/workflows/pages.yml` 的 `workflow_dispatch`（输入 `publication_id` /
-`artifact_url` / `manifest_digest`）完成下载→摘要校验→烟雾→单次提交→更新 ref。
+失败/陈旧发布不改变当前发布指针；发布、回滚请求、回滚完成和回滚失败均写结构化审计。凭据只从 env
+读取，不落库、不进 API 响应。GitHub Pages 目标借助 `.github/workflows/pages.yml` 的
+`workflow_dispatch`（输入 `publication_id` / `artifact_url` / `manifest_digest`）完成下载→摘要校验→
+烟雾→单次提交→更新 ref；配置判定要求 token、repo 和
+`SOYMUTDB_GITHUB_PAGES_ARTIFACT_URL_TEMPLATE` 同时存在。
+
+Local adapter 会校验恢复目标位于发布根目录内、manifest digest 与逐文件摘要均匹配，再原子切换
+`current` 符号链接。`GET /api/v1/admin/publication/targets` 显式暴露 `supports_rollback`
+（`local=true`、`github_pages=false`、`cloudflare_pages=false`）：GitHub Pages / Cloudflare Pages
+adapter 尚未实现真实远端指针恢复，因此 API 与 Admin 在受理前即显式拒绝不支持回滚的目标
+（worker 侧如直接执行亦失败，**不会返回旧 `remote_id` 伪装成功**）。远端运维级回滚仍需在对应部署单独实现和验收。
 
 ## 备份、恢复与验证
 
@@ -180,8 +215,8 @@ TARGET=drill bash deploy/scripts/restore.sh /opt/soymutdb/backups/<backup>.tar.g
 bash deploy/scripts/verify-restore.sh /opt/soymutdb/backups/<backup>.tar.gz
 ```
 
-恢复顺序为 PostgreSQL → ClickHouse → S3；S3 按 manifest 动态恢复，`gwas` 使用 overwrite/remove。Redis
-为可重建状态，不作为权威备份。验证未全部通过前不得宣布恢复完成。
+恢复顺序为 PostgreSQL → MinIO/S3；Redis 为可重建状态，不作为权威备份。ClickHouse 只作为历史迁移来源，
+不属于默认运行时恢复链路。验证未全部通过前不得宣布恢复完成。
 
 ## 升级与故障排查
 

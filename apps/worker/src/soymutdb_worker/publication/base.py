@@ -65,7 +65,7 @@ class PublicationAdapter(Protocol):
         """Atomically promote the staged deployment; return remote id."""
         ...
 
-    def rollback(self, remote_id: str) -> str:
+    def rollback(self, remote_id: str, manifest_digest: str | None = None) -> str:
         """Restore a previously verified deployment; return new remote id."""
         ...
 
@@ -83,7 +83,7 @@ def manifest_digest_of_file(manifest_path: Path) -> str:
         parsed = json.loads(raw.decode("utf-8"))
         parsed.pop("generated_at", None)
         canonical = json.dumps(parsed, sort_keys=True, separators=(",", ":"))
-    except (ValueError, UnicodeDecodeError):
+    except ValueError, UnicodeDecodeError:
         canonical = raw.decode("utf-8", "replace")
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -100,9 +100,7 @@ def verify_manifest(artifact: Path, expected_digest: str) -> ValidationEvidence:
     """Verify the artifact's manifest digest and per-file content hashes."""
     manifest_path = artifact / MANIFEST_NAME
     if not manifest_path.is_file():
-        return ValidationEvidence(
-            ok=False, digest_verified=False, error="missing manifest.json"
-        )
+        return ValidationEvidence(ok=False, digest_verified=False, error="missing manifest.json")
     actual = manifest_digest_of_file(manifest_path)
     digest_ok = actual == expected_digest
     detail: dict = {"digest": actual}
@@ -127,7 +125,7 @@ def verify_manifest(artifact: Path, expected_digest: str) -> ValidationEvidence:
                 error=f"integrity failure: {len(missing)} missing, {len(mismatched)} mismatched",
                 detail=detail,
             )
-    except (ValueError, OSError):
+    except ValueError, OSError:
         detail["parse_error"] = True
         return ValidationEvidence(ok=False, digest_verified=digest_ok, detail=detail)
     return ValidationEvidence(ok=digest_ok, digest_verified=digest_ok, detail=detail)

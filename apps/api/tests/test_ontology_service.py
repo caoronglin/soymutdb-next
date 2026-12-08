@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+
 from app.core.exceptions import ServiceUnavailableError, ValidationError
 from app.services import ontology_service
 from app.services.ontology_service import search_ontology
@@ -230,6 +231,25 @@ async def test_relationship_graph_rejects_chunked_upstream_body_over_byte_limit(
         await ontology_service.get_relationship_graph(
             ontology="go",
             iri=root,
+            max_nodes=1,
+            max_edges=1,
+        )
+
+    assert raised.value.details == {"reason": "upstream_error"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [b"not-json", b"[]", b"null"])
+async def test_relationship_graph_rejects_malformed_or_non_object_json(
+    monkeypatch, body: bytes
+) -> None:
+    client = _Client(_Response(None, chunks=[body]))
+    monkeypatch.setattr(ontology_service.httpx, "AsyncClient", lambda *a, **k: client)
+
+    with pytest.raises(ServiceUnavailableError) as raised:
+        await ontology_service.get_relationship_graph(
+            ontology="go",
+            iri="http://example.test/ROOT",
             max_nodes=1,
             max_edges=1,
         )

@@ -197,9 +197,8 @@ async def start_multipart_upload(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_admin(current_user)
-    if (
-        body.type == "module_tsv"
-        and not await FeatureFlagService.is_enabled(db, "imports.local_upload")
+    if body.type == "module_tsv" and not await FeatureFlagService.is_enabled(
+        db, "imports.local_upload"
     ):
         raise ValidationError("Local module uploads are currently disabled")
     data_set_id = body.data_set_id or 1
@@ -269,9 +268,9 @@ async def create_import(
     await _require_import_type_enabled(db, body.type)
 
     if body.type == "module_tsv":
-        if body.filename.lower().endswith(
-            ".xlsx"
-        ) and not await FeatureFlagService.is_enabled(db, "imports.module_xlsx"):
+        if body.filename.lower().endswith(".xlsx") and not await FeatureFlagService.is_enabled(
+            db, "imports.module_xlsx"
+        ):
             raise ValidationError("XLSX module imports are currently disabled")
         if not body.module_key:
             raise ValidationError("module_key is required for module_tsv imports")
@@ -295,9 +294,7 @@ async def create_import(
     # Expression and homolog facts are assembly-scoped: an accession alone is
     # ambiguous across v4/v5, so the writer refuses to guess. Fail the request
     # here with a clear 422 instead of queueing a worker that must fail closed.
-    if body.type in {"expression_csv", "homolog_csv"} and not (
-        body.assembly or ""
-    ).strip():
+    if body.type in {"expression_csv", "homolog_csv"} and not (body.assembly or "").strip():
         raise ValidationError(f"assembly is required for {body.type} imports")
 
     task = await create_import_command(
@@ -343,11 +340,19 @@ async def delete_import(
         raise NotFoundError(f"Import task {import_id} not found")
 
     # Revoke the Celery task if still running.
-    if task.celery_task_id and task.status == ImportTaskStatus.RUNNING.value:
+    if task.celery_task_id and task.status in {
+        ImportTaskStatus.UPLOADING.value,
+        ImportTaskStatus.VALIDATING.value,
+        ImportTaskStatus.INGESTING.value,
+    }:
         get_celery_client().control.revoke(task.celery_task_id, terminate=True)
 
     await log_action(
-        db, current_user.id, "import_cancelled", "import_task", str(import_id),
+        db,
+        current_user.id,
+        "import_cancelled",
+        "import_task",
+        str(import_id),
         old_value={"status": task.status},
         new_value={"status": ImportTaskStatus.FAILED.value},
     )

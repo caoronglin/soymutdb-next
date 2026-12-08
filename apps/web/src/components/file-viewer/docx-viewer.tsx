@@ -75,7 +75,9 @@ export function DocxViewer({ url, maxSize = DEFAULT_MAX_SIZE }: DocxViewerProps)
         }
 
         const mammothModule = await import("mammoth/mammoth.browser");
-        // CJS interop — the browserify bundle exposes functions on module.exports.
+        // SAFETY: the browserify bundle is CommonJS and exposes
+        // `convertToHtml` on module.exports, while the ESM typings describe a
+        // default export; the resolved module really does carry that function.
         const mammoth = (mammothModule as unknown as {
           convertToHtml: (o: { arrayBuffer: ArrayBuffer }) => Promise<{ value: string }>;
         }).convertToHtml;

@@ -102,6 +102,4 @@ async def seed_inventory(
     db: AsyncSession = Depends(get_db),
 ) -> AdminSeedInventoryResponse:
     rows, total = await service.list_seed_inventory(db)
-    return AdminSeedInventoryResponse(
-        items=[seed_inventory_row(row) for row in rows], total=total
-    )
+    return AdminSeedInventoryResponse(items=[seed_inventory_row(row) for row in rows], total=total)

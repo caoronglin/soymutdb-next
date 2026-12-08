@@ -52,6 +52,8 @@ export * from "./variants";
 export * from "./blast";
 export * from "./mutant-lines";
 export * from "./releases";
+export * from "./release-admin";
+export * from "./static-publications";
 export * from "./search";
 export * from "./stats";
 export * from "./tracks";

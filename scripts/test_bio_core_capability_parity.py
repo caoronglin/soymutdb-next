@@ -52,7 +52,7 @@ def test_guard_self_test_passes(guard: ModuleType) -> None:
         ("INTERVALS_RS", "MAX_HITS: usize = 1000", "MAX_HITS: usize = 1001"),
         ("INTERVALS_RS", "MAX_REGIONS: usize = 1000", "MAX_REGIONS: usize = 1001"),
         ("BINDINGS_RS", '"k_range", (1, 32)', '"k_range", (1, 33)'),
-        ("TRANSLATION_RS", "STANDARD_GENETIC_CODE: u32 = 1", "STANDARD_GENETIC_CODE: u32 = 2"),
+        ("TRANSLATION_RS", "IMPLEMENTED_GENETIC_CODES: &[u32] = &[1, 2, 4, 5, 11]", "IMPLEMENTED_GENETIC_CODES: &[u32] = &[1, 2]"),
         ("BINDINGS_RS", '"coordinate_system_public", "1-based-inclusive"', '"coordinate_system_public", "1-based-closed"'),
         ("SCHEMA_PY", "MAX_INLINE_SEQUENCE = 1_048_576", "MAX_INLINE_SEQUENCE = 1_048_577"),
         ("SCHEMA_PY", "MAX_PATTERN = 256", "MAX_PATTERN = 257"),
@@ -61,7 +61,7 @@ def test_guard_self_test_passes(guard: ModuleType) -> None:
         ("SEQUENCE_RS", "MAX_ALIGNMENT_CELLS: u64 = 10_000_000", "MAX_ALIGNMENT_CELLS: u64 = 10_000_001"),
         ("SCHEMA_PY", "MAX_ALIGNMENT_CELLS = 10_000_000", "MAX_ALIGNMENT_CELLS = 20_000_000"),
         ("SCHEMA_PY", "k_range: tuple[int, int] = (1, 32)", "k_range: tuple[int, int] = (1, 33)"),
-        ("SCHEMA_PY", "lambda: [1]", "lambda: [2]"),
+        ("SCHEMA_PY", "lambda: [1, 2, 4, 5, 11]", "lambda: [1, 2]"),
         ("SCHEMA_PY", 'coordinate_system_internal: str = "0-based-half-open"', 'coordinate_system_internal: str = "0-based-closed"'),
     ],
 )

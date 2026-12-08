@@ -85,7 +85,7 @@ function DatabaseKindCard() {
       <Typography.Paragraph type="secondary">
         {t("admin.siteControl.dbType.description")}
       </Typography.Paragraph>
-      <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
         <Segmented
           block
           value={kind}

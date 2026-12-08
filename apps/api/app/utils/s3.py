@@ -14,17 +14,19 @@ variables, and provides async generators for the FastAPI layer.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import boto3
-from botocore.client import BaseClient
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 from ..core.config import get_settings
 
 _settings = get_settings()
 
 
-def get_s3_client() -> BaseClient:
+def get_s3_client() -> S3Client:
     """Return a configured S3 (or MinIO) client.
 
     Credentials and endpoint are read from ``app.core.config.settings``,
@@ -143,4 +145,4 @@ def list_objects(
     response = s3.list_objects_v2(
         Bucket=bucket, Prefix=prefix, MaxKeys=max_keys
     )
-    return response.get("Contents", [])
+    return [dict(item) for item in response.get("Contents", [])]

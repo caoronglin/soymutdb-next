@@ -37,7 +37,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import date, datetime, time
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel
 from structlog import get_logger
@@ -110,7 +110,9 @@ async def get_or_set[T](
                 logger.debug("cache_decode_failed", key=key)
             else:
                 CACHE_LOOKUPS_TOTAL.labels(cache=name, outcome="hit").inc()
-                return value
+                # SAFETY: the cache round-trips the loader's JSON-compatible T;
+                # json.loads cannot retain its generic type at runtime.
+                return cast(T, value)
     except Exception:
         outcome = "read_error"
         logger.debug("cache_read_failed_fallback_to_db", key=key)

@@ -23,8 +23,12 @@ import hashlib
 import re
 import uuid
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from botocore.exceptions import BotoCoreError, ClientError
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3.type_defs import HeadObjectOutputTypeDef
 
 from ..core.config import get_settings
 from ..core.exceptions import ServiceUnavailableError
@@ -269,7 +273,7 @@ def validate_uploaded_analysis_object(
     *,
     bucket: str | None = None,
     max_size: int = MAX_UPLOAD_SIZE,
-) -> dict[str, object]:
+) -> HeadObjectOutputTypeDef:
     """Fail closed unless an uploaded object matches its signed declaration."""
     try:
         response = get_s3_client().head_object(
@@ -280,7 +284,7 @@ def validate_uploaded_analysis_object(
     except ClientError as exc:
         error = exc.response.get("Error") or {}
         error_code = str(error.get("Code") or "").lower()
-        response_metadata = exc.response.get("ResponseMetadata") or {}
+        response_metadata = dict(exc.response.get("ResponseMetadata") or {})
         http_status = response_metadata.get("HTTPStatusCode")
         if http_status == 404 or error_code in {"404", "nosuchkey", "notfound"}:
             raise ValueError("uploaded object was not found") from exc

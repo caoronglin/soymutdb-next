@@ -49,8 +49,11 @@ FEATURES: Final[dict[str, FeatureDefinition]] = {
     #     SOYMUTDB_ENABLE_VCF_IMPORT). They remain OFF until their acceptance
     #     gates pass in the deployment being enabled; flipping them is an
     #     operational decision, not a missing implementation.
-    #   * blast_db and seed_data still have no writer at all: data_adapters
-    #     raises UnsupportedImportError, so they must stay OFF and rejected.
+    #   * blast_db and seed_data also have durable PostgreSQL writers
+    #     (BlastDbAdapter registers validated FASTA/DMND artifacts in
+    #     blast_databases; SeedDataAdapter upserts seed_inventory on
+    #     uq_seed_inventory_mutant_lot). They remain OFF by default until
+    #     enabled explicitly per deployment.
     #
     # The retired count-only tasks (ingest.import_gff3, ingest.import_mutant_lines)
     # are fail-closed; the adapter path is the only writer. See
@@ -74,10 +77,16 @@ FEATURES: Final[dict[str, FeatureDefinition]] = {
         "Enable VCF variant imports (durable writer exists; gated by SOYMUTDB_ENABLE_VCF_IMPORT).",
     ),
     "imports.blast_db": FeatureDefinition(
-        "imports.blast_db", False, True, "Enable BLAST database imports (writer not yet closed)."
+        "imports.blast_db",
+        False,
+        True,
+        "Enable BLAST database imports (durable blast_databases catalog writer; opt-in).",
     ),
     "imports.seed_data": FeatureDefinition(
-        "imports.seed_data", False, True, "Enable Seed data imports (writer not yet closed)."
+        "imports.seed_data",
+        False,
+        True,
+        "Enable Seed data imports (durable seed_inventory upsert writer; opt-in).",
     ),
     "imports.expression_csv": FeatureDefinition(
         "imports.expression_csv",
@@ -145,9 +154,7 @@ class FeatureFlagService:
     """Read/update registered feature flags within the caller's transaction."""
 
     @staticmethod
-    async def snapshot(
-        db: AsyncSession, *, public_only: bool = False
-    ) -> dict[str, bool]:
+    async def snapshot(db: AsyncSession, *, public_only: bool = False) -> dict[str, bool]:
         definitions = {
             key: definition
             for key, definition in FEATURES.items()
@@ -168,9 +175,7 @@ class FeatureFlagService:
     @staticmethod
     async def is_enabled(db: AsyncSession, key: str) -> bool:
         definition = get_definition(key)
-        row = await db.scalar(
-            select(SystemSetting).where(SystemSetting.key == f"feature.{key}")
-        )
+        row = await db.scalar(select(SystemSetting).where(SystemSetting.key == f"feature.{key}"))
         return parse_feature_value(row.value if row else None, definition.default)
 
     @staticmethod

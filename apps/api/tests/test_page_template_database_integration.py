@@ -87,7 +87,10 @@ async def test_custom_template_crud_persists_in_postgresql(db_session):
 
     await delete_template("field-notes", db_session, admin)
     await db_session.flush()
-    assert await db_session.scalar(select(PageTemplate).where(PageTemplate.key == "field-notes")) is None
+    assert (
+        await db_session.scalar(select(PageTemplate).where(PageTemplate.key == "field-notes"))
+        is None
+    )
 
 
 @pytest.mark.asyncio

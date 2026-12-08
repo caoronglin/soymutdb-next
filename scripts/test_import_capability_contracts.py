@@ -26,6 +26,10 @@ ADAPTERS = ROOT / "apps/worker/src/soymutdb_worker/tasks/data_adapters.py"
 # adding a name here means a human re-read ADR-0005's activation checklist.
 PROTOCOL_GATED_OFF_FLAGS = {"imports.vcf"}
 
+# OFF flags whose durable writers (G01 blast_db, G02 seed_data) are implemented
+# and unit-tested, with default=False retained awaiting production acceptance.
+DEFERRED_ACTIVATION_OFF_FLAGS = {"imports.blast_db", "imports.seed_data"}
+
 
 def _module(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"))
@@ -127,7 +131,12 @@ def test_capability_flags_match_adapter_implementations() -> None:
                 f"{import_type}: {flag} defaults ON but {class_name}.run only raises "
                 "UnsupportedImportError"
             )
-        if not default and status == "writer" and flag not in PROTOCOL_GATED_OFF_FLAGS:
+        if (
+            not default
+            and status == "writer"
+            and flag not in PROTOCOL_GATED_OFF_FLAGS
+            and flag not in DEFERRED_ACTIVATION_OFF_FLAGS
+        ):
             problems.append(
                 f"{import_type}: {flag} defaults OFF but {class_name}.run is a real "
                 "writer; either flip the flag with activation evidence or record the "

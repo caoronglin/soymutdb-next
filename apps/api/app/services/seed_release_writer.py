@@ -89,18 +89,14 @@ async def write_reference_fai(
     present = {
         row[0]
         for row in (
-            await db.execute(
-                select(Chromosome.name).where(Chromosome.assembly_id == assembly_id)
-            )
+            await db.execute(select(Chromosome.name).where(Chromosome.assembly_id == assembly_id))
         ).all()
     }
     missing = sorted(set(rows) - present)
     if missing:
         raise SeedWriteError(f"chromosomes missing from FASTA for .fai: {missing[:5]}")
     for chrom in (
-        await db.execute(
-            select(Chromosome).where(Chromosome.assembly_id == assembly_id)
-        )
+        await db.execute(select(Chromosome).where(Chromosome.assembly_id == assembly_id))
     ).scalars():
         length, offset, line_bases, line_width = rows[chrom.name]
         if chrom.length != length:
@@ -127,9 +123,7 @@ async def write_gff3_annotation(
         row[0]: row[1]
         for row in (
             await db.execute(
-                select(Chromosome.name, Chromosome.id).where(
-                    Chromosome.assembly_id == assembly_id
-                )
+                select(Chromosome.name, Chromosome.id).where(Chromosome.assembly_id == assembly_id)
             )
         ).all()
     }
@@ -215,17 +209,11 @@ async def write_release_bundle(
 ) -> dict[str, Any]:
     """Write one complete release bundle in the caller's transaction."""
     release = await _release(db, release_id, version=version, name=name)
-    if (
-        await db.execute(
-            select(DataSet.id).where(DataSet.release_id == release.id)
-        )
-    ).first():
+    if (await db.execute(select(DataSet.id).where(DataSet.release_id == release.id))).first():
         raise SeedWriteError("release already has data sets; refusing a second seed write")
 
     assembly_name = assembly_meta["name"]
-    if (
-        await db.execute(select(Assembly.id).where(Assembly.name == assembly_name))
-    ).first():
+    if (await db.execute(select(Assembly.id).where(Assembly.name == assembly_name))).first():
         raise SeedWriteError(f"assembly {assembly_name!r} already exists")
     assembly = Assembly(
         name=assembly_name,
@@ -267,9 +255,7 @@ async def write_release_bundle(
         public_id = (line.get("public_id") or "").strip()
         if not public_id:
             raise SeedWriteError("mutant line without public_id; publication requires one")
-        values = {
-            k: v for k, v in line.items() if k not in {"public_id", "release_id"}
-        }
+        values = {k: v for k, v in line.items() if k not in {"public_id", "release_id"}}
         db.add(
             MutantLine(
                 public_id=public_id,

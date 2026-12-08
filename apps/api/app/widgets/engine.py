@@ -17,12 +17,47 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 ALLOWED_TAGS: list[str] = [
-    "div", "span", "p", "a", "h1", "h2", "h3", "h4", "h5", "h6",
-    "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td",
-    "img", "br", "strong", "em", "code", "pre",
-    "section", "article", "header", "footer", "small",
-    "button", "input", "form", "label", "select", "option",
-    "svg", "path", "g", "circle", "rect",
+    "div",
+    "span",
+    "p",
+    "a",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "ul",
+    "ol",
+    "li",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
+    "img",
+    "br",
+    "strong",
+    "em",
+    "code",
+    "pre",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "small",
+    "button",
+    "input",
+    "form",
+    "label",
+    "select",
+    "option",
+    "svg",
+    "path",
+    "g",
+    "circle",
+    "rect",
 ]
 
 ALLOWED_ATTRIBUTES: dict[str, list[str]] = {
@@ -97,10 +132,10 @@ def render_error_fragment(widget_name: str, error_msg: str) -> str:
     return (
         f'<div class="widget widget-error" data-widget="{safe_name}">'
         f'<div class="widget-error-inner">'
-        f'<small>Widget error</small>'
-        f'<p><strong>{safe_name}</strong>: {safe_msg}</p>'
-        f'</div>'
-        f'</div>'
+        f"<small>Widget error</small>"
+        f"<p><strong>{safe_name}</strong>: {safe_msg}</p>"
+        f"</div>"
+        f"</div>"
     )
 
 
@@ -139,14 +174,18 @@ class WidgetEngine:
             template = self.env.get_template(template_path)
             html = template.render(**ctx)
         except TemplateNotFound:
-            logger.warning("widget_template_not_found", template=template_path, widget=widget_name)
+            logger.warning(
+                "widget_template_not_found template=%s widget=%s",
+                template_path,
+                widget_name,
+            )
             return render_error_fragment(widget_name, f"Template not found: {template_path}")
         except Exception as exc:
             logger.warning(
-                "widget_render_error",
-                widget=widget_name,
-                template=template_path,
-                error=str(exc),
+                "widget_render_error widget=%s template=%s error=%s",
+                widget_name,
+                template_path,
+                exc,
             )
             return render_error_fragment(widget_name, str(exc))
 
@@ -156,9 +195,7 @@ class WidgetEngine:
         """List all built-in template names (without .html extension)."""
         if not _TEMPLATES_DIR.is_dir():
             return []
-        return sorted(
-            p.stem for p in _TEMPLATES_DIR.glob("*.html") if p.is_file()
-        )
+        return sorted(p.stem for p in _TEMPLATES_DIR.glob("*.html") if p.is_file())
 
 
 # Singleton instance for convenience

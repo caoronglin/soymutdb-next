@@ -55,10 +55,7 @@ async def iam_overview(
 async def _iam_snapshot(db: AsyncSession):
     users = (await service.list_users(db, page_size=200))[0]
     roles = [role_summary(role, count) for role, count in await service.iam_roles(db)]
-    orgs = [
-        organization_summary(org, count)
-        for org, count in await service.iam_organizations(db)
-    ]
+    orgs = [organization_summary(org, count) for org, count in await service.iam_organizations(db)]
     return users, roles, orgs
 
 
@@ -70,9 +67,7 @@ async def iam_list_users(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
 ) -> AdminUserListResponse:
-    users, total = await service.list_users(
-        db, query=q, role=role, page=page, page_size=page_size
-    )
+    users, total = await service.list_users(db, query=q, role=role, page=page, page_size=page_size)
     return AdminUserListResponse(
         items=[user_summary(user) for user in users],
         total=total,

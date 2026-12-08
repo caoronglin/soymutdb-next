@@ -315,6 +315,7 @@ pnpm dev        # Turbo 并行 dev
 pnpm build      # Turbo 构建
 pnpm lint       # Turbo lint
 pnpm typecheck  # Turbo typecheck
+pnpm check:mvu-architecture # MVU 分层与前后端隔离门禁
 pnpm test       # Turbo test
 pnpm dev:web    # web 开发服务器
 pnpm dev:admin  # admin 开发服务器

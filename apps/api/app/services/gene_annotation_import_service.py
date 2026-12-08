@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TextIO
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.content import Release, ReleaseStatus
@@ -76,14 +76,10 @@ def iter_gene_annotation_tsv(
         raise GeneAnnotationImportError("TSV has duplicate column names")
     missing = sorted(_REQUIRED_COLUMNS - set(normalized_headers))
     if missing:
-        raise GeneAnnotationImportError(
-            f"TSV is missing required columns: {', '.join(missing)}"
-        )
+        raise GeneAnnotationImportError(f"TSV is missing required columns: {', '.join(missing)}")
     unsupported = sorted(set(normalized_headers) - _REQUIRED_COLUMNS - _OPTIONAL_COLUMNS)
     if unsupported:
-        raise GeneAnnotationImportError(
-            f"TSV has unsupported columns: {', '.join(unsupported)}"
-        )
+        raise GeneAnnotationImportError(f"TSV has unsupported columns: {', '.join(unsupported)}")
 
     header_by_original = dict(zip(reader.fieldnames, normalized_headers))
     term_names: dict[str, str] = {}
@@ -228,13 +224,9 @@ async def import_gene_annotation_tsv(
             byteorder="big",
             signed=True,
         )
-        await db.execute(
-            text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key}
-        )
+        await db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
 
-        release = await db.scalar(
-            select(Release).where(Release.id == release_id).with_for_update()
-        )
+        release = await db.scalar(select(Release).where(Release.id == release_id).with_for_update())
         if release is None:
             raise GeneAnnotationImportError(f"release {release_id} does not exist")
         release_status = getattr(release.status, "value", release.status)
@@ -271,9 +263,9 @@ async def import_gene_annotation_tsv(
                 and existing.source_url == url
             ):
                 actual_rows = await db.scalar(
-                    select(func.count()).select_from(GeneAnnotation).where(
-                        GeneAnnotation.annotation_set_id == existing.id
-                    )
+                    select(func.count())
+                    .select_from(GeneAnnotation)
+                    .where(GeneAnnotation.annotation_set_id == existing.id)
                 )
                 if actual_rows != existing.row_count:
                     raise GeneAnnotationImportError(
@@ -334,9 +326,9 @@ async def import_gene_annotation_tsv(
             row_count += len(batch)
 
         actual_rows = await db.scalar(
-            select(func.count()).select_from(GeneAnnotation).where(
-                GeneAnnotation.annotation_set_id == annotation_set.id
-            )
+            select(func.count())
+            .select_from(GeneAnnotation)
+            .where(GeneAnnotation.annotation_set_id == annotation_set.id)
         )
         if actual_rows != row_count:
             raise GeneAnnotationImportError("annotation row_count does not match stored rows")
@@ -375,7 +367,7 @@ async def _insert_batch(
         )
 
     await db.execute(
-        GeneAnnotation.__table__.insert(),
+        insert(GeneAnnotation),
         [
             {
                 "annotation_set_id": annotation_set.id,

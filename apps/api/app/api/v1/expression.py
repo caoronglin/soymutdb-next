@@ -199,12 +199,12 @@ async def list_libraries(
     lib_ids = [lib.id for lib in libraries]
     counts_map: dict[int, int] = {}
     if lib_ids:
-        count_stmt = (
+        data_count_stmt = (
             select(ExpressionData.library_id, func.count())
             .where(ExpressionData.library_id.in_(lib_ids))
             .group_by(ExpressionData.library_id)
         )
-        count_rows = (await db.execute(count_stmt)).all()
+        count_rows = (await db.execute(data_count_stmt)).all()
         counts_map = {lid: int(cnt) for lid, cnt in count_rows}
 
     items = [

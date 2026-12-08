@@ -188,7 +188,7 @@ export const adminGovernanceApi = {
 
   storageOverview: () =>
     http.get<{
-      object_store_reachable: boolean;
+      object_store_reachable: boolean | null;
       object_store_detail: string;
       assets_total: number;
       assets_ready: number;

@@ -158,23 +158,23 @@ export interface BuildRuntime {
 /** Create the jsdom-backed DOM helpers the renderer requires. */
 export function createBuildRuntime(): BuildRuntime {
   const { window } = new JSDOM("");
-  // DOMPurify types its window as a structural subset; the jsdom window
-  // satisfies it at runtime.
+  // SAFETY: DOMPurify types its window as a structural subset; the jsdom
+  // window really does provide every member that subset names, so the
+  // sanitizer runs against the same document the renderer produces.
   const DOMPurify = createDOMPurify(
     window as unknown as Parameters<typeof createDOMPurify>[0],
   );
-  const document = window.document;
 
   const sanitizeHtml = (html: string): string => {
     const sanitized = String(DOMPurify.sanitize(html, SANITIZE_CONFIG as never));
     // Hardening through the DOM, never by string concatenation: it can only
     // add an attribute, never bring back anything the sanitizer removed.
-    const template = document.createElement("template");
-    template.innerHTML = sanitized;
-    template.content.querySelectorAll('a[target="_blank"]').forEach((link) => {
+    // Parsing the already-sanitized string avoids another innerHTML sink.
+    const parsed = new window.DOMParser().parseFromString(sanitized, "text/html");
+    parsed.body.querySelectorAll('a[target="_blank"]').forEach((link) => {
       link.setAttribute("rel", "noopener noreferrer");
     });
-    return template.innerHTML;
+    return parsed.body.innerHTML;
   };
 
   const parser = new window.DOMParser();

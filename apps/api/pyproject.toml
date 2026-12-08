@@ -68,6 +68,13 @@ dev = [
     "httpx2>=2.0.0",
     "ruff>=0.8.0",
     "mypy>=1.13.0",
+    # bleach ships no type information; types-bleach lets the type checker
+    # see `clean()` as returning `str` instead of `Any`.
+    "types-bleach>=6.4.0.20260728",
+    # Official stubs keep S3 response shapes and presigned URL return types
+    # visible to both Pyright and mypy instead of degrading callers to Any.
+    "boto3-stubs[s3]>=1.44.10",
+    "types-openpyxl>=3.1.5.20261122",
 ]
 # Historical ClickHouse migration runs in its separate Python 3.14 image.
 # The native Python 3.15 API does not install a ClickHouse driver.
@@ -90,10 +97,16 @@ select = ["E", "F", "I", "W", "UP"]
 python_version = "3.15"
 warn_return_any = true
 warn_unused_configs = true
+mypy_path = "type-stubs"
 
-# openpyxl publishes no type information and no stub package exists, so the
-# audit-log XLSX export cannot be checked through it. The module is imported at
-# function scope, so this only relaxes the one import.
+# Runtime dependencies that ship no type information and have no stub package:
+# celery (task decorators) and scipy (the expression-pattern clustering).
+# S3, OpenPyXL, bleach and the optional ClickHouse surface use official or
+# narrowly scoped local stubs instead of being widened to Any here.
 [[tool.mypy.overrides]]
-module = ["openpyxl", "openpyxl.*", "openpyxl.styles"]
+module = [
+    "celery",
+    "scipy",
+    "scipy.*",
+]
 ignore_missing_imports = true

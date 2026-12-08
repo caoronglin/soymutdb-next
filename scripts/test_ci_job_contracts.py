@@ -1476,8 +1476,8 @@ class DeliveryArchitectureTests(unittest.TestCase):
                 "import soymutdb_bio_core as c\n", encoding="utf-8",
             )
 
-            checker.ROOT = root
-            checker.CRATE = root / "packages" / "bio-core"
+            checker.__dict__["ROOT"] = root
+            checker.__dict__["CRATE"] = root / "packages" / "bio-core"
 
             # Baseline: no dangling citations anywhere -> --static green.
             self.assertEqual(checker.check_static(), 0, "synthetic tree must be clean")
@@ -1962,11 +1962,14 @@ class DeliveryArchitectureTests(unittest.TestCase):
         # The one license outside the allow-list is granted to exactly one
         # crate; a wholesale swap to an allow-listed SPDX id is invisible to
         # the crate/allow pair check above if the pair itself is edited.
+        exception_crates: list[str] = []
+        for entry in exceptions or []:
+            if isinstance(entry, dict):
+                crate = entry.get("crate")
+                if isinstance(crate, str):
+                    exception_crates.append(crate)
         self.assertEqual(
-            sorted(
-                entry.get("crate") for entry in (exceptions or [])
-                if isinstance(entry, dict)
-            ),
+            sorted(exception_crates),
             ["ryu@1.0.23", "unicode-ident"],
         )
         self.assertEqual(
@@ -5686,6 +5689,32 @@ def test_worker_native_suite_urls_are_exported_by_the_resolver() -> None:
     # instead of at collection time.
     assert "postgresql+psycopg2://" in resolver, (
         "the worker suite URL must use the synchronous psycopg2 driver"
+    )
+
+
+def test_api_migration_suite_url_is_exported_by_the_resolver() -> None:
+    """The API migration/privacy suites must run, not skip on a missing URL.
+
+    The shared backend gate already supplies a disposable PostgreSQL through
+    ``SOYMUTDB_TEST_DATABASE_URL``. The API's isolated-schema migration tests
+    read a separate variable; if the resolver does not derive it, release,
+    comparative and native-visibility regressions silently skip while the job
+    stays green.
+    """
+    root = Path(__file__).resolve().parents[1]
+    resolver = (root / "scripts/with-postgres-service.sh").read_text(encoding="utf-8")
+    variable = "SOYMUTDB_PG_MIGRATION_TEST_DATABASE_URL"
+    assert f"printf '{variable}=%s\\n'" in resolver, (
+        f"{variable} must be part of the resolver's exported KEY=VALUE lines"
+    )
+    assert f"export {variable}" in resolver, (
+        f"{variable} must be exported by the resolver, not only printed"
+    )
+    assert "export_api_migration_url" in resolver, (
+        "the resolver must derive the API migration URL from its test database"
+    )
+    assert "export SOYMUTDB_RUN_POSTGRES_INTEGRATION=1" in resolver, (
+        "the resolver's scoped `--` mode must export the integration flag too"
     )
 
 

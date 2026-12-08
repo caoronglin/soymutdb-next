@@ -61,9 +61,7 @@ async def list_releases(
     return [ReleaseResponse.model_validate(item) for item in payload]
 
 
-async def _load_releases(
-    db: AsyncSession, status: ReleaseStatus | None
-) -> list[dict]:
+async def _load_releases(db: AsyncSession, status: ReleaseStatus | None) -> list[dict]:
     """Fetch release rows as JSON payloads (loader for the Redis cache)."""
     stmt = select(Release).order_by(Release.published_at.desc())
     if status is not None:
@@ -130,7 +128,9 @@ def _to_response(r: Release) -> ReleaseResponse:
         variant_count=r.variant_count,
         gene_count=r.gene_count,
         mutant_line_count=r.mutant_line_count,
-        status=r.status,
+        # The column stores the enum's value; the response contract states the
+        # enum, so the conversion is explicit here.
+        status=ReleaseStatus(r.status),
         published_at=r.published_at,
         created_at=r.created_at,
         updated_at=r.updated_at,

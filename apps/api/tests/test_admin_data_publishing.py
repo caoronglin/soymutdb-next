@@ -6,11 +6,13 @@ from pydantic import ValidationError as PydanticValidationError
 
 
 def test_multipart_sha256_must_be_a_64_character_hex_digest():
-    from app.schemas.data_publishing import MultipartCompleteRequest
+    from app.schemas.data_publishing import MultipartCompleteRequest, MultipartPart
 
     with pytest.raises(ValueError):
         MultipartCompleteRequest(
-            object_key="data/1/x.vcf", parts=[{"part_number": 1, "etag": "e1"}], sha256="bad"
+            object_key="data/1/x.vcf",
+            parts=[MultipartPart(part_number=1, etag="e1")],
+            sha256="bad",
         )
 
 
@@ -113,7 +115,7 @@ def test_release_actions_require_explicit_confirmation_and_reason():
     from app.schemas.data_publishing import ReleaseActionRequest
 
     with pytest.raises(ValueError):
-        ReleaseActionRequest(confirm=False, reason="approved")
+        ReleaseActionRequest.model_validate({"confirm": False, "reason": "approved"})
     with pytest.raises(ValueError):
         ReleaseActionRequest(confirm=True, reason="")
 
@@ -158,6 +160,34 @@ def test_module_import_request_preserves_a_frozen_import_draft_id():
     )
 
     assert request.import_draft_id == draft_id
+
+
+@pytest.mark.asyncio
+async def test_release_create_rejects_an_already_assigned_dataset(db_session, monkeypatch):
+    from types import SimpleNamespace
+    from typing import cast
+
+    from app.api.v1 import admin as admin_api
+    from app.core.exceptions import ConflictError
+    from app.models.auth import User
+    from app.models.content import Release
+    from app.models.data_publishing import DataSet, ImportStatus, ReleaseDataSet
+    from app.schemas.data_publishing import ReleaseCreateRequest
+
+    monkeypatch.setattr(admin_api, "_require_admin", lambda user: None)
+    release = Release(version="existing-r1", name="Existing release")
+    db_session.add(release)
+    await db_session.flush()
+    dataset = DataSet(type="genes", status=ImportStatus.READY.value, source_objects=[])
+    db_session.add(dataset)
+    await db_session.flush()
+    db_session.add(ReleaseDataSet(release_id=release.id, data_set_id=dataset.id))
+    await db_session.flush()
+
+    body = ReleaseCreateRequest(version="new-r1", name="New release", data_set_ids=[dataset.id])
+    actor = cast(User, SimpleNamespace(id=uuid.uuid4()))
+    with pytest.raises(ConflictError, match="already assigned"):
+        await admin_api.create_release(body, db_session, actor)
 
 
 @pytest.mark.asyncio

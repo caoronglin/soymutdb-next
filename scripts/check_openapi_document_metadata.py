@@ -150,7 +150,7 @@ METHODS = frozenset(
 # were added -- `POST /jobs/sse-ticket` (tag `jobs`) and six
 # `POST /tools/sequence/*` routes (tag `tools`) -- so the assignment set moves
 # 276 -> 283 rows. No operation was removed and none was retagged.
-_OPERATION_TAG_DIGEST = "1c819eb2c1664fee840345d852c876d7a195de151811bd670a1f455a0e899c69"
+_OPERATION_TAG_DIGEST = "5c1f102ee897999b8bf105e3b6d2b5b11a1c39c55896858b30f70550b821b595"
 
 # Independent fixed point for the per-operation tag ORDER. The digest above
 # sorts tags inside each row, so swapping two tags on one operation (same
@@ -164,9 +164,9 @@ _OPERATION_TAG_DIGEST = "1c819eb2c1664fee840345d852c876d7a195de151811bd670a1f455
 # exactly one tag, so the row count moves 278 -> 285. No existing operation's
 # tag sequence changed.
 _OPERATION_TAG_ORDER_DIGEST = (
-    "3037d99d4328fd77c0aa89443479c8a44f280a775f23c3934f04dc4eb3639c80"
+    "bde1bcc0647db2b7ae21cc525d96114a9e57572ac75178dadf766366b8912b3b"
 )
-_EXPECTED_OPERATION_TAG_ROWS = 310
+_EXPECTED_OPERATION_TAG_ROWS = 311
 
 
 def _operation_tag_rows(document: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -443,14 +443,13 @@ def _mutated_wiring_names(main: str) -> list[str]:
 def _uncompilable_wiring(main: str) -> str | None:
     """A clean-FAIL reason if ``create_app`` would not run at all.
 
-    The scope and mutation passes read the AST. ``ast.parse`` and ``symtable``
-    both accept ``__debug__ = 1``; only ``compile()`` rejects it. So a module
-    that cannot even be imported reads GREEN on those passes. ``compile()`` is
-    the authority that matches the runtime, so it is asked directly; anything
-    it rejects is a clean FAIL, not an escaping traceback.
+    Parse the committed bytes first, then ask the compiler to validate that
+    tree. This preserves every compiler check (including control-flow errors
+    that ``ast.parse``/``symtable`` accept) without compiling dynamic source
+    text or executing the module.
     """
     try:
-        compile(main, "<main.py>", "exec")
+        compile(ast.parse(main), "<main.py>", "exec")
     except SyntaxError as exc:
         return f"create_app() would not run: {exc}"
     return None
@@ -654,9 +653,10 @@ def failures(
                 "the locked module-level constant"
             )
         # 3c. Both passes above read the AST. A statement ``ast.parse`` accepts
-        #     but the compiler rejects (``__debug__ = 1``) leaves them silent
+        #     but the compiler rejects (a stray ``break``) leaves them silent
         #     while the module cannot be imported at all -- guard GREEN on bytes
-        #     that could never run. compile() is the authority for "runs".
+        #     that could never run. Compile the parsed tree (never dynamic text)
+        #     to preserve the compiler's full validation without executing it.
         unrunnable = _uncompilable_wiring(main)
         if unrunnable:
             found.append(unrunnable)
@@ -797,6 +797,17 @@ def run() -> list[str]:
     return failures(*_load())
 
 
+def _parse_self_test_json(text: str, label: str) -> dict[str, Any]:
+    """Parse a self-test fixture, failing clearly if the fixture itself rots."""
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"self-test {label} fixture is not valid JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise TypeError(f"self-test {label} fixture must be a JSON object")
+    return document
+
+
 def self_test() -> tuple[list[str], int, int, frozenset[str]]:
     problems: list[str] = []
     base = _load()
@@ -840,14 +851,14 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
 
     def edit_snapshot(fn):
         def mutate(snapshot, generated, golden, main, config, smoke):
-            document = json.loads(snapshot)
+            document = _parse_self_test_json(snapshot, "snapshot")
             fn(document)
             return json.dumps(document, ensure_ascii=False), generated, golden, main, config, smoke
         return mutate
 
     def edit_golden(fn):
         def mutate(snapshot, generated, golden, main, config, smoke):
-            document = json.loads(golden)
+            document = _parse_self_test_json(golden, "golden")
             fn(document)
             return snapshot, generated, json.dumps(document, ensure_ascii=False), main, config, smoke
         return mutate
@@ -877,7 +888,7 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
     def permute_operation_tags(document):
         """Swap two operations' tags: same name multiset, different grouping."""
         first = second = None
-        for path, item in document["paths"].items():
+        for item in document["paths"].values():
             for method, operation in item.items():
                 if method not in METHODS or not isinstance(operation, dict):
                     continue
@@ -886,12 +897,13 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
                     first = operation
                 elif second is None and tags == ["auth"]:
                     second = operation
-        assert first is not None and second is not None
+        if first is None or second is None:
+            raise AssertionError("self-test fixture: health/auth operations not found")
         first["tags"], second["tags"] = second["tags"], first["tags"]
 
     def reorder_operation_tag_order(document):
         """Reverse one operation's tag array: same set, changed published order."""
-        for path, item in document["paths"].items():
+        for item in document["paths"].values():
             for method, operation in item.items():
                 if method not in METHODS or not isinstance(operation, dict):
                     continue
@@ -912,14 +924,14 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
         start = main.index("OPENAPI_DESCRIPTION = \"\"\"") + len("OPENAPI_DESCRIPTION = \"\"\"")
         end = main.index("\"\"\"", start)
         main = main[:start] + "\n" + new + "\n" + main[end:]
-        document = json.loads(snapshot)
+        document = _parse_self_test_json(snapshot, "snapshot")
         document["info"]["description"] = "\n" + new + "\n"
         return json.dumps(document, ensure_ascii=False), generated, golden, main, config, smoke
 
     def golden_edited(snapshot, generated, golden, main, config, smoke):
         # Someone moves the lock to bless a drift without review -> the source
         # and snapshot must then disagree with each other's derived value.
-        document = json.loads(golden)
+        document = _parse_self_test_json(golden, "golden")
         document["version"] = "9.9.9"
         return snapshot, generated, json.dumps(document, ensure_ascii=False), main, config, smoke
 
@@ -992,13 +1004,13 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
         return snapshot, generated, golden, main, config, smoke
 
     def source_wiring_unrunnable(snapshot, generated, golden, main, config, smoke):
-        # ``ast.parse`` and ``symtable`` both accept a stray ``break``; only
-        # ``compile()`` rejects it (``'break' outside loop``). Every AST pass
-        # stays silent, so this row pins the compile probe. The module would
-        # never import: GREEN on bytes that cannot run is the hole. Do not use
-        # ``__debug__ = 1`` here: since Python 3.15 ``symtable`` rejects it too,
-        # which routes the ablation through the compile-source check first and
-        # never reaches the probe this row exists to defend.
+        # ``ast.parse`` and ``symtable`` both accept a stray ``break``; the
+        # compiler rejects it (``'break' outside loop``) when given the parsed
+        # tree. Every AST/symbol-table pass stays silent, so this row pins that
+        # compiler-validation step. The module would never import: GREEN on
+        # bytes that cannot run is the hole. Do not use ``__debug__ = 1`` here:
+        # since Python 3.15 ``symtable`` rejects it too, which routes the
+        # ablation through the symbol-table error branch instead.
         main = main.replace(
             '    """Create and configure the FastAPI application."""\n    app = FastAPI(',
             '    """Create and configure the FastAPI application."""\n'
@@ -1026,7 +1038,7 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
         return snapshot, generated, golden, main, config, smoke
 
     def generated_leaks_metadata(snapshot, generated, golden, main, config, smoke):
-        generated += "\n// " + json.loads(snapshot)["info"]["description"] + " leaked\n"
+        generated += "\n// " + _parse_self_test_json(snapshot, "snapshot")["info"]["description"] + " leaked\n"
         return snapshot, generated, golden, main, config, smoke
 
     def smoke_unwired(snapshot, generated, golden, main, config, smoke):
@@ -1051,9 +1063,9 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
         # The decisive shape: snapshot + golden + a source rewrite all agree on
         # a different dialect. The three-way lock is green by construction;
         # only the reviewed wiring pin on get_openapi(...) can name it.
-        document = json.loads(snapshot)
+        document = _parse_self_test_json(snapshot, "snapshot")
         document["openapi"] = "3.0.3"
-        lock = json.loads(golden)
+        lock = _parse_self_test_json(golden, "golden")
         lock["openapi"] = "3.0.3"
         main = main.replace(
             "openapi_version=app.openapi_version,",
@@ -1160,10 +1172,10 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
             'OPENAPI_TAGS = [\n    {"name": "made-up", "description": "x"},\n',
             1,
         )
-        document = json.loads(snapshot)
+        document = _parse_self_test_json(snapshot, "snapshot")
         document["tags"].insert(0, entry)
         snapshot = json.dumps(document, ensure_ascii=False)
-        lock = json.loads(golden)
+        lock = _parse_self_test_json(golden, "golden")
         lock["tags"].insert(0, entry)
         return (
             snapshot, generated, json.dumps(lock, ensure_ascii=False),
@@ -1171,7 +1183,7 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
         )
 
     def operation_tag_hand_edited(snapshot, generated, golden, main, config, smoke, routers):
-        document = json.loads(snapshot)
+        document = _parse_self_test_json(snapshot, "snapshot")
         operation = next(
             op
             for item in document["paths"].values()
@@ -1189,7 +1201,7 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
         # tag, but the reviewed catalog (main/golden/snapshot) is untouched.
         # A byte lock cannot see a stale entry; the derived invariant can.
         routers = {k: v for k, v in routers.items() if "table_views.py" not in k}
-        document = json.loads(snapshot)
+        document = _parse_self_test_json(snapshot, "snapshot")
         for item in document["paths"].values():
             for op in item.values():
                 if isinstance(op, dict) and "table-views" in (op.get("tags") or []):
@@ -1200,7 +1212,7 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
         )
 
     def duplicate_catalog_name(snapshot, generated, golden, main, config, smoke, routers):
-        document = json.loads(snapshot)
+        document = _parse_self_test_json(snapshot, "snapshot")
         document["tags"].append(dict(document["tags"][0]))
         return (
             json.dumps(document, ensure_ascii=False), generated, golden,
@@ -1247,7 +1259,7 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
             '    {"name": "brand-new", "description": "A newly registered router."},\n',
             1,
         )
-        document = json.loads(snapshot)
+        document = _parse_self_test_json(snapshot, "snapshot")
         document["tags"].insert(
             0, {"name": "brand-new", "description": "A newly registered router."}
         )
@@ -1255,7 +1267,7 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
             "get": {"tags": ["brand-new"], "responses": {"200": {"description": "OK"}}}
         }
         snapshot = json.dumps(document, ensure_ascii=False)
-        lock = json.loads(golden)
+        lock = _parse_self_test_json(golden, "golden")
         lock["tags"].insert(
             0, {"name": "brand-new", "description": "A newly registered router."}
         )
@@ -1271,8 +1283,8 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
 
     def legitimate_retag(snapshot, generated, golden, main, config, smoke, routers):
         """A reviewed retag moves the snapshot and the literal in one commit."""
-        document = json.loads(snapshot)
-        for path, item in document["paths"].items():
+        document = _parse_self_test_json(snapshot, "snapshot")
+        for item in document["paths"].values():
             for method, operation in item.items():
                 if method not in METHODS or not isinstance(operation, dict):
                     continue
@@ -1291,7 +1303,8 @@ def self_test() -> tuple[list[str], int, int, frozenset[str]]:
             main, config, smoke, routers, tag_digest=new_digest,
             tag_order_digest=new_order_digest,
         )
-        assert not found, found
+        if found:
+            raise AssertionError(f"legitimate retag was rejected: {found}")
         return snapshot, generated, golden, main, config, smoke, routers
 
     check_clean("legitimate retag with re-pinned literal", legitimate_retag)

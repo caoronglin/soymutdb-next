@@ -13,6 +13,7 @@ decides whether to promote based on the returned run id.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from .base import DeploymentRef, ValidationEvidence, verify_manifest
 from .http import AdapterHttpError, post_json, request_json
@@ -48,7 +49,7 @@ class GithubPagesAdapter:
             "X-GitHub-Api-Version": "2022-11-28",
         }
 
-    def stage(self, publication_id: int, artifact: object) -> DeploymentRef:
+    def stage(self, publication_id: int, artifact: Path) -> DeploymentRef:
         """Record the immutable artifact the workflow will fetch.
 
         GitHub Pages staging is a marker: the ``pages.yml`` workflow downloads
@@ -59,9 +60,7 @@ class GithubPagesAdapter:
         identify what to deploy.
         """
         self._check_configured()
-        from pathlib import Path
-
-        artifact_path = Path(artifact) if not isinstance(artifact, Path) else artifact
+        artifact_path = artifact if isinstance(artifact, Path) else Path(artifact)
         manifest_digest = _digest(artifact_path)
 
         # The immutable location the workflow will download. Without it the
@@ -90,9 +89,7 @@ class GithubPagesAdapter:
                 "can fetch the immutable artifact; refusing to dispatch empty "
                 "workflow inputs"
             )
-        return template.format(
-            publication_id=publication_id, digest=manifest_digest
-        )
+        return template.format(publication_id=publication_id, digest=manifest_digest)
 
     def verify(self, deployment: DeploymentRef) -> ValidationEvidence:
         artifact = _path(deployment)
@@ -140,20 +137,17 @@ class GithubPagesAdapter:
             time.sleep(5)
         raise RuntimeError("pages workflow run did not complete in time")
 
-    def rollback(self, remote_id: str) -> str:
-        # Rollback on GitHub Pages re-dispatches with the previous artifact
-        # (driven by the caller supplying the previous remote id; we return a
-        # marker).  Real pointer restore is performed by the workflow using a
-        # previously recorded immutable artifact/commit.
-        return remote_id
+    def rollback(self, remote_id: str, manifest_digest: str | None = None) -> str:
+        raise RuntimeError(
+            "github_pages rollback is not implemented; refusing to claim the "
+            "previous run id restored the live branch pointer"
+        )
 
 
-def _digest(artifact: object) -> str:
-    from pathlib import Path
-
+def _digest(artifact: Path) -> str:
     from . import manifest_digest_of_file
 
-    return manifest_digest_of_file(Path(artifact) / "manifest.json")
+    return manifest_digest_of_file(artifact / "manifest.json")
 
 
 def _path(deployment: DeploymentRef):
