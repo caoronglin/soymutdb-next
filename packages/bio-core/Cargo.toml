@@ -22,7 +22,7 @@ noodles = { version = "=0.118.0", default-features = false }
 rust-lapper = "=1.3.0"
 bio-seq = { version = "=0.15.2", features = ["translation"] }
 pyo3 = { version = "=0.30.1", optional = true }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 thiserror = "=2.0.17"
 
 [profile.release]
