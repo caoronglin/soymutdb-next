@@ -7,9 +7,6 @@ LEGACY_PYTHON="${SOYMUTDB_LEGACY_TEST_PYTHON:-${CLICKHOUSE_MIGRATION_PYTHON:-pyt
 if [[ "${SOYMUTDB_LEGACY_TEST_INSTALL:-1}" == 1 ]]; then
   "${LEGACY_PYTHON}" -m pip install --disable-pip-version-check \
     -r "${REPO_ROOT}/scripts/legacy-worker-test-requirements.txt"
-  "${LEGACY_PYTHON}" -m pip install --quiet --disable-pip-version-check --no-deps \
-    -e "${REPO_ROOT}/packages/import-protocol" \
-    -e "${REPO_ROOT}/packages/jobs-py"
 fi
 export SOYMUTDB_PG_READY_PYTHON="${LEGACY_PYTHON}"
 PG_ENV="$(bash "${REPO_ROOT}/scripts/with-postgres-service.sh" --print-exports)"

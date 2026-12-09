@@ -58,7 +58,7 @@ function useTheme(): "light" | "dark" {
 
 const DEFAULT_TRACKS: readonly WorkbenchTrackId[] = ["genes", "variants"];
 
-export function GenomeShellApp() {
+function GenomeShellApp() {
   const { t } = useTranslation();
   const theme = useTheme();
 

@@ -220,6 +220,7 @@
     {
       "name": "python-licenses-worker",
       "category": "licenses",
+      "timeout_seconds": 600,
       "command": [
         "uv",
         "run",

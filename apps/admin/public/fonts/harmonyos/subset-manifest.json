@@ -3,8 +3,8 @@
   "app": "admin",
   "font_dir": "apps/admin/public/fonts/harmonyos",
   "charset": {
-    "codepoint_count": 6895,
-    "charset_sha256": "14de471adff2e73e43f4054f9527514d6d9f114f4309d8017e3c4b18893bdb96",
+    "codepoint_count": 6896,
+    "charset_sha256": "724cbffdc8de3dd90ffd9f7d2974e556380ae4d4b352c73948059bc78dd48dc7",
     "ranges": [
       "20-7e",
       "a7",
@@ -12,6 +12,7 @@
       "b0-b2",
       "b7",
       "d7",
+      "394",
       "3b8",
       "3c0",
       "2013-2014",
@@ -3574,17 +3575,17 @@
       "ff1f"
     ],
     "parts": {
-      "latin": 122,
+      "latin": 123,
       "cjk": 6773
     },
     "sources": {
       "locale_json": {
-        "packages/i18n-core/src/locales/en/common.json": 105,
-        "packages/i18n-core/src/locales/zh/common.json": 990
+        "packages/i18n-core/src/locales/en/common.json": 106,
+        "packages/i18n-core/src/locales/zh/common.json": 996
       },
       "app_typescript": {
-        "apps/admin/src": 189,
-        "apps/web/src": 578
+        "apps/admin/src": 185,
+        "apps/web/src": 579
       },
       "gb2312_level_1_2": 6763,
       "ascii_printable": 95,
@@ -3596,9 +3597,9 @@
       "weight": 400,
       "role": "latin",
       "file": "HarmonyOS-Sans-SC-Regular-latin.woff2",
-      "bytes": 14936,
-      "sha256": "53637d2c694d23f9b40d89548343a6f602832b82b31c3992705e0bd2fed2356f",
-      "codepoint_count": 122,
+      "bytes": 14972,
+      "sha256": "8eb4f583644a6d3dae8cd98927d095d9df346add7e59faa6edb0b71885f0793a",
+      "codepoint_count": 123,
       "missing_codepoints": [],
       "source_bytes": 4279032,
       "source_sha256": "8fc45ce960b84c2dc6884e428e51452b63f702ccc10ef1f3eefdab50250f6db6"
@@ -3607,8 +3608,8 @@
       "weight": 400,
       "role": "cjk",
       "file": "HarmonyOS-Sans-SC-Regular-cjk.woff2",
-      "bytes": 915348,
-      "sha256": "d0a70278d326665d0e00f658e3ee9987d6683b3eb48043514ef3bd54e94c9d9e",
+      "bytes": 915820,
+      "sha256": "82de59ae6265171773bcae6299ff196e9d67a5f3e4ab946787ccc9eb09a1583c",
       "codepoint_count": 6773,
       "missing_codepoints": [],
       "source_bytes": 4279032,
@@ -3618,9 +3619,9 @@
       "weight": 500,
       "role": "latin",
       "file": "HarmonyOS-Sans-SC-Medium-latin.woff2",
-      "bytes": 16112,
-      "sha256": "41d4f25ea6b22398581264833a8e7ac4f7f6392e411985c16c8b1330b8e0b3fe",
-      "codepoint_count": 122,
+      "bytes": 16064,
+      "sha256": "3d0c3720a323d6778ec21701f3c538de9e82f4532cf95e55569e1c4e9199a4f2",
+      "codepoint_count": 123,
       "missing_codepoints": [],
       "source_bytes": 4341792,
       "source_sha256": "292ed8adea73a71ec25870d32a3f668f6e313e40bb33fde968e602362e9c0e62"
@@ -3629,8 +3630,8 @@
       "weight": 500,
       "role": "cjk",
       "file": "HarmonyOS-Sans-SC-Medium-cjk.woff2",
-      "bytes": 924640,
-      "sha256": "7a236c25e9c246f13a63bba9bdd2c9d000cd4c8eb9beb732b3b61a73388930ec",
+      "bytes": 924876,
+      "sha256": "f44bc62ef5724ae767e66b069b8cde0f064e9444196fc0780cc6ee7862ed396f",
       "codepoint_count": 6773,
       "missing_codepoints": [],
       "source_bytes": 4341792,
@@ -3640,9 +3641,9 @@
       "weight": 700,
       "role": "latin",
       "file": "HarmonyOS-Sans-SC-Bold-latin.woff2",
-      "bytes": 16200,
-      "sha256": "52810603f65377d455d70ad1f9f25ebf99e03dbe3d4a6909f69974a0111e6b9e",
-      "codepoint_count": 122,
+      "bytes": 16248,
+      "sha256": "fe233d8809534b59034c8d53508c16468d63417f53eb696a6225eb6b3acab781",
+      "codepoint_count": 123,
       "missing_codepoints": [],
       "source_bytes": 4403468,
       "source_sha256": "7aad825a235487a8fe3959d4175512d32433eb62398a1d7751bf7d1ecbfb473d"
@@ -3651,8 +3652,8 @@
       "weight": 700,
       "role": "cjk",
       "file": "HarmonyOS-Sans-SC-Bold-cjk.woff2",
-      "bytes": 930176,
-      "sha256": "3d9b81213ab495c2140f2c23b703df4e439a54a592019104dbad00a9831948e9",
+      "bytes": 930184,
+      "sha256": "197c5dc950384a2a86d99be83a8d73c8a7757a5bd0d0f423b8c93328ded94349",
       "codepoint_count": 6773,
       "missing_codepoints": [],
       "source_bytes": 4403468,
@@ -3660,7 +3661,7 @@
     }
   ],
   "totals": {
-    "bytes": 2817412
+    "bytes": 2818164
   },
   "budgets": {
     "max_latin_file_bytes": 262144,

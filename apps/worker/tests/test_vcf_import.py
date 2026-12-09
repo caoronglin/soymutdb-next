@@ -109,10 +109,13 @@ def pg() -> dict:
     sync_url = make_url(url).set(drivername="postgresql+psycopg2").render_as_string(
         hide_password=False
     )
+    alembic_pythonpath = os.pathsep.join(
+        value for value in (str(API_ROOT), os.environ.get("PYTHONPATH", "")) if value
+    )
     upgrade = subprocess.run(
         [sys.executable, "-m", "alembic", "-c", "alembic.ini", "upgrade", "head"],
         cwd=API_ROOT,
-        env={**os.environ, "SOYMUTDB_DATABASE_URL": url, "PYTHONPATH": str(API_ROOT)},
+        env={**os.environ, "SOYMUTDB_DATABASE_URL": url, "PYTHONPATH": alembic_pythonpath},
         check=False,
         capture_output=True,
         text=True,

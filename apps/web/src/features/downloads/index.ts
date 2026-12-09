@@ -10,7 +10,6 @@ export {
   groupDownloadsByCategory,
   isSequenceFile,
   shortChecksum,
-  type DownloadAssemblyEntry,
   type DownloadFileItem,
   type DownloadGroup,
   type DownloadsEffect,
