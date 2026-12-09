@@ -1,7 +1,7 @@
 /**
  * postMessage bridge between the SoyMutDB portal and the JBrowse 2 app.
  *
- * Shared contract (mirrored in apps/web/src/lib/jbrowse-bridge.ts):
+ * Shared contract (canonical definition in packages/shared/src/jbrowse-bridge.ts):
  *
  *   {
  *     source: "soymutdb-browser" | "soymutdb-jbrowse",

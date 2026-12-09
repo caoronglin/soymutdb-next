@@ -32,14 +32,6 @@ export interface PreviewFileEntry {
   visibility: "public";
 }
 
-export interface DownloadAssemblyEntry {
-  id: string | number;
-  name: string;
-  species?: string | null;
-  version?: string | null;
-  is_default?: boolean;
-}
-
 export interface DownloadGroup<TFile extends DownloadFileItem = DownloadFileItem> {
   id: string;
   titleKey: string;
