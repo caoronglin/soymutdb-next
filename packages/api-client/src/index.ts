@@ -89,3 +89,4 @@ export * from "./admin-data-views";
 export * from "./admin-governance";
 export * from "./ontology";
 export * from "./test-data-preview";
+export * from "./genome-workbench";

@@ -3,8 +3,41 @@ import { useTranslation } from "react-i18next";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { motionTokens } from "@soymutdb/ui-react";
 import { ConfigProvider, Grid, ProLayout, theme } from "../lib/antd";
+import { useOptionalAuth } from "../lib/auth-context";
+import { canManageGovernance } from "../lib/governance-rbac";
 import { useAdminMotion } from "../lib/motion-preference";
-import { NAV_SECTIONS, type NavItem } from "./admin-sidebar";
+import { NAV_SECTIONS, type NavItem, type NavSection } from "./admin-sidebar";
+
+/** Filter sidebar items by the user's effective governance roles (fail-closed). */
+function filterNavItems(
+  items: NavItem[],
+  effectiveRoles: readonly string[] | undefined,
+): NavItem[] {
+  const result: NavItem[] = [];
+  for (const item of items) {
+    if (item.requiredRole && !canManageGovernance(effectiveRoles, item.requiredRole)) {
+      continue;
+    }
+    if (item.children) {
+      const children = filterNavItems(item.children, effectiveRoles);
+      if (children.length > 0) {
+        result.push({ ...item, children });
+      }
+      continue;
+    }
+    result.push(item);
+  }
+  return result;
+}
+
+export function visibleNavSections(
+  effectiveRoles: readonly string[] | undefined,
+): NavSection[] {
+  return NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: filterNavItems(section.items, effectiveRoles),
+  })).filter((section) => section.items.length > 0);
+}
 
 /** The subset of ProLayout's menu item contract this shell builds. */
 interface AdminMenuItem {
@@ -97,6 +130,8 @@ export function AdminShell({ children }: {
   children: React.ReactNode | ((toggleNavigation: () => void) => React.ReactNode);
 }) {
   const { t } = useTranslation();
+  const auth = useOptionalAuth();
+  const effectiveRoles = auth?.user?.effectiveRoles;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const screens = Grid.useBreakpoint();
   const isDesktop = screens.lg ?? true;
@@ -108,26 +143,31 @@ export function AdminShell({ children }: {
     setCollapsed(!isDesktop);
   }, [isDesktop]);
 
+  const sections = React.useMemo(
+    () => visibleNavSections(effectiveRoles),
+    [effectiveRoles],
+  );
+
   const menuData = React.useMemo<AdminMenuItem[]>(
     () =>
-      NAV_SECTIONS.map((section) => ({
+      sections.map((section) => ({
         key: `section:${section.labelKey}`,
         name: label(section, t),
         type: "group" as const,
         children: menuItems(section.items, t),
       })),
-    [t],
+    [sections, t],
   );
 
   const route = React.useMemo(
     () => ({
       path: "/",
-      routes: NAV_SECTIONS.map((section) => ({
+      routes: sections.map((section) => ({
         name: label(section, t),
         routes: routes(section.items, t),
       })),
     }),
-    [t],
+    [sections, t],
   );
 
   const selectedKeys = React.useMemo(() => {

@@ -254,6 +254,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+/** Access the auth context if mounted inside an `AuthProvider`, otherwise null. */
+export function useOptionalAuth(): AuthContextValue | null {
+  return React.useContext(AuthContext);
+}
+
 /** Access the auth context. Throws if used outside an `AuthProvider`. */
 export function useAuth(): AuthContextValue {
   const ctx = React.useContext(AuthContext);

@@ -6,8 +6,10 @@ import {
   redirect,
   RouterProvider,
   Outlet,
+  useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { Button, PageContainer, Result, Skeleton } from "@/lib/antd";
 import { ErrorBoundary } from "./components/error-boundary";
 import { RouteErrorBoundary } from "./components/route-error-boundary";
@@ -51,8 +53,6 @@ const SettingsLocalizationPage = lazy(() => import("./routes/settings/localizati
 const SettingsAdvancedPage = lazy(() => import("./routes/settings/advanced"));
 const FeaturesPage = lazy(() => import("./routes/features"));
 const SiteControlPage = lazy(() => import("./routes/site-control"));
-const PageBuilderListPage = lazy(() => import("./routes/page-builder/index"));
-const PageBuilderEditorPage = lazy(() => import("./routes/page-builder/$pageId"));
 const AnalyticsSettingsPage = lazy(() => import("./routes/analytics-settings"));
 const PublicationsAdminPage = lazy(() => import("./routes/publications"));
 const TableTemplatesPage = lazy(() => import("./routes/table-templates"));
@@ -98,16 +98,21 @@ function withSuspense(Component: React.LazyExoticComponent<React.ComponentType>)
  * standalone, outside the AdminLayout.
  */
 function AdminNotFound() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   return (
-    <PageContainer title="Page not found">
+    <PageContainer title={t("admin.notFound.title", { defaultValue: "Page not found" })}>
       <Result
         status="404"
-        title="Page not found"
-        subTitle={`No admin page is registered for ${pathname}.`}
+        title={t("admin.notFound.title", { defaultValue: "Page not found" })}
+        subTitle={t("admin.notFound.subtitle", {
+          pathname,
+          defaultValue: `No admin page is registered for ${pathname}.`,
+        })}
         extra={
-          <Button type="primary" onClick={() => { window.location.assign("/"); }}>
-            Return to dashboard
+          <Button type="primary" onClick={() => void navigate({ to: "/" })}>
+            {t("admin.notFound.returnHome", { defaultValue: "Return to dashboard" })}
           </Button>
         }
       />
@@ -376,13 +381,13 @@ const widgetHealthRoute = createRoute({
 const pageBuilderIndexRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: "/page-builder",
-  component: () => withSuspense(PageBuilderListPage),
+  component: () => withSuspense(LegacyUnavailablePage),
 });
 
 const pageBuilderEditRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: "/page-builder/$pageId",
-  component: () => withSuspense(PageBuilderEditorPage),
+  component: () => withSuspense(LegacyUnavailablePage),
 });
 
 const publicationsAdminRoute = createRoute({

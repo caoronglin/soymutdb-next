@@ -26,7 +26,7 @@
 | G16 | GATED | 分析页 demo 数据默认关闭 | 实时 API 是默认；`?demo=true` 才显示明确标注的演示图表 | `apps/web/src/routes/analytics.tsx`。demo 数字不是统计事实。 |
 | G17 | CLOSED | 遗留 count-only 导入任务仍注册，可被直接投递并报告"成功但零写入" | `ingest.import_gff3`、`ingest.import_mutant_lines` 只统计行数不写库；API 只投递 `IMPORT_ADAPTER_TASK`，但任务名被注册表守卫钉住 | `apps/worker/src/soymutdb_worker/tasks/ingest.py`、`scripts/check-worker-task-registry.py`、`apps/api/app/api/v1/admin_imports.py`。属 v8.0 任务 T1。 — 2026-12-05：两个任务改为 fail-closed 并保留注册名；新增 6 项守卫测试；注册表守卫 30 tasks OK |
 | G18 | CLOSED | SRA 客户端 `source` 取值与服务端不一致，且服务端 docstring 与自身契约矛盾 | 服务端只发 `ncbi` / `demo`，失败 503；客户端声明 `ncbi \| fallback \ — 2026-12-05：客户端 `source` 改为 `"ncbi" \| "demo"`，UI 只渲染 demo 标签，`get_sra_run` docstring 改为 503 fail-closed；locale 键 `sra.status.demo` 已补 | stub`；`get_sra_run` docstring 仍承诺"网络失败返回 fallback 对象" | `apps/api/app/api/v1/sra.py`、`packages/api-client/src/sra.ts`。属 v8.0 任务 T3/T11。 |
-| G19 | OPEN | analyses 能力（API + worker + client + shared）没有门户入口，且服务 docstring 过期 | 门户 `/analyses` 已移除，admin 的 Analysis 只是吞吐/延迟/存储仪表盘；`analyses_service` 仍称 worker 未注册任务，而 `main.py` 已 include；按 H-01 保持 `BLOCKED_CONFLICT`（`analyses_service.py`、`tasks/analyses/*` 含 SMB 既有未提交改动） | `apps/api/app/api/v1/analyses.py`、`apps/api/app/services/analyses_service.py`、`apps/worker/src/soymutdb_worker/main.py`。去留需决策（v8.0 D5/T4）。 |
+| G19 | GATED | analyses 能力（API + worker + client + shared）为内部 API 保留，门户 `/analyses` 已按 R02 退役 | 2026-12-09 已对齐 `apps/api/app/services/analyses_service.py` 文档说明（明确内部 API 定位与已注册 worker 任务）；保留服务端能力供受控内网/脚本调用，公共门户不再恢复 `/analyses` | `apps/api/app/api/v1/analyses.py`、`apps/api/app/services/analyses_service.py`、`apps/worker/src/soymutdb_worker/main.py`。 |
 | G20 | CLOSED | 未加括号的 `except A, B:` 依赖 PEP 758（Python ≥ 3.14），但注释与测试仍称其为 Python 2 语法 | 仓库 pin ≥3.15，语法合法；过期说法会误导后续判断或让旧工具链误报 | `apps/worker/src/soymutdb_worker/tasks/blast.py`、`apps/worker/tests/test_blast_engine_programs.py`、`apps/worker/src/soymutdb_worker/tasks/gwas.py` 等。属 v8.0 任务 T11。 — 2026-12-05：`blast.py` 与测试改为 PEP 758 说法；worker venv（Python 3.15.0）实测该类 except 合法，全树 `ast.parse` 0 语法错误 |
 | G21 | CLOSED | VCF 导入 docstring 自相矛盾（ClickHouse vs PostgreSQL 验收） | `VcfAdapter.run` 称启用开关需要 "real-ClickHouse acceptance"；`import_vcf` 与实现要求 "real PostgreSQL acceptance" | `apps/worker/src/soymutdb_worker/tasks/data_adapters.py`、`tasks/ingest.py`。属 v8.0 任务 T2/T11。 — 2026-12-05：`VcfAdapter.run` 改为 PostgreSQL 验收语义，并说明 engine 参数仅用于历史协议测试 |
 
@@ -41,6 +41,7 @@
 | R05 | 联邦搜索（NCBI/UniProt 等作为搜索源） | 已下线；缓存键中的 `federated` 已移除 | `docs/dev/project-status.md`、`packages/query-keys/src/index.ts` |
 | R06 | Vue 运行时 / `ui-vue` / Vue genome-view | 已退役；`genome-view` 重建为 React/SVG | `docs/dev/project-status.md` §已完成并留证 |
 | R07 | 默认 Compose 中的 ClickHouse 服务 | 只在 `legacy-migration` profile 通过 `docker-compose.legacy-clickhouse.yml` 启用 | `AGENTS.md`、`docker-compose.legacy-clickhouse.yml` |
+| R08 | `@jbrowse/react-linear-genome-view` 与 `mobx` / `mobx-react` | 2026-12-09 已完全移除；改为 Go O(N+W) 滑动窗口引擎 + Canvas2D/SVG 原生融合基因组工作台（集成 SNPindexViewer + IGV + JBrowse 特性） | `apps/gateway-go/internal/genome/`、`packages/genome-view/src/workbench/`、`apps/web/src/features/browser/`、`apps/jbrowse/src/App.tsx`、`docs/architecture/genome-workbench.md` |
 
 ## 3. 更新规则
 

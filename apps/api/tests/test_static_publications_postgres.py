@@ -28,7 +28,14 @@ def _configured_local(monkeypatch):
     monkeypatch.setattr(
         publication_service,
         "get_target_config",
-        lambda target: type("Target", (), {"is_configured": True})(),
+        lambda target: type(
+            "Target",
+            (),
+            {
+                "is_configured": True,
+                "supports_rollback": target == PublicationTarget.LOCAL,
+            },
+        )(),
     )
 
 

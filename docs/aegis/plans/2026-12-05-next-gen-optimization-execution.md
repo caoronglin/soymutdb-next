@@ -308,3 +308,24 @@ T15 独立（仅文档）
   - Go / Rust：`apps/gateway-go` `go test` (`129 passed in 9 packages`)；`packages/bio-core` `cargo fmt` / `cargo clippy` / `cargo test` (`31 unit + 5 adversarial + 6 golden = 42 passed`)。
   - Python / Contracts：`apps/mcp-server` (`105 passed`)；`packages/jobs-py` (`243 passed`)；`packages/import-protocol` (`15 passed`)；`apps/api` (`2639 passed, 55 skipped, 93 deselected`，369 处 fixture setup error 均为无 Docker socket 的 `BLOCKED_ENVIRONMENT`，0 断言失败)；`apps/worker` (`877 passed, 45 skipped, 2 deselected`，29 处 setup error 均为无 `SOYMUTDB_NATIVE_TEST_DATABASE_URL` 的 `BLOCKED_ENVIRONMENT`，0 断言失败)；OpenAPI / i18n / capability / CI 等 9 套脚本合约测试 (`367 passed, 5 subtests passed`)。
   - 受控环境限制 (`BLOCKED_ENVIRONMENT`)：Docker / PostgreSQL 18 / Redis / HDF5 运行时与离线 `knip` 二进制缺失。
+
+---
+
+## 10. 执行记录 · 2026-12-09 第三轮（原生融合基因组工作台 + 管理后台修复与 MVU 迁移 + CI/依赖闭环）
+
+- **原生融合基因组工作台（Go + Canvas2D/SVG）与 JBrowse 2 / MobX 移除 (`R08`)**：
+  - 后端 Go 引擎（`apps/gateway-go/internal/genome/{types,window,window_test,bench_test}.go` + `apps/gateway-go/internal/httpapi/{server,genome_test}.go`）：实现 $O(N + W)$ `MutMap` / `MutMap+` / `QTL-seq` 滑动窗口、经验 `p95`/`p99` 阈值与候选区间聚类、`<= 8 Mb` 贪心道打包 / `> 8 Mb` 250 kb 密度直方图、大豆 Wm82（20 链）表意带与 DoS 边界（`MaxVariants=500_000`、`32 MiB` 上限）；注册 `/api/v1/genome/{snp-index/reanalyze,ideogram,demo}`。
+  - 前端共享工作台（`packages/genome-view/src/workbench/` + `packages/api-client/src/genome-workbench.ts`）：提供 `GenomeWorkbench`（`IdeogramRibbon` + `SnpCanvas` + `GeneTrackCanvas`）、TSV/CSV/VCF/GFF3 解析与 XML/XSS 转义 SVG/TSV 导出。
+  - 门户与独立壳替换：新增 `apps/web/src/features/browser/{model,update,effects,view,index,update.test}.ts(x)`（支持 Go 网关优先、静态部署本地 $O(N+W)$ 无缝降级）；重写 `apps/jbrowse/src/App.tsx` 并移除 `@jbrowse/react-linear-genome-view`、`mobx`、`mobx-react`（`pnpm install` 净移出 93 个包）。
+- **管理后台高优修复与重页面 MVU 迁移 + 退役闭环**：
+  - 侧边栏与 RBAC：`apps/admin/src/components/{admin-sidebar,admin-shell,admin-header}.tsx` 补齐 `/imports` 与 `/site-control`、实施治理角色 fail-closed 过滤并修正门户基因跳转地址。
+  - 按 `ADR-0009` 完成 `/page-builder` 管理端/门户 UI 退役（`App.tsx` 与 `routes/index.tsx` 移除挂载，`registry.py` 与 API 契约保留）；`G19` 在 `analyses_service.py` 对齐内部 API 与 worker 注册说明。
+  - `governance`（6 子模块修复 `columns.actions`、`inactive`/`revoked`、行级 `pendingId`、IAM edit/toggle/reset-password、token scopes、seed inventory、storage backups）、`releases`、`data-views` 迁入 `apps/admin/src/features/` 严格 MVU 分层。
+- **CI 门禁与依赖治理修复**：
+  - `portal-search-box.tsx`（移除 JSX 硬编码默认文本）、`test_static_publications_postgres.py`（补 `supports_rollback`）、`verify-legacy-worker-tests.sh`（可编辑安装 `import-protocol`/`jobs-py`）、`scripts/generate_node_sbom.py`（替代损坏的 `cyclonedx-npm` CLI）、`pnpm-workspace.yaml` Overrides（`cross-spawn@7.1.2`、`ws@8.23.1`、`dompurify@3.5.1`）与 90 天过期 `react-router@6.30.6` 豁免记录。
+- **实测验证结果**：
+  - Workspace `pnpm turbo run typecheck --concurrency=2`：**13/13** 成功。
+  - 单元测试汇总：**1,844 passed, 0 failed**（`shared` 66、`ui-react` 18、`genome-data` 121、`genome-view-model` 23、`genome-view` 52 含 20 万变异性能与 SVG XSS 测试、`api-client` 257、`charts` 84、`i18n-core` 11、`web` 106 文件 819 项、`admin` 51 文件 322 项、`jbrowse` 71 项）。
+  - Go 网关：`GOFLAGS=-mod=vendor GOPROXY=off GOMAXPROCS=2 go test -race -v ./...` **134 passed in 10 packages**；`BenchmarkReanalyze50k` **11.2 ms/op**、`BenchmarkReanalyze200k` **46.8 ms/op**。
+  - 构建、体积预算与契约：`verify-frontend-artifacts.sh` 产物构建与头部/预算检查（charts 闭包 `331,973 B <= 378,880 B`、`331,367 B <= 378,880 B`）、`check:contract`（含 `contract-visibility-baseline.json` 对 3 个 Go `/genome/*` 路由白名单）与 `verify-site-variant-artifacts.sh` 通过；Python CI/依赖/compose/MVU/query-keys 合约 **178 passed, 5 subtests**；`antd lint` across `web`（310 文件）/ `admin`（227 文件）/ `jbrowse`（12 文件）均 **0 issues**；Node CycloneDX 1.5 SBOM 生成 2,137 组件，高危/严重漏洞审计 `passed=True, findings=[]`。
+  - 环境说明：`packages/bio-core` 未改动且本容器 `rustc` 为 `1.93.1`（低于 crate MSRV `1.99.1`），本轮跳过 `cargo test`。

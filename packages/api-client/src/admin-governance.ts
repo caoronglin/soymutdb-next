@@ -142,6 +142,10 @@ export const adminGovernanceApi = {
   }) => http.post<AdminUser>("/admin/iam/users", { json: body }),
   iamUpdateUser: (id: string, body: Record<string, unknown>) =>
     http.patch<AdminUser>(`/admin/iam/users/${encodeURIComponent(id)}`, { json: body }),
+  iamResetPassword: (id: string, password: string) =>
+    http.post<AdminUser>(`/admin/iam/users/${encodeURIComponent(id)}/password-reset`, {
+      json: { password },
+    }),
 
   seedRequests: () =>
     http.get<{ items: SeedRequest[]; total: number; pending: number }>(
@@ -180,7 +184,7 @@ export const adminGovernanceApi = {
 
   tokens: () => http.get<{ items: TokenRow[]; total: number }>("/admin/tokens"),
   createToken: (name: string, scopes: string[]) =>
-    http.post<{ id: string; name: string; prefix: string; token: string }>("/admin/tokens", {
+    http.post<{ id: string; name: string; prefix: string; token: string; scopes?: string[] }>("/admin/tokens", {
       json: { name, scopes },
     }),
   revokeToken: (id: string) =>

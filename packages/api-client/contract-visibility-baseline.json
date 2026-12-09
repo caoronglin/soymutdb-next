@@ -1,1 +1,5 @@
-{}
+{
+  "GET /genome/demo": "Served natively by apps/gateway-go (/api/v1/genome/demo)",
+  "GET /genome/ideogram": "Served natively by apps/gateway-go (/api/v1/genome/ideogram)",
+  "POST /genome/snp-index/reanalyze": "Served natively by apps/gateway-go (/api/v1/genome/snp-index/reanalyze)"
+}

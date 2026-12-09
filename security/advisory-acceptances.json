@@ -27,6 +27,18 @@
       "expires_on": "2027-02-18",
       "ecosystem": "npm",
       "reachability": "Not reachable at runtime: the finding path is apps__docs>dumi>html2sketch>svgo-browser>css-select>nth-check, marked dev=true by the audit report -- documentation tooling only, never bundled into web/admin/jbrowse artifacts. The optimizer consumes this repository's own checked-in SVG assets; no untrusted selector input reaches it."
+    },
+    {
+      "advisory": "GHSA-x8j4-g9rr-8j87",
+      "package": "react-router",
+      "vulnerable_range": ">=6.0.0 <7.18.3",
+      "patched_versions": ">=7.18.3",
+      "rationale": "Pinned at 6.30.6 for Umi Max 4 (`@umijs/renderer-react` -> `react-router-dom@6`). All runtime application routing in SoyMutDB Next uses `@tanstack/react-router` and static/SPA entrypoints; Umi's internal react-router `matchPath`/`matchRoutes` never runs against untrusted server-matched routes in production. Upgrading to react-router 7.x breaks `@umijs/max@4.7.24` peer compatibility.",
+      "accepted_by": "operator (2026-12-08 CI remediation)",
+      "accepted_on": "2026-12-08",
+      "expires_on": "2027-03-06",
+      "ecosystem": "npm",
+      "reachability": "Not reachable on application routes: apps__web>@umijs/max>umi>@umijs/renderer-react>@umijs/server>react-router-dom>react-router is required solely by Umi 4 framework internals while actual application routing uses `@tanstack/react-router`."
     }
   ]
 }

@@ -1,11 +1,15 @@
-"""Analyses job service – submission, status lookup, download presigning.
+"""Analyses job service – internal submission, status lookup, download presigning.
+
+Note (G19 / R02): The public portal `/analyses` workflow is retired in
+SoyMutDB Next (pure database positioning). The worker analysis tasks are
+registered in ``soymutdb_worker.main``, and these internal endpoints remain
+retained without adding a public portal entrypoint until explicit retirement or
+feature approval.
 
 Submission writes the ``analysis_jobs`` row and a transactional-outbox event
 in the **same database transaction** (the established J0 pattern, identical
 to ``BlastService.submit_job``): no Celery broker round-trip happens inside
-the transaction.  The background dispatcher forwards the event afterwards;
-until the worker registers the analyses tasks (W1-C/D), events simply wait
-in the outbox and submission still succeeds.
+the transaction, and the outbox dispatcher forwards queued events to Celery.
 
 Object keys are re-validated here (defense in depth): every input object must
 live under the submitting user's UUID and a UUID upload-session prefix.

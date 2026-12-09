@@ -3,6 +3,7 @@ import {
   BarChartOutlined,
   CheckOutlined,
   CloudServerOutlined,
+  ControlOutlined,
   DatabaseOutlined,
   KeyOutlined,
   SafetyCertificateOutlined,
@@ -23,6 +24,7 @@ import {
   SnippetsOutlined,
 } from "@ant-design/icons";
 import type { ComponentType } from "react";
+import type { GovernanceRole } from "../lib/governance-rbac";
 
 /**
  * The console's navigation data, and nothing else.
@@ -39,6 +41,8 @@ export interface NavItem {
   icon?: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   /** Optional badge count. */
   badge?: number;
+  /** Optional minimum governance role required to display this item. */
+  requiredRole?: GovernanceRole;
   children?: NavItem[];
 }
 
@@ -83,6 +87,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { path: "/data-views", label: "Data views", labelKey: "admin.shell.dataViews", icon: LayoutOutlined },
       { path: "/releases", label: "Releases", labelKey: "admin.releases.title", icon: RiseOutlined },
       { path: "/publication", label: "Site Publication", labelKey: "admin.staticPublication.title", icon: CloudServerOutlined },
+      { path: "/imports", label: "Imports", labelKey: "admin.shell.imports", icon: FileAddOutlined },
       { path: "/instances", label: "Instances", labelKey: "admin.instances.title", icon: EnvironmentOutlined },
       { path: "/preview-test-data", label: "Test Data Preview", labelKey: "admin.shell.previewTestData", icon: ExperimentOutlined },
     ],
@@ -91,15 +96,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Content",
     labelKey: "admin.shell.content",
     items: [
-      { path: "/page-builder", label: "Page Builder", labelKey: "admin.pageBuilder.title", icon: LayoutOutlined },
-      {
-        label: "Pages",
-        labelKey: "admin.shell.pagesGroup",
-        icon: FileTextOutlined,
-        children: [
-          { path: "/content", label: "Pages", labelKey: "admin.shell.pages", icon: FileTextOutlined },
-        ],
-      },
+      { path: "/content", label: "Pages", labelKey: "admin.shell.pages", icon: FileTextOutlined },
       {
         label: "News",
         labelKey: "admin.shell.newsGroup",
@@ -118,12 +115,12 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Governance",
     labelKey: "admin.governance.section",
     items: [
-      { path: "/iam", label: "IAM", labelKey: "admin.governance.iam", icon: SafetyCertificateOutlined },
-      { path: "/seed-approvals", label: "Seed approvals", labelKey: "admin.governance.seedApprovals", icon: ExperimentOutlined },
-      { path: "/ops", label: "Operations", labelKey: "admin.governance.ops", icon: DashboardOutlined },
-      { path: "/entities", label: "Entity governance", labelKey: "admin.governance.entities", icon: DatabaseOutlined },
-      { path: "/tokens", label: "API tokens", labelKey: "admin.governance.tokens", icon: KeyOutlined },
-      { path: "/storage", label: "System storage", labelKey: "admin.governance.storage", icon: CloudServerOutlined },
+      { path: "/iam", label: "IAM", labelKey: "admin.governance.iam", icon: SafetyCertificateOutlined, requiredRole: "administrator" },
+      { path: "/seed-approvals", label: "Seed approvals", labelKey: "admin.governance.seedApprovals", icon: ExperimentOutlined, requiredRole: "seed_manager" },
+      { path: "/ops", label: "Operations", labelKey: "admin.governance.ops", icon: DashboardOutlined, requiredRole: "administrator" },
+      { path: "/entities", label: "Entity governance", labelKey: "admin.governance.entities", icon: DatabaseOutlined, requiredRole: "data_manager" },
+      { path: "/tokens", label: "API tokens", labelKey: "admin.governance.tokens", icon: KeyOutlined, requiredRole: "administrator" },
+      { path: "/storage", label: "System storage", labelKey: "admin.governance.storage", icon: CloudServerOutlined, requiredRole: "administrator" },
     ],
   },
   {
@@ -144,6 +141,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { path: "/settings/advanced", label: "Advanced", labelKey: "admin.settings.advanced", icon: ExperimentOutlined },
         ],
       },
+      { path: "/site-control", label: "Site control", labelKey: "admin.siteControl.title", icon: ControlOutlined },
       { path: "/table-templates", label: "Table templates", labelKey: "admin.tableViews.title", icon: FileTextOutlined },
       { path: "/features", label: "Feature Flags", labelKey: "admin.shell.featureFlags", icon: CheckOutlined },
       { path: "/analytics-settings", label: "Analytics", labelKey: "admin.shell.analytics", icon: BarChartOutlined },

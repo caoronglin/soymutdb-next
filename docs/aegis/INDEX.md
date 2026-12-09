@@ -105,3 +105,4 @@ They are retained as historical evidence only. Their conclusions are superseded 
 | 2026-12-05 | exec | `plans/2026-12-05-next-gen-optimization-execution.md` §8、`docs/agents/ms/gap-register.md`（G03/G05/G13/G17/G18/G20/G21 关闭）、`docs/dev/project-status.md` | v8.0 第一轮：count-only 导入任务退役、SRA 词汇对齐、网关进入发布契约；T4/T8 因在途未提交改动按 H-01 暂停；前端与镜像全链未跑 |
 | 2026-12-07 | arch | `docs/architecture/mvu-frontend-backend-isolation.md` | 新增前端严格 MVU（Model-View-Update）分层与前后端隔离架构规范及守卫门禁 `scripts/check_mvu_architecture.py` |
 | 2026-12-08 | exec | `plans/2026-12-05-next-gen-optimization-execution.md` §9 | 完成第二轮执行：MVU 全量迁移、未完成功能闭环、OpenAPI/i18n/合约守卫重钉与跨栈验证（见计划 §9） |
+| 2026-12-09 | arch + exec | `docs/architecture/genome-workbench.md`、`plans/2026-12-05-next-gen-optimization-execution.md` §10 | 第三轮执行：Go + Canvas2D/SVG 原生融合基因组工作台上线并移除 JBrowse 2/MobX（R08），admin 治理与重页面 MVU 迁移、CI 与依赖审计闭环 |

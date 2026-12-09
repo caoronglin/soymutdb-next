@@ -85,7 +85,7 @@ const PAGE_CONTAINER_OWNER: Record<string, string> = {
   "routes/dashboard/analysis.tsx": "routes/dashboard/analysis.tsx",
   "routes/dashboard/monitor.tsx": "routes/dashboard/monitor.tsx",
   "routes/usage-guide.tsx": "routes/usage-guide.tsx",
-  "routes/releases.tsx": "routes/releases.tsx",
+  "routes/releases.tsx": "features/releases/view.tsx",
   "routes/static-publications.tsx": "features/static-publications/view.tsx",
   "routes/instances.tsx": "routes/instances.tsx",
   "routes/preview-test-data.tsx": "routes/preview-test-data.tsx",
@@ -109,12 +109,10 @@ const PAGE_CONTAINER_OWNER: Record<string, string> = {
   "routes/settings/integrations.tsx": "routes/settings/section-page.tsx",
   "routes/features.tsx": "features/features/view.tsx",
   "routes/site-control.tsx": "routes/site-control.tsx",
-  "routes/page-builder/index.tsx": "routes/page-builder/index.tsx",
-  "routes/page-builder/$pageId.tsx": "routes/page-builder/$pageId.tsx",
   "routes/analytics-settings.tsx": "routes/analytics-settings.tsx",
   "routes/publications.tsx": "routes/publications.tsx",
   "routes/table-templates.tsx": "routes/table-templates.tsx",
-  "routes/data-views.tsx": "routes/data-views.tsx",
+  "routes/data-views.tsx": "features/data-views/view.tsx",
 };
 
 /** Owners that must exist on disk; a stale map entry must not pass vacuously. */
@@ -201,7 +199,7 @@ describe("admin PageContainer coverage (A1)", () => {
 
     // 2. A classified route whose owner lost the wrapper must be reported, and
     //    one that kept it must not.
-    const wrapped = readSource("routes/releases.tsx");
+    const wrapped = readSource(PAGE_CONTAINER_OWNER["routes/releases.tsx"]);
     const unwrapped = stripComments('<div className="space-y-6"><Typography.Title level={2}>Releases</Typography.Title></div>');
     expect(routesMissingPageContainer(["routes/releases.tsx"])).toEqual([]);
     expect(/<PageContainer\b/.test(wrapped)).toBe(true);
