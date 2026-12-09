@@ -127,7 +127,8 @@ function expectOnlyBridgeParams(rawUrl: string, where: string): void {
 }
 
 test.describe("portal /browser — JBrowse iframe embed", () => {
-  test("mounts the shell with portalOrigin, reaches ready, and leaks no internal identifier", async ({
+test.describe("Portal /browser native genome workbench", () => {
+  test("mounts the inline workbench, reaches ready, and leaks no internal identifier", async ({
     page,
   }) => {
     test.skip(
@@ -135,69 +136,21 @@ test.describe("portal /browser — JBrowse iframe embed", () => {
       "set PORTAL_BASE_URL (or SMOKE_BASE_URL) to the deployed portal",
     );
 
-    // The portal's prerendered markup is inert until React commits; interact only
-    // after the shared SPA handoff helper reports readiness.
     await gotoReady(page, underBase(PORTAL_BASE_URL, "browser"));
 
-    const iframe = page.getByTestId("browser-iframe");
-    await expect(iframe).toBeVisible();
-
-    const src = await iframe.getAttribute("src");
-    expect(src, "the shell iframe must have a src").toBeTruthy();
-    const shellUrl = new URL(src as string, underBase(PORTAL_BASE_URL, "browser"));
-
-    // portalOrigin must equal the embedding portal's origin.
-    expect(shellUrl.searchParams.get("portalOrigin")).toBe(
-      new URL(underBase(PORTAL_BASE_URL)).origin,
-    );
-    expectOnlyBridgeParams(shellUrl.toString(), "the shell iframe src");
-
-    // Ready is only valid when the shell posts a ready envelope; timeout/error
-    // states are hard failures.
+    await expect(page.getByTestId("genome-workbench")).toBeVisible();
+    await expect(page.getByTestId("browser-iframe")).toHaveCount(0);
     await expect(page.getByTestId("browser-ready")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("browser-timeout")).toHaveCount(0);
     await expect(page.getByTestId("browser-error")).toHaveCount(0);
 
-    // Prove the frame is the real JBrowse shell document, not a blocked stub.
-    await expect(
-      page
-        .frameLocator('[data-testid="browser-iframe"]')
-        .getByText("SoyMutDB", { exact: true }),
-    ).toBeVisible({ timeout: 15_000 });
-
-    // The embedded shell owns the only toolbar. A portal header above it was
-    // the double-top-bar defect; the shell's own <header> must remain present.
-    expect(
-      await page.locator("header").count(),
-      "the portal must not add a second header above the embedded browser",
-    ).toBe(0);
-    await expect(
-      page.frameLocator('[data-testid="browser-iframe"]').locator("header").first(),
-    ).toBeVisible();
-
-    // No URL in the embed may expose a private persistence identifier.
     expectNoInternalIdentifiers(page.url(), "the portal /browser URL");
-    expectNoInternalIdentifiers(shellUrl.toString(), "the shell iframe src");
 
-    // The header new-tab link (`data-testid="browser-open-new-tab"` in
-    // apps/web/src/routes/browser.tsx) is the only element carrying that id in
-    // the ready state reached above: the timeout/error overlays that repeat the
-    // link use the suffixed `browser-open-new-tab-timeout` /
-    // `browser-open-new-tab-error` ids. antd renders an anchor for a Button with
-    // `href`, so `href` is the real attribute to read.
     const newTabHref = await page.getByTestId("browser-open-new-tab").getAttribute("href");
     expect(newTabHref, "the open-in-new-tab link must have an href").toBeTruthy();
     const newTabUrl = new URL(newTabHref as string, underBase(PORTAL_BASE_URL, "browser"));
     expectNoInternalIdentifiers(newTabUrl.toString(), "the standalone shell link");
-    // The standalone link must not carry the embedding origin.
     expect(newTabUrl.searchParams.has("portalOrigin")).toBe(false);
-
-    // The shell frame's own URL is the deepest place an identifier could leak.
-    const handle = await iframe.elementHandle();
-    const frame = await handle?.contentFrame();
-    if (frame && /^https?:/i.test(frame.url())) {
-      expectNoInternalIdentifiers(frame.url(), "the shell frame URL");
-    }
   });
 
   test("drops a private identifier handed to the portal instead of forwarding it", async ({
@@ -208,22 +161,17 @@ test.describe("portal /browser — JBrowse iframe embed", () => {
       "set PORTAL_BASE_URL (or SMOKE_BASE_URL) to the deployed portal",
     );
 
-    // A stale/legacy link carrying a private persistence key alongside a public
-    // locus: the portal must build the shell URL from known public params only.
     await gotoReady(
       page,
       `${underBase(PORTAL_BASE_URL, "browser")}?internal_id=42&locus=chr01:1-1000`,
     );
 
-    const iframe = page.getByTestId("browser-iframe");
-    await expect(iframe).toBeVisible();
-    const src = await iframe.getAttribute("src");
-    expect(src, "the shell iframe must have a src").toBeTruthy();
-    const shellUrl = new URL(src as string, underBase(PORTAL_BASE_URL, "browser"));
+    const newTabHref = await page.getByTestId("browser-open-new-tab").getAttribute("href");
+    expect(newTabHref).toBeTruthy();
+    const shellUrl = new URL(newTabHref as string, underBase(PORTAL_BASE_URL, "browser"));
 
     expect(shellUrl.searchParams.has("internal_id")).toBe(false);
-    expectOnlyBridgeParams(shellUrl.toString(), "the shell iframe src");
-    // The public locus still reaches the shell.
+    expectOnlyBridgeParams(shellUrl.toString(), "the standalone shell link");
     expect(shellUrl.searchParams.get("locus")).toBe("chr01:1-1000");
 
     await expect(page.getByTestId("browser-ready")).toBeVisible({ timeout: 20_000 });

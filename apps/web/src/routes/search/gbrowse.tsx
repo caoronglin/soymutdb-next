@@ -1,7 +1,6 @@
 import { assembliesQueryOptions } from "../../lib/query-options";
 /**
- * JBrowse 2 — a transfer page: pick a genome version, then open the JBrowse 2
- * browser (/browser?assembly=...) in a new tab.
+ * Genome Workbench launcher — pick a genome assembly, then open `/browser?assembly=...`.
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";

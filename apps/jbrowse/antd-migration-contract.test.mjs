@@ -43,10 +43,11 @@ test("React shell crosses the shared Ant Design boundary", () => {
   assert.match(sources["src/design-system-provider.tsx"], /ConfigProvider/);
 });
 
-test("React shell renders the official JBrowse view and bridge", () => {
+test("React shell renders the native GenomeWorkbench and bridge without JBrowse/MobX", () => {
   const app = sources["src/App.tsx"];
-  assert.match(app, /@jbrowse\/react-linear-genome-view/);
-  assert.match(app, /JBrowseLinearGenomeView/);
+  assert.match(app, /@soymutdb\/genome-view/);
+  assert.match(app, /GenomeWorkbench/);
+  assert.doesNotMatch(app, /@jbrowse\/react-linear-genome-view|from\s+["']mobx/);
   assert.match(app, /\.\/bridge/);
   assert.match(app, /postToParent/);
   assert.match(app, /parsePortalMessage/);

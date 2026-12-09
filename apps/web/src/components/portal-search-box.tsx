@@ -85,9 +85,7 @@ export function PortalSearchBox({
         </Button>
       </div>
       <p id={helpId} className="mt-2 text-center text-xs text-muted-foreground sm:text-left">
-        {t("home.searchExamples", {
-          defaultValue: "Supports gene IDs, chromosome loci, variant IDs and keywords.",
-        })}
+        {t("home.searchExamples")}
       </p>
     </form>
   );

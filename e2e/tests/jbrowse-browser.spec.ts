@@ -154,58 +154,30 @@ test.describe("React JBrowse shell — standalone chrome", () => {
     await expect(page.locator("header").getByText(`Assembly: ${DEEP_LINK_ASSEMBLY}`)).toBeVisible();
   });
 
-  test("renders the JBrowse view container without the unavailable state", async ({ page }) => {
-    test.skip(!SHELL_BASE_URL, "set JBROWSE_BASE_URL to the deployed React JBrowse shell");
+  test("renders the native genome workbench container without the unavailable state", async ({ page }) => {
+    test.skip(!SHELL_BASE_URL, "set JBROWSE_BASE_URL to the deployed standalone shell");
     await gotoShell(page, `?assembly=${encodeURIComponent(DEEP_LINK_ASSEMBLY)}`);
 
-    // @jbrowse/react-linear-genome-view owns its internal DOM, so the shell
-    // contract is the container plus "not in the unavailable state": the
-    // previous implementation fell back to a renamed v4 assembly here, and the
-    // replacement must instead reach a real view for a resolvable assembly.
     await expect(page.locator("main.jbrowse-container")).toBeVisible();
     await expect(page.getByTestId("jbrowse-unavailable")).toHaveCount(0);
   });
 });
 
-test.describe("Portal /browser — JBrowse iframe embed", () => {
-  test("mounts the shell iframe and reaches the bridge ready state", async ({ page }) => {
+test.describe("Portal /browser — Native Genome Workbench", () => {
+  test("renders the native workbench inline without iframe and reaches ready", async ({ page }) => {
     test.skip(!PORTAL_BASE_URL, "set PORTAL_BASE_URL to the deployed portal");
 
-    // The portal route now requires explicit context; pass the assembly (and a
-    // release when the deployed portal is not pinned at build time).
     const release = process.env.E2E_RELEASE_ID;
     const params = new URLSearchParams({ assembly: DEEP_LINK_ASSEMBLY });
     if (release) params.set("release", release);
 
-    // Reuse the shared SPA handoff helper: the portal's prerendered markup is
-    // inert until React commits, so interacting before data-app-ready is unsafe.
     await gotoReady(page, `${underBase(PORTAL_BASE_URL, "browser")}?${params.toString()}`);
 
-    const iframe = page.getByTestId("browser-iframe");
-    await expect(iframe).toBeVisible();
-
-    // The iframe must carry the embedding portal's origin so the shell can
-    // validate the parent and post its ready envelope back.
-    const src = await iframe.getAttribute("src");
-    expect(src, "the shell iframe must have a src").toBeTruthy();
-    const resolvedSrc = new URL(src as string, underBase(PORTAL_BASE_URL));
-    expect(resolvedSrc.searchParams.get("portalOrigin")).toBe(
-      new URL(underBase(PORTAL_BASE_URL)).origin,
-    );
-
-    // The portal flips to ready only after the canonical bridge helper
-    // (packages/shared/src/jbrowse-bridge.ts) validates a ready envelope from
-    // the frame. A timeout/error label is a hard failure, never a pass.
+    await expect(page.getByTestId("genome-workbench")).toBeVisible();
+    await expect(page.getByTestId("browser-iframe")).toHaveCount(0);
     await expect(page.getByTestId("browser-ready")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("browser-timeout")).toHaveCount(0);
     await expect(page.getByTestId("browser-error")).toHaveCount(0);
-
-    // Prove the frame document is the real React shell, not a blocked stub.
-    await expect(
-      page
-        .frameLocator('[data-testid="browser-iframe"]')
-        .getByText("SoyMutDB", { exact: true }),
-    ).toBeVisible({ timeout: 15_000 });
   });
 
   test("a context-free /browser deep link fails closed instead of opening v4", async ({
@@ -215,10 +187,7 @@ test.describe("Portal /browser — JBrowse iframe embed", () => {
 
     await gotoReady(page, underBase(PORTAL_BASE_URL, "browser"));
 
-    // No assembly/release context: the route must NOT silently select a genome
-    // namespace (that was the v4 fallback defect). It renders the neutral state
-    // and never mounts the JBrowse frame.
     await expect(page.getByTestId("browser-missing-context")).toBeVisible();
-    await expect(page.getByTestId("browser-iframe")).toHaveCount(0);
+    await expect(page.getByTestId("genome-workbench")).toHaveCount(0);
   });
 });

@@ -17,6 +17,7 @@ import (
 
 	"soymutdb.local/gateway/internal/apiproxy"
 	"soymutdb.local/gateway/internal/compress"
+	"soymutdb.local/gateway/internal/genome"
 	"soymutdb.local/gateway/internal/ratelimit"
 	"soymutdb.local/gateway/internal/readmodel"
 	"soymutdb.local/gateway/internal/static"
@@ -153,6 +154,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/tracks/categories", s.limited(http.HandlerFunc(s.trackCategories)))
 	mux.Handle("/api/v1/search", s.limited(http.HandlerFunc(s.globalSearch)))
 	mux.Handle("/api/v1/search/suggest", s.limited(http.HandlerFunc(s.searchSuggest)))
+	mux.Handle("/api/v1/genome/snp-index/reanalyze", s.limited(http.HandlerFunc(s.genomeReanalyze)))
+	mux.Handle("/api/v1/genome/ideogram", s.limited(http.HandlerFunc(s.genomeIdeogram)))
+	mux.Handle("/api/v1/genome/demo", s.limited(http.HandlerFunc(s.genomeDemo)))
 	mux.Handle("/api/", s.proxy)
 	mux.Handle("/", s.static)
 	return compress.WithGzip(mux)
@@ -633,6 +637,54 @@ func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) genomeIdeogram(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeBody(w, http.StatusMethodNotAllowed, s.methodNotAllowedBody)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"assembly":    "Wm82.a4.v1",
+		"chromosomes": genome.SoybeanWm82Ideogram(),
+	})
+}
+
+func (s *Server) genomeDemo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeBody(w, http.StatusMethodNotAllowed, s.methodNotAllowedBody)
+		return
+	}
+	writeJSON(w, http.StatusOK, genome.BuildDemoDataset())
+}
+
+func (s *Server) genomeReanalyze(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeBody(w, http.StatusMethodNotAllowed, s.methodNotAllowedBody)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, genome.MaxRequestBodyBytes)
+	var req genome.ReanalyzeRequest
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeDetailError(w, http.StatusRequestEntityTooLarge, "Request body exceeds 32 MiB limit")
+			return
+		}
+		writeDetailError(w, http.StatusBadRequest, "Malformed JSON request body")
+		return
+	}
+	resp, err := genome.Reanalyze(req)
+	if err != nil {
+		if genome.IsValidationError(err) {
+			writeDetailError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeBody(w, http.StatusServiceUnavailable, s.unavailableBody)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // ready reports whether this instance can serve: the artifact is still on disk

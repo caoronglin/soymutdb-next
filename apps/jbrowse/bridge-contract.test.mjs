@@ -60,15 +60,12 @@ test("the viewport property is the installed plural API, not an invented singula
   assert.equal("visibleLocString" in view, false);
   assert.equal(await navigateBrowserView(view, "chr01:1-2", "v5"), "chr01:1..2");
 });
-test("the installed JBrowse model exposes the viewport under the name this app reads", () => {
-  const require = createRequire(import.meta.url);
-  // The view model ships in the plugin package, which the app reaches through
-  // the React entry point it depends on.
-  const pluginRequire = createRequire(require.resolve("@jbrowse/react-linear-genome-view"));
-  const entry = pluginRequire.resolve("@jbrowse/plugin-linear-genome-view");
-  const types = readFileSync(join(dirname(entry), "LinearGenomeView", "model.d.ts"), "utf8");
-  assert.match(types, /visibleLocStrings/);
-  assert.doesNotMatch(types, /visibleLocString\b/, "the singular property does not exist in JBrowse 2.18");
+test("the standalone shell package removes JBrowse and MobX in favour of native genome-view", () => {
+  const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  assert.equal("@jbrowse/react-linear-genome-view" in pkg.dependencies, false);
+  assert.equal("mobx" in pkg.dependencies, false);
+  assert.equal("mobx-react" in pkg.dependencies, false);
+  assert.ok("@soymutdb/genome-view" in pkg.dependencies);
 });
 test("native search fails visibly if the live Assembly model is unavailable", async () => {
   await assert.rejects(navigateBrowserView({ navToLocString() {}, navToSearchString() { assert.fail("no model"); } }, "gene", "v5", { waitForAssembly: async () => undefined }), /not available/);

@@ -6,13 +6,32 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import AdminLayout from "../routes/__root";
 import { NAV_SECTIONS, type NavItem } from "../components/admin-sidebar";
 
-const viewport = vi.hoisted(() => ({ desktop: true }));
+const viewport = vi.hoisted(() => ({
+  desktop: true,
+  roles: ["administrator"] as string[],
+}));
 
 // The shared double, imported inside the factory: `vi.mock` is hoisted above
 // the imports, so a factory that closes over a top-level import hits the TDZ.
 // An inline `useTranslation: () => ({ t: ... })` is banned by
 // test_ci_job_contracts (a new `t` every render re-fires every effect).
 vi.mock("react-i18next", async () => (await import("../test/mocks")).mockTranslation);
+vi.mock("../lib/auth-context", () => ({
+  useOptionalAuth: () => ({
+    isRestoringSession: false,
+    isAuthenticated: true,
+    user: { username: "tester", effectiveRoles: viewport.roles },
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+  useAuth: () => ({
+    isRestoringSession: false,
+    isAuthenticated: true,
+    user: { username: "tester", effectiveRoles: viewport.roles },
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+}));
 vi.mock("../components/admin-header", () => ({
   AdminHeader: ({ onToggleSidebar }: { onToggleSidebar?: () => void }) => (
     <header data-testid="shell-header"><button aria-label="Toggle sidebar" onClick={onToggleSidebar} /></header>
@@ -92,7 +111,7 @@ vi.mock("../lib/antd", () => {
   };
 });
 
-afterEach(() => { cleanup(); viewport.desktop = true; });
+afterEach(() => { cleanup(); viewport.desktop = true; viewport.roles = ["administrator"]; });
 
 async function renderNavigation() {
   const root = createRootRoute({ component: () => <AdminLayout><Outlet /></AdminLayout> });
@@ -183,9 +202,27 @@ describe("admin root navigation rendering", () => {
     const submenus = Array.from(document.querySelectorAll("[data-submenu]")).map((node) =>
       node.getAttribute("data-submenu"),
     );
-    for (const label of ["Dashboards", "Pages", "News", "Settings"]) {
+    for (const label of ["Dashboards", "News", "Settings"]) {
       expect(submenus).toContain(label);
     }
+  });
+
+  it("filters Governance navigation items by effectiveRoles (RBAC)", async () => {
+    viewport.roles = ["seed_manager"];
+    await renderNavigation();
+    let hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs).toContain("/seed-approvals");
+    expect(hrefs).not.toContain("/iam");
+    expect(hrefs).not.toContain("/entities");
+    expect(hrefs).not.toContain("/tokens");
+
+    cleanup();
+    viewport.roles = [];
+    await renderNavigation();
+    hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs).not.toContain("/seed-approvals");
+    expect(hrefs).not.toContain("/iam");
+    expect(hrefs).not.toContain("/storage");
   });
 
   it("leaves the page name to the page, not the shell", async () => {

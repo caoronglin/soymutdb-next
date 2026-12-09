@@ -102,7 +102,7 @@ const MIGRATED_LIST_PAGES = [
   "routes/news/index.tsx",
   "routes/news/trash.tsx",
   "routes/preview-test-data.tsx",
-  "routes/releases.tsx",
+  "features/releases/view.tsx",
   "routes/table-templates.tsx",
 ];
 
@@ -124,7 +124,7 @@ const PRO_CARD_PAGES = [
   "routes/content/static-page-migration-report.tsx",
   "routes/instances.tsx",
   "routes/preview-test-data.tsx",
-  "routes/releases.tsx",
+  "features/releases/view.tsx",
   "routes/table-templates.tsx",
 ];
 

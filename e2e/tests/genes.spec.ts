@@ -134,9 +134,12 @@ test.describe("genes — result column order", () => {
         return raw;
       }
     }).toBe(MOCK_RELEASE_ID);
-    const frame = page.getByTestId("browser-iframe");
-    await expect(frame).toHaveAttribute("src", /assembly=Gmax_880_v6\.0/);
-    await expect(frame).toHaveAttribute("src", /locus=chr01%3A100-200/);
-    await expect(frame).toHaveAttribute("src", /release=7/);
+    const wb = page.getByTestId("genome-workbench");
+    await expect(wb).toHaveAttribute("data-assembly", "Gmax_880_v6.0");
+    await expect(wb).toHaveAttribute("data-release", "7");
+    const newTab = page.getByTestId("browser-open-new-tab");
+    await expect(newTab).toHaveAttribute("href", /assembly=Gmax_880_v6\.0/);
+    await expect(newTab).toHaveAttribute("href", /locus=chr01%3A100-200/);
+    await expect(newTab).toHaveAttribute("href", /release=7/);
   });
 });

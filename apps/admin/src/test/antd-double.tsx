@@ -295,7 +295,47 @@ export const Descriptions = (props: Props) => {
   );
 };
 
-export const Table = (props: Props) => <table data-testid={testid(props)}>{props.children}</table>;
+export const Table = (props: Props) => {
+  const columns = props.columns as Array<{
+    key?: string;
+    dataIndex?: string;
+    title?: React.ReactNode;
+    render?: (value: unknown, row: Record<string, unknown>, index: number) => React.ReactNode;
+  }> | undefined;
+  const dataSource = props.dataSource as Array<Record<string, unknown>> | undefined;
+  const rowKey = props.rowKey as string | ((row: Record<string, unknown>, index?: number) => React.Key) | undefined;
+  if (!columns && !dataSource) {
+    return <table data-testid={testid(props)}>{props.children}</table>;
+  }
+  const keyFor = (row: Record<string, unknown>, index: number) =>
+    typeof rowKey === "function" ? rowKey(row, index) : String(row[rowKey ?? "id"] ?? index);
+  return (
+    <table data-testid={testid(props)}>
+      <thead>
+        <tr>
+          {columns?.map((column, columnIndex) => (
+            <th key={column.key ?? column.dataIndex ?? columnIndex}>{column.title}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {(dataSource ?? []).map((row, index) => (
+          <tr key={keyFor(row, index)}>
+            {columns?.map((column, columnIndex) => {
+              const raw = row[column.dataIndex ?? column.key ?? ""];
+              const cell = column.render
+                ? column.render(raw, row, index)
+                : typeof raw === "string" || typeof raw === "number"
+                  ? raw
+                  : null;
+              return <td key={column.key ?? column.dataIndex ?? columnIndex}>{cell}</td>;
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+};
 export const Tabs = (props: Props) => <div data-testid={testid(props)}>{props.children}</div>;
 
 export const Steps = (props: Props) => {

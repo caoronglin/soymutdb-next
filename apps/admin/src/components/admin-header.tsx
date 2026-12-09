@@ -13,7 +13,23 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { http, markNotificationsRead } from "@soymutdb/api-client";
+import { requireDeploymentOrigin } from "@soymutdb/shared/deployment";
 import { cn } from "../lib/cn";
+
+function resolvePortalGeneUrl(geneId: string): string {
+  const path = `/genes/${encodeURIComponent(geneId)}`;
+  try {
+    const configured = import.meta.env.VITE_PUBLIC_URL;
+    const origin = requireDeploymentOrigin(configured, "Public site");
+    if (/^https?:\/\//.test(origin)) {
+      const basePath = new URL(configured!).pathname.replace(/\/+$/, "");
+      return `${origin}${basePath}${path}`;
+    }
+  } catch {
+    // Same-origin fallback when standalone VITE_PUBLIC_URL is not configured.
+  }
+  return path;
+}
 import { Alert, Badge, Button, Empty, Grid, Skeleton } from "@/lib/antd";
 import { useAuth } from "../lib/auth-context";
 import { InstanceContextBadge } from "./instance-context-badge";
@@ -99,7 +115,7 @@ export function AdminHeader({ onToggleSidebar }: AdminHeaderProps) {
       <AdminCommandPalette
         onClose={() => setCommandPaletteOpen(false)}
         onNavigate={navigateFromCommandPalette}
-        onOpenGene={(geneId) => window.location.assign("/genes/" + encodeURIComponent(geneId))}
+        onOpenGene={(geneId) => window.location.assign(resolvePortalGeneUrl(geneId))}
         open={commandPaletteOpen}
       />
     </header>

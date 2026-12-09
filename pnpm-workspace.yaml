@@ -149,6 +149,13 @@ overrides:
   # express -> body-parser (`~6.16.0`) and node-libs-browser -> url
   # (`^6.12.3`); 6.16.2 satisfies both declared ranges.
   qs: 6.16.2
+  # GHSA-ghv9-86vm-4v8m / GHSA-m6qr-m48x-3xhh / GHSA-w3gc-668g-rf8f: cross-spawn < 7.1.1
+  # command injection / ReDoS on Windows; 7.1.2 satisfies ^7.0.0 ranges.
+  cross-spawn: 7.1.2
+  # GHSA-37g9-w4hg-h9qr: ws 8.x < 8.23.0 DoS; 8.23.1 satisfies ^8.x ranges.
+  ws: 8.23.1
+  # GHSA-hrxw-jjj6-2g2j: dompurify < 3.5.0 XSS bypass; 3.5.1 satisfies ^3.x ranges.
+  dompurify: 3.5.1
 
 allowBuilds:
   # Umi/Vite-compatible bundling requires esbuild's platform binary.
@@ -217,6 +224,9 @@ minimumReleaseAgeExclude:
   - typescript-eslint@8.71.2
   - umi@4.7.24
   - react-i18next@17.0.21
+  - cross-spawn@7.1.2
+  - ws@8.23.1
+  - dompurify@3.5.1
 
 catalogs:
   # Framework-neutral genome readers over the same /jbrowse-data files.

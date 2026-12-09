@@ -74,3 +74,4 @@ export {
   type GenomeViewProps,
 } from "./components/GenomeView";
 export { TrackRenderer } from "./components/TrackRenderer";
+export * from "./workbench";

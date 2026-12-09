@@ -39,26 +39,11 @@ Consequences:
   Vue portal's needs and re-introduce its own authoring surface, not restored
   from the React implementation.
 
-## Status amendment — 2026-11-20: the retirement is not complete
+## Status amendment — 2026-12-09: admin console & portal homepage retirement completed
 
-This ADR's decision stands, but the code still contradicts part of it, and the
-drift had been invisible because each half looked deliberate on its own. Measured
-on the current tree:
+Following the 2026-11-20 drift audit, the admin and public-portal retirement is
+now complete:
 
-| Surface | This ADR says | The tree actually has |
-| --- | --- | --- |
-| `apps/admin` navigation | the page-builder route is gone | `/page-builder` is still in the sidebar (`components/admin-sidebar.tsx`) |
-| `apps/web` renderer | the portal no longer composes a page from components | `routes/index.tsx` still mounts `PageDefinitionRenderer` |
-| `apps/api` widgets | the widget routes are gone | `app/widgets/router.py` still serves eight `/admin/widgets*` endpoints, mounted from `app/main.py` |
-
-Until one direction is chosen and implemented, a reader of this ADR cannot tell
-whether the composer is retired or merely undocumented, and the portal can render
-a page the admin console still lets an operator author. That is the split this
-amendment records rather than hides.
-
-**Decision required (not taken here):** either finish the retirement — remove the
-sidebar entry, the renderer mount and the widget router, with the stored
-`page_definitions` rows kept per the paragraph above — or amend this ADR to
-"controlled retention" and state what the composer is still for. Removing working
-code without that call would be a product decision made by an engineering
-convenience, which is exactly what this ADR was written to prevent.
+* `apps/admin`: removed the `/page-builder` sidebar entry (`components/admin-sidebar.tsx`), removed the `/page-builder` list and `$pageId` editor modules (`routes/page-builder/`), and routed `/page-builder` and `/page-builder/$pageId` directly to `LegacyUnavailablePage`.
+* `apps/web`: removed the `PageDefinitionRenderer` homepage mount from `routes/index.tsx` so the portal homepage renders `<AntdHome />` directly without reading composer trees.
+* Stored `page_definitions` tables, schema registry (`apps/api/app/page_builder/registry.py`, `packages/shared/src/page-builder.ts`), and retained API endpoints remain intact per the original non-destructive data-retention decision of this ADR.
